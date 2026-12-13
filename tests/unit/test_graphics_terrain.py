@@ -190,7 +190,10 @@ class TestTileManagerPixelArt:
     def test_floor_variant_files_follow_ui_scale(self):
         compact = self._manager("compact")
         files = compact.floor_variant_files()
-        assert files and all(f == v["file_compact"] for f, v in zip(files, compact.tile_mappings["terrain"]["floor"]["variants"]))
+        assert files and all(
+            f == v["file_compact"]
+            for f, v in zip(files, compact.tile_mappings["terrain"]["floor"]["variants"])
+        )
 
     def test_wall_pixels_compose_at_tile_size(self):
         tm = self._manager("normal")

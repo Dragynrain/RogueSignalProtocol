@@ -33,7 +33,9 @@ class GraphicsMapRenderer(MapRendererBase):
 
         def is_wall(x: int, y: int) -> bool:
             pos = Position(x, y)
-            return not pos.is_valid(GameConfig.MAP_WIDTH, GameConfig.MAP_HEIGHT) or game_map.is_wall(pos)
+            return not pos.is_valid(
+                GameConfig.MAP_WIDTH, GameConfig.MAP_HEIGHT
+            ) or game_map.is_wall(pos)
 
         if game_map.is_wall(world_pos):
             return self.tile_manager.get_wall_tile(wall_join_key(world_pos.x, world_pos.y, is_wall))

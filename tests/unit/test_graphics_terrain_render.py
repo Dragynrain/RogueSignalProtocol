@@ -37,7 +37,9 @@ def test_wall_gets_join_from_neighbours(renderer):
 def test_map_edge_counts_as_wall(renderer):
     game = _game(walls={(0, 0), (1, 0), (0, 1)})
     # Above and left of (0, 0) are off the map: solid, not floor.
-    floor_below, floor_above, floor_left, floor_right = renderer._terrain_texture(game, Position(0, 0))[1]
+    floor_below, floor_above, floor_left, floor_right = renderer._terrain_texture(
+        game, Position(0, 0)
+    )[1]
     assert (floor_above, floor_left) == (False, False)
     assert floor_below is False and floor_right is False
 

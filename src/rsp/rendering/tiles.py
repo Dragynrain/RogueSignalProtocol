@@ -271,7 +271,9 @@ class TileManager:
         index = pick_floor_variant(x, y, [v["weight"] for v in variants])
         cache_key = f"floor#{index}"
         if cache_key not in self.texture_cache:
-            pixels = self._load_pixels(self._file_for(variants[index]), self.tile_width, self.tile_height)
+            pixels = self._load_pixels(
+                self._file_for(variants[index]), self.tile_width, self.tile_height
+            )
             self.texture_cache[cache_key] = self._upload(pixels)
         return self.texture_cache[cache_key]
 
