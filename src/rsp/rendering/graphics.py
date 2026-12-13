@@ -14,6 +14,7 @@ from rsp.core.config import GameConfig
 from rsp.core.data import GameData
 from rsp.entities.base import Colors, EnemyState, Position, TargetingMode
 from rsp.rendering.base import MapRendererBase, can_render_at_position
+from rsp.rendering.terrain_tiles import wall_join_key
 from rsp.utils.color_thresholds import ColorThresholdManager
 from rsp.utils.colors import ColorManager
 
@@ -23,6 +24,22 @@ NORMAL_TINT = Colors.PURE_WHITE
 
 class GraphicsMapRenderer(MapRendererBase):
     """Renders the game map using SDL sprites/textures."""
+
+    def _terrain_texture(self, game, world_pos: Position, hide_blind_spot: bool = False):
+        """Terrain texture for a map position: a wall joined to its neighbours
+        (face strip and lit edges where it meets floor), a blind spot, or a floor
+        variant chosen by position. Positions off the map count as wall."""
+        game_map = game.game_map
+
+        def is_wall(x: int, y: int) -> bool:
+            pos = Position(x, y)
+            return not pos.is_valid(GameConfig.MAP_WIDTH, GameConfig.MAP_HEIGHT) or game_map.is_wall(pos)
+
+        if game_map.is_wall(world_pos):
+            return self.tile_manager.get_wall_tile(wall_join_key(world_pos.x, world_pos.y, is_wall))
+        if not hide_blind_spot and game_map.is_blind_spot(world_pos):
+            return self.tile_manager.get_tile("blind_spot")
+        return self.tile_manager.get_floor_tile(world_pos.x, world_pos.y)
 
     def render_sprites_layer(self, game):
         """
@@ -65,12 +82,7 @@ class GraphicsMapRenderer(MapRendererBase):
 
                 if can_see:
                     # Currently visible - full brightness
-                    if game.game_map.is_wall(world_pos):
-                        texture = self.tile_manager.get_tile("wall")
-                    elif game.game_map.is_blind_spot(world_pos):
-                        texture = self.tile_manager.get_tile("blind_spot")
-                    else:
-                        texture = self.tile_manager.get_tile("floor")
+                    texture = self._terrain_texture(game, world_pos)
 
                     if texture:
                         tile_rect = self._get_tile_rect(console_x, console_y)
@@ -99,15 +111,10 @@ class GraphicsMapRenderer(MapRendererBase):
                         or (world_x, world_y) not in game.game_state.revealed_special_nodes
                     )
 
-                    if game.game_map.is_wall(world_pos):
-                        texture = self.tile_manager.get_tile("wall")
-                    elif has_undiscovered_node:
-                        # Undiscovered special node - render as floor
-                        texture = self.tile_manager.get_tile("floor")
-                    elif game.game_map.is_blind_spot(world_pos):
-                        texture = self.tile_manager.get_tile("blind_spot")
-                    else:
-                        texture = self.tile_manager.get_tile("floor")
+                    # Undiscovered special nodes render as floor, not blind spot
+                    texture = self._terrain_texture(
+                        game, world_pos, hide_blind_spot=has_undiscovered_node
+                    )
 
                     if texture:
                         tile_rect = self._get_tile_rect(console_x, console_y)

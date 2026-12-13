@@ -66,8 +66,8 @@ renderer.copy(background_texture, dest=bg_rect)
 
 **Graphics mode tile dimensions:**
 - Viewport: 27x21 tiles
-- Tile size: ~65x54 pixels (scales to window)
-- Total: ~1755x1134 pixels for game area
+- Tile size: 64x64 (normal) or 48x48 (compact), fixed (`game_rules.json` rendering.tile_size_*)
+- Terrain: walls joined to neighbours and floor variants by position (`rsp.rendering.terrain_tiles`)
 
 **Sprite rendering:**
 ```python
@@ -78,8 +78,8 @@ renderer.copy(texture, dest=tile_rect)
 ```
 
 **Why high-resolution?**
-- Professional pixel art (32x32 source images)
-- Scales smoothly to any window size
+- 64 px pixel art drawn 1:1; `file_compact` 48 px files in compact mode (no runtime resize)
+- Older 512 px art is still scaled down with Lanczos (see `scale_pixels`)
 - Supports tinting/color modulation for damage feedback
 
 ### Layer 3: Console UI Overlay
