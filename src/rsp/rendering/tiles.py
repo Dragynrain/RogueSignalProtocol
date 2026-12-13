@@ -6,7 +6,8 @@ Handles loading, caching, and serving PNG sprites for graphics mode rendering.
 Supports transparency, dynamic scaling, and window resize handling.
 
 Rendering Modes (mutually exclusive, selected in settings):
-- GRAPHICS: High-res PNG sprites (512x512 scaled to tile size)
+- GRAPHICS: PNG sprites: 64 px pixel art drawn 1:1 (48 px files in compact mode);
+  older 512 px art is scaled down
 - GLYPH: CP437 characters via TCOD tileset (classic console mode)
 
 This module is only active when graphics_mode == "graphics" in settings.
@@ -23,6 +24,12 @@ import tcod.sdl
 from rsp.core.errors import GameErrorHandler
 from rsp.entities.base import Colors
 from rsp.rendering.dimensions import TileDimensionCalculator
+from rsp.rendering.terrain_tiles import (
+    WallJoinKey,
+    compose_wall,
+    pick_floor_variant,
+    scale_pixels,
+)
 
 # Fallback color when sprite color extraction fails
 FALLBACK_WHITE = Colors.PURE_WHITE
@@ -185,7 +192,7 @@ class TileManager:
         This method:
         1. Looks up sprite filename from tile_mappings
         2. Loads PNG file with PIL (preserves alpha channel)
-        3. Scales from 512x512 to calculated tile size
+        3. Scales to the tile size (scale_pixels: unchanged at native size)
         4. Uploads to SDL as RGBA texture
         5. Sets blend mode for transparency
 
@@ -209,43 +216,87 @@ class TileManager:
             return None
 
         try:
-            import numpy as np
-            from PIL import Image
-
-            # Load image preserving alpha channel
-            pil_image = Image.open(filepath)
-
-            # Convert to RGBA if not already (ensure alpha channel exists)
-            if pil_image.mode != "RGBA":
-                pil_image = pil_image.convert("RGBA")
-
-            # Scale to calculated tile size (512x512 -> tile_width x tile_height)
-            pil_image = pil_image.resize(
-                (self.tile_width, self.tile_height),
-                Image.Resampling.LANCZOS,  # High-quality downscaling
-            )
-
-            # Convert to numpy array (height, width, 4) for RGBA
-            pixels = np.array(pil_image, dtype=np.uint8)
-
-            # Upload to SDL as texture
-            renderer = self.context.sdl_renderer
-            if not renderer:
-                logging.error("SDL renderer not available")
-                return None
-
-            texture = renderer.upload_texture(pixels)
-
-            # Set blend mode for proper transparency rendering
-            texture.blend_mode = tcod.sdl.render.BlendMode.BLEND
-            logging.debug(
-                f"Graphics: Loaded sprite '{entity_name}' from {sprite_file} ({self.tile_width}x{self.tile_height}px)"
-            )
+            pixels = self._load_pixels(sprite_file, self.tile_width, self.tile_height)
+            texture = self._upload(pixels)
+            if texture is not None:
+                logging.debug(
+                    f"Graphics: Loaded sprite '{entity_name}' from {sprite_file} ({self.tile_width}x{self.tile_height}px)"
+                )
             return texture
 
         except Exception as e:
             GameErrorHandler.handle_error(e, "sprite_load", f"Failed to load sprite {filepath}")
             return None
+
+    def _load_pixels(self, sprite_file: str, width: int, height: int):
+        """Load a sprite file as an RGBA array of the given size (see scale_pixels)."""
+        from PIL import Image
+
+        with Image.open(os.path.join(self.graphics_dir, sprite_file)) as image:
+            return scale_pixels(image, width, height)
+
+    def _upload(self, pixels) -> tcod.sdl.render.Texture | None:
+        """Upload an RGBA array as an SDL texture with alpha blending."""
+        renderer = self.context.sdl_renderer
+        if not renderer:
+            logging.error("SDL renderer not available")
+            return None
+        texture = renderer.upload_texture(pixels)
+        texture.blend_mode = tcod.sdl.render.BlendMode.BLEND
+        return texture
+
+    def _is_compact_size(self) -> bool:
+        """True when tiles are drawn at the compact size, so *_compact files apply."""
+        from rsp.core.config import GameConfig
+
+        return self.tile_width == GameConfig.TILE_SIZE_COMPACT()
+
+    def _file_for(self, entry: dict, key: str = "file") -> str:
+        """The entry's file for the current tile size: key_compact in compact mode if given."""
+        if self._is_compact_size() and f"{key}_compact" in entry:
+            return entry[f"{key}_compact"]
+        return entry[key]
+
+    def floor_variant_files(self) -> list[str]:
+        """Floor variant files for the current tile size (empty if none configured)."""
+        floor = self.tile_mappings.get("terrain", {}).get("floor", {})
+        return [self._file_for(v) for v in floor.get("variants", [])]
+
+    def get_floor_tile(self, x: int, y: int) -> tcod.sdl.render.Texture | None:
+        """Floor texture for map position (x, y): a weighted variant if configured."""
+        floor = self.tile_mappings.get("terrain", {}).get("floor", {})
+        variants = floor.get("variants")
+        if not variants:
+            return self.get_tile("floor")
+        index = pick_floor_variant(x, y, [v["weight"] for v in variants])
+        cache_key = f"floor#{index}"
+        if cache_key not in self.texture_cache:
+            pixels = self._load_pixels(
+                self._file_for(variants[index]), self.tile_width, self.tile_height
+            )
+            self.texture_cache[cache_key] = self._upload(pixels)
+        return self.texture_cache[cache_key]
+
+    def wall_pixels(self, key: WallJoinKey):
+        """Wall tile pixels for a join key: top, face strip and lit edges (see compose_wall)."""
+        wall = self.tile_mappings["terrain"]["wall"]
+        top = self._load_pixels(self._file_for(wall), self.tile_width, self.tile_height)
+        if "face" not in wall:
+            return top
+        from PIL import Image
+
+        face_file = self._file_for(wall, "face")
+        with Image.open(os.path.join(self.graphics_dir, face_file)) as image:
+            face_height = max(1, round(image.height * self.tile_width / image.width))
+            face = scale_pixels(image, self.tile_width, min(face_height, self.tile_height))
+        return compose_wall(top, face, key, wall["edge_color"])
+
+    def get_wall_tile(self, key: WallJoinKey) -> tcod.sdl.render.Texture | None:
+        """Wall texture for a join key, built once per key and cached."""
+        cache_key = f"wall#{''.join('1' if k else '0' for k in key)}"
+        if cache_key not in self.texture_cache:
+            self.texture_cache[cache_key] = self._upload(self.wall_pixels(key))
+        return self.texture_cache[cache_key]
 
     def _get_sprite_filename(self, entity_name: str) -> str | None:
         """
@@ -261,7 +312,7 @@ class TileManager:
         if entity_name == "player" and "player" in self.tile_mappings:
             player_data = self.tile_mappings["player"]
             if isinstance(player_data, dict) and "file" in player_data:
-                return player_data["file"]
+                return self._file_for(player_data)
 
         # Check each category (enemies, terrain, items, special)
         for category in ["enemies", "terrain", "items", "special"]:
@@ -272,7 +323,7 @@ class TileManager:
                     if entity_name in category_data:
                         entity_data = category_data[entity_name]
                         if isinstance(entity_data, dict) and "file" in entity_data:
-                            return entity_data["file"]
+                            return self._file_for(entity_data)
 
                     # Try case-insensitive match (for enemy types like "scanner" vs "Scanner")
                     for key in category_data.keys():
@@ -282,14 +333,14 @@ class TileManager:
                                 logging.debug(
                                     f"Graphics: Found sprite via case-insensitive match: {entity_name} -> {key}"
                                 )
-                                return entity_data["file"]
+                                return self._file_for(entity_data)
 
                         # Special case for admin -> Admin Avatar
                         if entity_name.lower() == "admin" and key == "Admin Avatar":
                             entity_data = category_data[key]
                             if isinstance(entity_data, dict) and "file" in entity_data:
                                 logging.debug("Graphics: Found sprite for admin -> Admin Avatar")
-                                return entity_data["file"]
+                                return self._file_for(entity_data)
 
         return None
 

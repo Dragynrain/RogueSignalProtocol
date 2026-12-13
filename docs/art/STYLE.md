@@ -1,0 +1,73 @@
+# Art: graphics-mode style sheet
+
+Rules for the graphics-mode sprites. The pipeline, raw art and scripts live
+outside the repo in `D:\Projects\RSP-art` (its `README.md` says how to run
+each step); this sheet is what any new tile must follow. Plan and status:
+[../ART_PLAN.md](../ART_PLAN.md).
+
+## 1. Direction
+
+**Abstract cyberspace: glowing constructs of light and data.** Nothing is a
+robot, a person or a creature. Near-black navy floor with a faint teal grid,
+walls as dark glass blocks edged in dim cyan, every program a glowing geometric
+shape with a dark navy outline. Art is drawn bright enough to read on the dark
+floor; darker moods come from palette ramps, not a second art set. (The earlier
+robot direction is kept on the `graphics-redo` branch.)
+
+## 2. Construction
+
+- **Enemies are geometric constructs, one silhouette each**, coloured by
+  behaviour from `help_content.py`: yellow for static (Scanner: concentric
+  radar rings; Firewall: a wide honeycomb barrier), orange for mobile (Patrol: a
+  wireframe cube on its corner; Bot: an octagon gem with an orbiting ring), red
+  for aggressive (Hunter: a wireframe star or arrowhead; Virus: a spiky cluster;
+  Inhibitor: crossed rings around a core; Admin Avatar: a large gem with a gold
+  shard crown).
+- **The player** is a cyan and white diamond of light with a short pixel trail:
+  the only cyan figure on the map.
+- **Pickups come in two families**, in their glyph-mode resource colours
+  (`game_rules.json`: cooling teal, CPU red, RAM cornflower blue, ghost violet,
+  gateway gold). Nodes are a short hexagonal light platform with their symbol
+  floating above; upgrades are small faceted crystal tokens.
+- **The gateway** is a round gold portal of swirling light, so it never reads
+  as the Admin.
+- **Tinted items are white** (codehack chevron glyph, exploit shard, arrow,
+  targeting cursor), because the game colours them with `color_mod`. The data
+  fragment, a broken glass shard, is white too: graphics mode draws it
+  untinted inside a rainbow box.
+- **Every silhouette must be its own.** No two non-terrain tiles may overlap
+  0.8 or more by IoU (ACSVM `kitcheck.py`). Small tokens collide easily: their
+  sizes were tuned (codehack 42, cooling upgrade 30, CPU upgrade 38 px).
+- **Walls are drawn by rule**, never generated: generated wall textures kept
+  growing figures and icons.
+
+## 3. Rendering
+
+64 px tiles drawn at 1:1, and a separate 48 px set for compact mode. Flat cel
+shading in two or three tones, light from the top left, a 1 px dark navy
+outline. (The robot set added a 1 px lit rim in the behaviour colour; the
+abstract constructs glow on their own and take no rim.) Colours come only from
+[palette.json](palette.json) (12 ramps, the shadow ramp, and the blind spot's blind ramp). Hand fixes are data: `edits.json` in the art workspace, applied on every rebuild; the 48 px set's outline and lit rim are redrawn by rule after the shrink.
+
+## 4. Framing
+
+| Group | Framing |
+| --- | --- |
+| Figures and machines | Front view, slightly from above, feet or base on the bottom row but one |
+| Objects | Front view tilted slightly from above, centred |
+| Floating things | Centred, floating, whole object visible |
+| Floor, blind spot | Fills the tile edge to edge, seen straight from above |
+| Walls | A top texture; a wall with floor below shows a front face strip under it, and a cyan 1 px edge where wall meets floor (drawn by script, no extra art per join) |
+
+## 5. Generation
+
+Z-Image Turbo (FP8 mix), 8 steps, CFG 1, 1024 px, on flat bright green, with the
+abstract LoRA and the FULL style prompt (the abstract LoRA tested best that way,
+unlike the robot LoRA): `rspabstract style. <style line> Wireframe geometry: <subject line> <framing line> <background line>`,
+with the style line from round 7's subjects in the art workspace. Edits (add a
+part, change one property) with Qwen-Image-Edit 2511. Never black backgrounds
+(the model rings dark subjects with a white sticker border) and never magenta
+(the palette uses violet). No FLUX.1 dev (licence forbids training on outputs).
+
+Every tile's model, LoRA, seed, prompt and edits are recorded in the set's
+`provenance.json`.
