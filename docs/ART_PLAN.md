@@ -168,6 +168,15 @@ To do:
 
 ## 7. Order
 
+**Direction change (13 December 2026): abstract cyberspace.** The user asked
+for less robots and people and more abstract cyberspace. Take A (wireframe
+geometry) won over flat glyph sigils (`RSP-art/round6/README.md`); the full
+abstract set (`RSP-art/final/abstract1`: 19 sprites, rule-drawn glass walls,
+no silhouette pair at IoU 0.8) is installed on branch `graphics-abstract`,
+and its own LoRA (`rspabstract style.`, `RSP-art/lora/abs1/README.md`) cuts
+stray pixels by about a quarter with the full style prompt. The robot set
+below stays on branch `graphics-redo`. Style sheet: [art/STYLE.md](art/STYLE.md).
+
 **Status (13 December 2026): art set v1 is finished** (`RSP-art/final/v1`):
 26 tiles at 64 and 48 px plus the arrow and targeting overlays, palette-snapped,
 checked (no silhouette pair at IoU 0.8, readable in greyscale and the three

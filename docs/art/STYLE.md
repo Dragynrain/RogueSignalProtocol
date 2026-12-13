@@ -7,40 +7,46 @@ each step); this sheet is what any new tile must follow. Plan and status:
 
 ## 1. Direction
 
-**Dark grid, neon programs.** Near-black navy floor with a faint teal grid,
-walls as raised navy blocks with a lit cyan edge, every program a dark steel
-machine with glowing accents. Art is drawn bright enough to read on the dark
-floor; darker moods come from palette ramps, not a second art set.
+**Abstract cyberspace: glowing constructs of light and data.** Nothing is a
+robot, a person or a creature. Near-black navy floor with a faint teal grid,
+walls as dark glass blocks edged in dim cyan, every program a glowing geometric
+shape with a dark navy outline. Art is drawn bright enough to read on the dark
+floor; darker moods come from palette ramps, not a second art set. (The earlier
+robot direction is kept on the `graphics-redo` branch.)
 
 ## 2. Construction
 
-- **Security programs share one chassis**: a hexagonal dark steel core with one
-  round lens. The shell names the role: antennas (Scanner), a wide armoured
-  barrier (Firewall), a round body on legs with a lamp (Patrol), a low dome with
-  side brushes (Bot), spider legs (Hunter), a spiked ball (Virus), clamps and a
-  ring (Inhibitor), a tall armoured knight with a crown and cape (Admin Avatar).
-- **The lens carries the behaviour colour** from `help_content.py`: yellow for
-  static (Scanner, Firewall), orange for mobile (Patrol, Bot), red for
-  aggressive (Hunter, Virus, Inhibitor, Admin). Name the lens colour first in a
-  prompt, or the model draws it white or cyan.
-- **The player** is a slim figure in a light grey suit with cyan lines and a
-  cyan visor: the brightest figure on the map.
-- **Pickups are objects in their resource colour**, matching glyph mode
-  (`game_rules.json`): cooling teal, CPU red, RAM cornflower blue, ghost violet,
-  gateway gold. Nodes stand on a pylon; upgrades are loose objects.
-- **Tinted items are white** (codehack diskette, exploit crystal, arrow,
+- **Enemies are geometric constructs, one silhouette each**, coloured by
+  behaviour from `help_content.py`: yellow for static (Scanner: concentric
+  radar rings; Firewall: a wide honeycomb barrier), orange for mobile (Patrol: a
+  wireframe cube on its corner; Bot: an octagon gem with an orbiting ring), red
+  for aggressive (Hunter: a wireframe star or arrowhead; Virus: a spiky cluster;
+  Inhibitor: crossed rings around a core; Admin Avatar: a large gem with a gold
+  shard crown).
+- **The player** is a cyan and white diamond of light with a short pixel trail:
+  the only cyan figure on the map.
+- **Pickups come in two families**, in their glyph-mode resource colours
+  (`game_rules.json`: cooling teal, CPU red, RAM cornflower blue, ghost violet,
+  gateway gold). Nodes are a short hexagonal light platform with their symbol
+  floating above; upgrades are small faceted crystal tokens.
+- **The gateway** is a round gold portal of swirling light, so it never reads
+  as the Admin.
+- **Tinted items are white** (codehack chevron glyph, exploit shard, arrow,
   targeting cursor), because the game colours them with `color_mod`. The data
-  fragment is white too: graphics mode draws it untinted inside a rainbow box.
+  fragment, a broken glass shard, is white too: graphics mode draws it
+  untinted inside a rainbow box.
 - **Every silhouette must be its own.** No two non-terrain tiles may overlap
-  0.8 or more by IoU (ACSVM `kitcheck.py`). Small square pickups collided
-  until the CPU upgrade was tilted and the fragment became a torn shard.
+  0.8 or more by IoU (ACSVM `kitcheck.py`). Small tokens collide easily: their
+  sizes were tuned (codehack 42, cooling upgrade 30, CPU upgrade 38 px).
+- **Walls are drawn by rule**, never generated: generated wall textures kept
+  growing figures and icons.
 
 ## 3. Rendering
 
 64 px tiles drawn at 1:1, and a separate 48 px set for compact mode. Flat cel
 shading in two or three tones, light from the top left, a 1 px dark navy
-outline, and a 1 px lit rim in the behaviour colour on the top and left outer
-edge of figures (added in processing, never prompted). Colours come only from
+outline. (The robot set added a 1 px lit rim in the behaviour colour; the
+abstract constructs glow on their own and take no rim.) Colours come only from
 [palette.json](palette.json) (12 ramps, the shadow ramp, and the blind spot's blind ramp). Hand fixes are data: `edits.json` in the art workspace, applied on every rebuild; the 48 px set's outline and lit rim are redrawn by rule after the shrink.
 
 ## 4. Framing
@@ -55,13 +61,13 @@ edge of figures (added in processing, never prompted). Colours come only from
 
 ## 5. Generation
 
-Z-Image Turbo (FP8 mix), 8 steps, CFG 1, 1024 px, on flat bright green, with
-the RSP LoRA and a short prompt:
-`rspsignal style. <subject line> <framing line> On a plain flat solid bright green background.`
-Edits (add a part, change one property) with Qwen-Image-Edit 2511 from the
-nearest existing picture. Never black backgrounds (the model rings dark
-subjects with a white sticker border) and never magenta (the palette uses
-violet). No FLUX.1 dev (licence forbids training on outputs).
+Z-Image Turbo (FP8 mix), 8 steps, CFG 1, 1024 px, on flat bright green, with the
+abstract LoRA and the FULL style prompt (the abstract LoRA tested best that way,
+unlike the robot LoRA): `rspabstract style. <style line> Wireframe geometry: <subject line> <framing line> <background line>`,
+with the style line from round 7's subjects in the art workspace. Edits (add a
+part, change one property) with Qwen-Image-Edit 2511. Never black backgrounds
+(the model rings dark subjects with a white sticker border) and never magenta
+(the palette uses violet). No FLUX.1 dev (licence forbids training on outputs).
 
 Every tile's model, LoRA, seed, prompt and edits are recorded in the set's
 `provenance.json`.
