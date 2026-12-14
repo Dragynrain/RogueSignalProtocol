@@ -3,7 +3,8 @@
 Usage: python scripts/compare_tile_sets.py REPO OUT.png [Name=rev,Name=rev+walls@rev,...]
 Each set reads graphics_tiles.json and its images at the given git revision;
 "rev+walls@other" takes the wall top and face from another revision, and
-the revision WORKTREE reads the files on disk.
+the revision WORKTREE reads the files on disk; a trailing "+glow" draws
+the floor glow under sprites.
 Default sets: the original 512 px art, the robot set and HEAD.
 """
 
@@ -12,11 +13,13 @@ import json
 import subprocess
 import sys
 
+import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 REPO = sys.argv[1]
 OUT = sys.argv[2]
 sys.path.insert(0, REPO + "/src")
+from rsp.rendering.sprite_glow import glow_color, glow_pixels  # noqa: E402
 from rsp.rendering.terrain_tiles import (  # noqa: E402
     compose_wall,
     pick_floor_variant,
@@ -91,7 +94,25 @@ def to_img(a):
     return Image.fromarray(a)
 
 
+def add_glow(img, spr, color, x, y, glow):
+    """Additive glow under a sprite, as the game draws it (sprite_glow.py)."""
+    m = round(T * glow["margin"])
+    g = glow_pixels(np.array(spr), color, m, T * glow["sigma"], glow["peak_alpha"]).astype(int)
+    light = g[..., :3] * g[..., 3:] // 255
+    base = np.array(img).astype(int)
+    x0, y0 = x * T - m, y * T - m
+    sx0, sy0 = max(0, -x0), max(0, -y0)
+    dx0, dy0 = max(0, x0), max(0, y0)
+    h = min(light.shape[0] - sy0, base.shape[0] - dy0)
+    w = min(light.shape[1] - sx0, base.shape[1] - dx0)
+    region = base[dy0 : dy0 + h, dx0 : dx0 + w, :3]
+    region += light[sy0 : sy0 + h, sx0 : sx0 + w]
+    np.clip(base, 0, 255, out=base)
+    return Image.fromarray(base.astype(np.uint8))
+
+
 def render(spec):
+    spec, glow_on = (spec[: -len("+glow")], True) if spec.endswith("+glow") else (spec, False)
     rev, _, wrev = spec.partition("+walls@")
     wrev = wrev or rev
     cfg = json.loads(git_bytes(rev, "graphics_tiles.json"))
@@ -150,6 +171,10 @@ def render(spec):
                     ch[3],
                 ),
             )
+        if glow_on:
+            tint = TINT.get(keys, (255, 255, 255)) if entry.get("tintable") else None
+            color = tint or glow_color(np.array(spr))
+            img = add_glow(img, spr, color, x, y, cfg["glow"])
         img.alpha_composite(spr, (x * T, y * T))
     return img
 

@@ -31,6 +31,7 @@ class TestGraphicsRendererIntegration(unittest.TestCase):
         self.tile_manager.get_sprite_texture = Mock(return_value=Mock())
         self.tile_manager.tile_width = 32
         self.tile_manager.tile_height = 32
+        self.tile_manager.glow_margin = Mock(return_value=8)
 
         # Create mock SDL context
         self.context = Mock()
@@ -425,6 +426,7 @@ class TestGameRendererIntegration(unittest.TestCase):
         self.tile_manager.get_sprite_texture = Mock(return_value=Mock())
         self.tile_manager.tile_width = 32
         self.tile_manager.tile_height = 32
+        self.tile_manager.glow_margin = Mock(return_value=8)
 
         # Create mock SDL context
         self.context = Mock()

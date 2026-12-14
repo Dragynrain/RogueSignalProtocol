@@ -52,7 +52,10 @@ ones in use, see section 7 of ART_PLAN.md.)
 64 px tiles drawn at 1:1, and a separate 48 px set for compact mode. Flat cel
 shading in two or three tones, light from the top left, a 1 px dark navy
 outline. (The robot set added a 1 px lit rim in the behaviour colour; the
-abstract constructs glow on their own and take no rim.) Colours come only from
+abstract constructs glow on their own and take no rim.) In the game each
+sprite also gets a halo in its own colour (`glow` in `graphics_tiles.json`,
+`src/rsp/rendering/sprite_glow.py`): additive, brightest at the silhouette
+edge, nothing inside the shape, so art needs no glow of its own. Colours come only from
 [palette.json](palette.json) (12 ramps, the shadow ramp, and the blind spot's blind ramp). Hand fixes are data: `edits.json` in the art workspace, applied on every rebuild; the 48 px set's outline and lit rim are redrawn by rule after the shrink.
 
 ## 4. Framing
