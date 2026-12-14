@@ -9,10 +9,11 @@ each step); this sheet is what any new tile must follow. Plan and status:
 
 **Abstract cyberspace: glowing constructs of light and data.** Nothing is a
 robot, a person or a creature. Near-black navy floor with a faint teal grid,
-walls as dark glass blocks edged in dim cyan, every program a glowing geometric
+walls as dark riveted navy blocks with cyan lit edges, every program a glowing geometric
 shape with a dark navy outline. Art is drawn bright enough to read on the dark
 floor; darker moods come from palette ramps, not a second art set. (The earlier
-robot direction is kept on the `graphics-redo` branch.)
+robot direction is kept on the `graphics-redo` branch; its walls are the
+ones in use, see section 7 of ART_PLAN.md.)
 
 ## 2. Construction
 

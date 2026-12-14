@@ -186,6 +186,12 @@ silhouette pair 0.77 at 64 and 48 px. The abstract LoRA was retrained on it
 held-out test (63 against 96) and no drift from orange to yellow, but it
 draws wireframes as solids, so plain Z-Image stays in every round.
 
+**Walls (14 December 2026):** the abstract glass walls were the brightest large
+area on screen and pulled the eye off the sprites, and their face strip and
+edges were hard to see. The robot set's wall top and face (64 and 48 px, from
+commit `2c3f2de`) are back, under the abstract sprites; edge colour unchanged.
+Comparison renders: `docs/art/compare/`.
+
 **Status (13 December 2026): art set v1 is finished** (`RSP-art/final/v1`):
 26 tiles at 64 and 48 px plus the arrow and targeting overlays, palette-snapped,
 checked (no silhouette pair at IoU 0.8, readable in greyscale and the three
