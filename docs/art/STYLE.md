@@ -19,16 +19,18 @@ robot direction is kept on the `graphics-redo` branch.)
 - **Enemies are geometric constructs, one silhouette each**, coloured by
   behaviour from `help_content.py`: yellow for static (Scanner: concentric
   radar rings; Firewall: a wide honeycomb barrier), orange for mobile (Patrol: a
-  wireframe cube on its corner; Bot: an octagon gem with an orbiting ring), red
-  for aggressive (Hunter: a wireframe star or arrowhead; Virus: a spiky cluster;
-  Inhibitor: crossed rings around a core; Admin Avatar: a large gem with a gold
-  shard crown).
-- **The player** is a cyan and white diamond of light with a short pixel trail:
-  the only cyan figure on the map.
+  hollow wireframe cube on its corner, edges only; Bot: an octagon gem with an
+  orbiting ring), red for aggressive (Hunter: a wireframe star or arrowhead;
+  Virus: a spiky cluster; Inhibitor: crossed rings around a core; Admin Avatar:
+  a large gem with a gold shard crown).
+- **The player** is a wide cyan diamond of light with a white core and a short
+  pixel trail: the only cyan figure on the map, and bolder than any other
+  non-boss figure.
 - **Pickups come in two families**, in their glyph-mode resource colours
   (`game_rules.json`: cooling teal, CPU red, RAM cornflower blue, ghost violet,
-  gateway gold). Nodes are a short hexagonal light platform with their symbol
-  floating above; upgrades are small faceted crystal tokens.
+  gateway gold). Nodes share one flat rhombus platform of light with their symbol
+  floating above, not on a pole (cooling snowflake, CPU chip with pins, ghost
+  hollow diamond); upgrades are small crystal tokens or glyphs.
 - **The gateway** is a round gold portal of swirling light, so it never reads
   as the Admin.
 - **Tinted items are white** (codehack chevron glyph, exploit shard, arrow,
@@ -36,8 +38,10 @@ robot direction is kept on the `graphics-redo` branch.)
   fragment, a broken glass shard, is white too: graphics mode draws it
   untinted inside a rainbow box.
 - **Every silhouette must be its own.** No two non-terrain tiles may overlap
-  0.8 or more by IoU (ACSVM `kitcheck.py`). Small tokens collide easily: their
-  sizes were tuned (codehack 42, cooling upgrade 30, CPU upgrade 38 px).
+  0.8 or more by IoU, at 64 and at 48 px (ACSVM `kitcheck.py` compares figures
+  only; check every pair of sprite alpha masks too). Small tokens and the
+  shared node platform collide easily: their cut sizes were tuned (codehack 42,
+  cooling upgrade 32, CPU upgrade 38, cooling node 54, ghost node 52 px).
 - **Walls are drawn by rule**, never generated: generated wall textures kept
   growing figures and icons.
 
@@ -62,8 +66,10 @@ abstract constructs glow on their own and take no rim.) Colours come only from
 ## 5. Generation
 
 Z-Image Turbo (FP8 mix), 8 steps, CFG 1, 1024 px, on flat bright green, with the
-abstract LoRA and the FULL style prompt (the abstract LoRA tested best that way,
-unlike the robot LoRA): `rspabstract style. <style line> Wireframe geometry: <subject line> <framing line> <background line>`,
+abstract LoRA v2 (`rspabstract-v2`) and the FULL style prompt (the abstract LoRA
+tested best that way, unlike the robot LoRA). Run plain Z-Image beside it in
+every round: the LoRA turns wireframe subjects solid.
+Prompt: `rspabstract style. <style line> Wireframe geometry: <subject line> <framing line> <background line>`,
 with the style line from round 7's subjects in the art workspace. Edits (add a
 part, change one property) with Qwen-Image-Edit 2511. Never black backgrounds
 (the model rings dark subjects with a white sticker border) and never magenta
