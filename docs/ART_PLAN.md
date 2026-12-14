@@ -208,6 +208,18 @@ code hack stays at 42 because tokens of one size overlap at IoU 0.8. Worst
 pair 0.79 at 64 px, 0.78 at 48 (`RSP-art/scripts/silhouettes.py`). Set
 `RSP-art/final/abstract3`.
 
+**Hand fixes (14 December 2026):** round 10 (`RSP-art/round10/README.md`)
+went over every tile at 64 and 48 px twice and fixed eight by hand, as edits
+stored in `RSP-art/abstract/edits.json`: the admin's side shards and the
+patrol's motion lines were specks and are now small shards and dashes, the CPU
+node's chip is a square die with pins in place of a round blob, the CPU
+upgrade's face is one flat red with traces, the cooling upgrade lost its stray
+lines and specks, the inhibitor's fill is one navy, and at 48 px the scanner's
+rings are redrawn by rule and the code hack lost its grey specks. The 48 px
+admin, patrol, CPU node chip and CPU upgrade traces are drawn by hand after
+the shrink. Worst silhouette pair unchanged (0.79 at 64, 0.78 at 48). Set
+`RSP-art/final/abstract4`; room render `docs/art/compare/pass3_before_after.png`.
+
 **Colour-blind check (14 December 2026)**, `RSP-art/check/abs3`: OKLab
 distance between the enemy behaviour colours (each sprite's main colour,
 Machado 2009 simulations). Orange (mobile) and red (aggressive) are the
