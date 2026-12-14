@@ -42,7 +42,8 @@ ones in use, see section 7 of ART_PLAN.md.)
   0.8 or more by IoU, at 64 and at 48 px (ACSVM `kitcheck.py` compares figures
   only; check every pair of sprite alpha masks too). Small tokens and the
   shared node platform collide easily: their cut sizes were tuned (codehack 42,
-  cooling upgrade 32, CPU upgrade 38, cooling node 54, ghost node 52 px).
+  cooling upgrade 40, CPU upgrade 50, RAM upgrade 54, exploit 54, fragment 50,
+  cooling node 54, ghost node 52 px).
 - **Walls are drawn by rule**, never generated: generated wall textures kept
   growing figures and icons.
 

@@ -2,7 +2,8 @@
 
 Usage: python scripts/compare_tile_sets.py REPO OUT.png [Name=rev,Name=rev+walls@rev,...]
 Each set reads graphics_tiles.json and its images at the given git revision;
-"rev+walls@other" takes the wall top and face from another revision.
+"rev+walls@other" takes the wall top and face from another revision, and
+the revision WORKTREE reads the files on disk.
 Default sets: the original 512 px art, the robot set and HEAD.
 """
 
@@ -73,6 +74,9 @@ TINT = {
 
 
 def git_bytes(rev, path):
+    if rev == "WORKTREE":
+        with open(f"{REPO}/{path}", "rb") as f:
+            return f.read()
     return subprocess.run(
         ["git", "-C", REPO, "show", f"{rev}:{path}"], capture_output=True, check=True
     ).stdout

@@ -192,6 +192,13 @@ edges were hard to see. The robot set's wall top and face (64 and 48 px, from
 commit `2c3f2de`) are back, under the abstract sprites; edge colour unchanged.
 Comparison renders: `docs/art/compare/`.
 
+**Larger pickups (14 December 2026):** round 9 (`RSP-art/round9/README.md`)
+recut the cooling, CPU and RAM upgrades, the exploit and the fragment from
+their raw picks at 40, 50, 54, 54 and 50 px (were 32, 38, 44, 42, 40); the
+code hack stays at 42 because tokens of one size overlap at IoU 0.8. Worst
+pair 0.79 at 64 px, 0.78 at 48 (`RSP-art/scripts/silhouettes.py`). Set
+`RSP-art/final/abstract3`.
+
 **Status (13 December 2026): art set v1 is finished** (`RSP-art/final/v1`):
 26 tiles at 64 and 48 px plus the arrow and targeting overlays, palette-snapped,
 checked (no silhouette pair at IoU 0.8, readable in greyscale and the three
