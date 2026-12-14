@@ -177,6 +177,15 @@ and its own LoRA (`rspabstract style.`, `RSP-art/lora/abs1/README.md`) cuts
 stray pixels by about a quarter with the full style prompt. The robot set
 below stays on branch `graphics-redo`. Style sheet: [art/STYLE.md](art/STYLE.md).
 
+**Second pass (13 December 2026):** round 8 (`RSP-art/round8/README.md`)
+remade the seven weakest abstract tiles: a bolder player, a hollow wireframe
+patrol, the three nodes on one shared platform, a snowflake cooling upgrade
+and a RAM bar without its stray spark. Set `RSP-art/final/abstract2`, worst
+silhouette pair 0.77 at 64 and 48 px. The abstract LoRA was retrained on it
+(`RSP-art/lora/abs2/README.md`): a third fewer stray pixels than v1 on the
+held-out test (63 against 96) and no drift from orange to yellow, but it
+draws wireframes as solids, so plain Z-Image stays in every round.
+
 **Status (13 December 2026): art set v1 is finished** (`RSP-art/final/v1`):
 26 tiles at 64 and 48 px plus the arrow and targeting overlays, palette-snapped,
 checked (no silhouette pair at IoU 0.8, readable in greyscale and the three
