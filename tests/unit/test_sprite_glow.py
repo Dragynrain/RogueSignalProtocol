@@ -160,9 +160,14 @@ class TestRendererDrawsGlow:
         tm.tile_width = tm.tile_height = 32
         tm.glow_margin = Mock(return_value=8)
         tm.tile_mappings = {"glow": {"pulse_hz": 0.5, "pulse_low": 0.6}}
+        with open("graphics_tiles.json", encoding="utf-8") as f:
+            data = json.load(f)
+        tm.tile_mappings["overlays"] = data["overlays"]
+        tm.mood = lambda name: data["moods"][name]
         sprites, glows = {}, {}
         tm.get_tile = lambda name, fail_silently=False: sprites.setdefault(name, Mock(name=name))
         tm.get_glow = lambda name: glows.setdefault(name, Mock(name=f"glow#{name}"))
+        tm.get_animated_tile = lambda name, t, x, y: tm.get_tile(name)
         tm.is_tintable = Mock(return_value=False)
         ctx = Mock()
         ctx.sdl_window.size = (1280, 800)

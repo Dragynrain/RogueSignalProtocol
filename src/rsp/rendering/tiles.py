@@ -24,12 +24,16 @@ import tcod.sdl
 from rsp.core.errors import GameErrorHandler
 from rsp.entities.base import Colors
 from rsp.rendering.dimensions import TileDimensionCalculator
-from rsp.rendering.sprite_glow import WHITE, glow_color, glow_pixels
+from rsp.rendering.sprite_glow import WHITE, frame_index, glow_color, glow_pixels
 from rsp.rendering.terrain_tiles import (
+    BlindJoinKey,
     WallJoinKey,
+    compose_blind_spot,
     compose_wall,
     pick_floor_variant,
+    recolour_lit,
     scale_pixels,
+    unexplored_pattern,
 )
 
 # Fallback color when sprite color extraction fails
@@ -278,9 +282,17 @@ class TileManager:
             self.texture_cache[cache_key] = self._upload(pixels)
         return self.texture_cache[cache_key]
 
-    def wall_pixels(self, key: WallJoinKey):
-        """Wall tile pixels for a join key: top, face strip and lit edges (see compose_wall)."""
+    def mood(self, network_name: str) -> dict:
+        """The look of a network (moods in graphics_tiles.json): terrain_tint and
+        edge_color. Fails fast on a network with no mood."""
+        return self.tile_mappings["moods"][network_name]
+
+    def wall_pixels(self, key: WallJoinKey, edge_color=None):
+        """Wall tile pixels for a join key: top, face strip and lit edges (see
+        compose_wall), the edges in edge_color or the configured one."""
         wall = self.tile_mappings["terrain"]["wall"]
+        if edge_color is None:
+            edge_color = wall["edge_color"]
         top = self._load_pixels(self._file_for(wall), self.tile_width, self.tile_height)
         if "face" not in wall:
             return top
@@ -290,20 +302,24 @@ class TileManager:
         with Image.open(os.path.join(self.graphics_dir, face_file)) as image:
             face_height = max(1, round(image.height * self.tile_width / image.width))
             face = scale_pixels(image, self.tile_width, min(face_height, self.tile_height))
-        return compose_wall(top, face, key, wall["edge_color"])
+        # The face strip's lit band is drawn in the default edge colour: a
+        # network's own edge colour recolours it too.
+        face = recolour_lit(face, wall["edge_color"], edge_color)
+        return compose_wall(top, face, key, edge_color)
 
     def glow_margin(self) -> int:
         """Pixels a glow reaches past its tile on every side (glow.margin of the tile width)."""
         return round(self.tile_width * self.tile_mappings["glow"]["margin"])
 
-    def glow_pixels(self, entity_name: str):
+    def glow_pixels(self, entity_name: str, white: bool = False):
         """Glow pixels for a sprite (see sprite_glow.glow_pixels): in the sprite's
-        colour, or white for a tintable sprite, which takes its tint at draw time."""
+        colour, or white for a tintable sprite or when white is asked for (an
+        enemy's halo tinted by its alert state), which takes its tint at draw time."""
         sprite_file = self._get_sprite_filename(entity_name)
         if not sprite_file:
             raise RuntimeError(f"No sprite mapping for glow: {entity_name}")
         sprite = self._load_pixels(sprite_file, self.tile_width, self.tile_height)
-        color = WHITE if self.is_tintable(entity_name) else glow_color(sprite)
+        color = WHITE if white or self.is_tintable(entity_name) else glow_color(sprite)
         glow = self.tile_mappings["glow"]
         return glow_pixels(
             sprite,
@@ -313,21 +329,80 @@ class TileManager:
             peak_alpha=glow["peak_alpha"],
         )
 
-    def get_glow(self, entity_name: str) -> tcod.sdl.render.Texture | None:
-        """Glow texture for a sprite, built once and cached; drawn with additive blending."""
-        cache_key = f"glow#{entity_name}"
+    def get_glow(self, entity_name: str, white: bool = False) -> tcod.sdl.render.Texture | None:
+        """Glow texture for a sprite, built once and cached; drawn with additive blending.
+        white gives the white version, for a halo tinted at draw time."""
+        cache_key = f"glow#{entity_name}#white" if white else f"glow#{entity_name}"
         if cache_key not in self.texture_cache:
-            texture = self._upload(self.glow_pixels(entity_name))
+            texture = self._upload(self.glow_pixels(entity_name, white=white))
             if texture is not None:
                 texture.blend_mode = tcod.sdl.render.BlendMode.ADD
             self.texture_cache[cache_key] = texture
         return self.texture_cache[cache_key]
 
-    def get_wall_tile(self, key: WallJoinKey) -> tcod.sdl.render.Texture | None:
-        """Wall texture for a join key, built once per key and cached."""
-        cache_key = f"wall#{''.join('1' if k else '0' for k in key)}"
+    def get_unexplored_tile(self, x: int, y: int) -> tcod.sdl.render.Texture | None:
+        """Faint static for an unexplored map tile at (x, y): one of a few
+        variants, picked by position so the pattern does not visibly repeat."""
+        cfg = self.tile_mappings["unexplored"]
+        index = pick_floor_variant(x, y, [1] * cfg["variants"])
+        cache_key = f"unexplored#{index}"
         if cache_key not in self.texture_cache:
-            self.texture_cache[cache_key] = self._upload(self.wall_pixels(key))
+            pixels = unexplored_pattern(
+                self.tile_width, self.tile_height, cfg["base"], cfg["dot"], cfg["density"], index
+            )
+            self.texture_cache[cache_key] = self._upload(pixels)
+        return self.texture_cache[cache_key]
+
+    def blind_pixels(self, key: BlindJoinKey):
+        """Blind spot pixels for a join key: dithered into the plain floor on each
+        open side, over edge_band of the tile width (see compose_blind_spot)."""
+        terrain = self.tile_mappings["terrain"]
+        blind_cfg = terrain["blind_spot"]
+        blind = self._load_pixels(self._file_for(blind_cfg), self.tile_width, self.tile_height)
+        if not any(key):
+            return blind
+        floor = self._load_pixels(self._file_for(terrain["floor"]), self.tile_width, self.tile_height)
+        band = max(1, round(self.tile_width * blind_cfg["edge_band"]))
+        return compose_blind_spot(blind, floor, key, band)
+
+    def get_blind_tile(self, key: BlindJoinKey) -> tcod.sdl.render.Texture | None:
+        """Blind spot texture for a join key, built once per key and cached."""
+        cache_key = f"blind#{''.join('1' if k else '0' for k in key)}"
+        if cache_key not in self.texture_cache:
+            self.texture_cache[cache_key] = self._upload(self.blind_pixels(key))
+        return self.texture_cache[cache_key]
+
+    def get_wall_tile(self, key: WallJoinKey, edge_color=None) -> tcod.sdl.render.Texture | None:
+        """Wall texture for a join key and edge colour, built once and cached."""
+        edge = "" if edge_color is None else "#" + "-".join(str(c) for c in edge_color)
+        cache_key = f"wall#{''.join('1' if k else '0' for k in key)}{edge}"
+        if cache_key not in self.texture_cache:
+            self.texture_cache[cache_key] = self._upload(self.wall_pixels(key, edge_color))
+        return self.texture_cache[cache_key]
+
+    def _entity_entry(self, entity_name: str) -> dict | None:
+        """The graphics_tiles.json entry for a sprite name (player, or a key in
+        enemies, items or special), or None."""
+        if entity_name == "player":
+            return self.tile_mappings.get("player")
+        for category in ("enemies", "items", "special"):
+            entry = self.tile_mappings.get(category, {}).get(entity_name)
+            if isinstance(entry, dict):
+                return entry
+        return None
+
+    def get_animated_tile(self, entity_name: str, t: float, x: int, y: int):
+        """The idle frame to draw for a sprite at time t and map position (x, y)
+        (sprite_glow.frame_index), or its static tile when it has no frames."""
+        entry = self._entity_entry(entity_name)
+        if not entry or "frames" not in entry:
+            return self.get_tile(entity_name)
+        files = entry["frames_compact"] if self._is_compact_size() else entry["frames"]
+        index = frame_index(t, len(files), entry["frame_fps"], x, y)
+        cache_key = f"frame#{entity_name}#{index}"
+        if cache_key not in self.texture_cache:
+            pixels = self._load_pixels(files[index], self.tile_width, self.tile_height)
+            self.texture_cache[cache_key] = self._upload(pixels)
         return self.texture_cache[cache_key]
 
     def _get_sprite_filename(self, entity_name: str) -> str | None:

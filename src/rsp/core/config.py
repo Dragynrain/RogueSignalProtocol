@@ -401,6 +401,7 @@ class GameConfig:
     SIDEBAR_WIDTH = 25
     LOG_WIDTH = 25
     INFO_PANEL_HEIGHT = 13
+    LOG_START_ROW = 11
     PANEL_HEIGHT = 5
     DEFAULT_PLAYER_RAM = 8
     DEFAULT_PLAYER_CPU = 100
@@ -463,6 +464,7 @@ class GameConfig:
             cls.SIDEBAR_WIDTH = cls._get_required("display.sidebar_width")
             cls.LOG_WIDTH = cls._get_required("display.log_width")
             cls.PANEL_HEIGHT = cls._get_required("display.panel_height")
+            cls.LOG_START_ROW = cls._get_required("display.log_start_row")
             cls.DEFAULT_PLAYER_RAM = cls._get_required("gameplay.default_player_ram")
             cls.DEFAULT_PLAYER_CPU = cls._get_required("gameplay.default_player_cpu")
             cls.MAX_HEAT = cls._get_required("gameplay.max_heat")
@@ -543,9 +545,10 @@ class GameConfig:
 
     @classmethod
     def LOG_START_Y(cls):
-        """Calculate system log start Y position (after info panel header)."""
+        """Row of the system log header: right under the default info panel. A
+        longer hover description grows the info panel over the log's top rows."""
         cls._ensure_loaded()
-        return cls.INFO_PANEL_HEIGHT
+        return cls.LOG_START_ROW
 
     @classmethod
     def VIEWPORT_WIDTH(

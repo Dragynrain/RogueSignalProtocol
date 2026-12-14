@@ -170,10 +170,30 @@ Done (14 December 2026, `rsp.rendering.sprite_glow`, tests in
    position); `pulse_hz` 0 turns it off. No idle frames are drawn yet, and the
    game has no reduce-motion setting to hook this to.
 
-To do:
+Done (14 December 2026, visual polish; tests in `tests/unit/test_overlay_rules.py`,
+`test_graphics_overlays.py`, `test_blind_spot_edges.py`, `test_unexplored_tiles.py`,
+`test_network_moods.py`, `test_idle_frames.py`, `test_info_panel_layout.py`):
 
-7. Network mood: palette ramp applied at load per network.
-8. Glow tinted by enemy alert state.
+7. Network mood: each network tints the terrain and gives the walls' lit edges
+   (and the face strip's lit band) its own colour (`moods` in
+   `graphics_tiles.json`): cyan, mint, violet, pale steel.
+8. Alert state in the halo: an alert, hostile or disabled enemy's halo takes
+   the state colour (white glow, tinted), as does the player's for its status;
+   the outline boxes round enemies and the player are gone.
+9. Vision cones are drawn under the sprites and merged, one fill per tile in the
+   most urgent state's colour, so overlapping cones never stack or recolour a
+   sprite (`overlay_rules.merge_vision_cones`).
+10. A red frame round the map view pulses once trace passes 75
+    (`overlays.trace_vignette`); prediction arrows are drawn at 0.6 of a tile
+    and fade by step (`overlays.arrows`).
+11. Blind spots dither into the floor where they meet it
+    (`terrain_tiles.compose_blind_spot`); unexplored map tiles show faint static
+    (`unexplored`).
+12. The system log starts at row 11 (was 13); the info panel grows over the
+    log's oldest lines for long hover text and closes with its own border.
+13. Idle frames for the player (core breathes, trail dots alternate) and the
+    Admin (glint across the crown, shards bob), 2.5 frames a second, each
+    sprite out of step.
 
 ## 7. Order
 
@@ -228,6 +248,15 @@ orange is 0.17 or more and every group to the player 0.18 or more. Under
 deutan red reads as dark olive and orange as yellow. Shape and the alert
 outline still separate them; separating by colour alone would need a
 lightness gap between orange and red, a change to the glyph-mode colours too.
+
+**Visual polish (14 December 2026):** round 11 (`RSP-art/round11/README.md`).
+Art: the vent and hatch floor details pulled down to the floor grid's dim
+navy; the bot's body half a step lighter (orange2) and the hunter, virus and
+inhibitor's coral highlight one step deeper (red1), so the worst behaviour
+pair under any colour-blind view goes from 0.160 to 0.177 (OKLab, Machado
+2009, mean of each group's coloured pixels; mobile against aggressive under
+deutan goes from 0.160 to 0.185); idle frames for the player and the Admin.
+Set `RSP-art/final/abstract5`. Code: steps 7 to 13 of section 6.
 
 **Status (13 December 2026): art set v1 is finished** (`RSP-art/final/v1`):
 26 tiles at 64 and 48 px plus the arrow and targeting overlays, palette-snapped,

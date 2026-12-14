@@ -18,6 +18,16 @@ from rsp.rendering.graphics import GraphicsMapRenderer
 from tests.fixtures.simple_fixtures import create_test_map, enemy, player
 
 
+
+
+def _tile_config():
+    """The glow and overlay sections of the real graphics_tiles.json."""
+    import json
+
+    with open("graphics_tiles.json", encoding="utf-8") as f:
+        data = json.load(f)
+    return {"glow": data["glow"], "overlays": data["overlays"], "moods": data["moods"]}
+
 class TestGraphicsRendererIntegration(unittest.TestCase):
     """Integration tests for GraphicsMapRenderer with real game objects."""
 
@@ -32,7 +42,8 @@ class TestGraphicsRendererIntegration(unittest.TestCase):
         self.tile_manager.tile_width = 32
         self.tile_manager.tile_height = 32
         self.tile_manager.glow_margin = Mock(return_value=8)
-        self.tile_manager.tile_mappings = {"glow": {"pulse_hz": 0.5, "pulse_low": 0.6}}
+        self.tile_manager.tile_mappings = _tile_config()
+        self.tile_manager.mood = lambda name: _tile_config()["moods"][name]
 
         # Create mock SDL context
         self.context = Mock()
@@ -203,17 +214,6 @@ class TestGraphicsRendererIntegration(unittest.TestCase):
 
         # Should execute without raising exceptions
         self.renderer.render_overlay_layer(self.engine)
-
-        # If we got here, the test passed
-        self.assertTrue(True)
-
-    def test_render_status_effects_layer_executes_without_error(self):
-        """Test that render_status_effects_layer executes without error."""
-        # Add player with status effects
-        self.engine.player.status_effects = {"stun": 2}
-
-        # Should execute without raising exceptions
-        self.renderer.render_status_effects_layer(self.engine)
 
         # If we got here, the test passed
         self.assertTrue(True)
@@ -428,7 +428,8 @@ class TestGameRendererIntegration(unittest.TestCase):
         self.tile_manager.tile_width = 32
         self.tile_manager.tile_height = 32
         self.tile_manager.glow_margin = Mock(return_value=8)
-        self.tile_manager.tile_mappings = {"glow": {"pulse_hz": 0.5, "pulse_low": 0.6}}
+        self.tile_manager.tile_mappings = _tile_config()
+        self.tile_manager.mood = lambda name: _tile_config()["moods"][name]
 
         # Create mock SDL context
         self.context = Mock()

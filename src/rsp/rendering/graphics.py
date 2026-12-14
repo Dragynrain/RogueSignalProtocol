@@ -14,8 +14,17 @@ from rsp.core.config import GameConfig
 from rsp.core.data import GameData
 from rsp.entities.base import Colors, EnemyState, Position, TargetingMode
 from rsp.rendering.base import MapRendererBase, can_render_at_position
+from rsp.rendering.overlay_rules import (
+    arrow_brightness,
+    arrow_rect,
+    halo_tint,
+    merge_vision_cones,
+    trace_vignette_alpha,
+    vignette_bands,
+    vision_rank,
+)
 from rsp.rendering.sprite_glow import glow_dest, glow_pulse
-from rsp.rendering.terrain_tiles import wall_join_key
+from rsp.rendering.terrain_tiles import blind_join_key, wall_join_key
 from rsp.utils.color_thresholds import ColorThresholdManager
 from rsp.utils.colors import ColorManager
 
@@ -28,8 +37,9 @@ class GraphicsMapRenderer(MapRendererBase):
 
     def _terrain_texture(self, game, world_pos: Position, hide_blind_spot: bool = False):
         """Terrain texture for a map position: a wall joined to its neighbours
-        (face strip and lit edges where it meets floor), a blind spot, or a floor
-        variant chosen by position. Positions off the map count as wall."""
+        (face strip and lit edges where it meets floor), a blind spot dithered
+        into the floor where it meets floor, or a floor variant chosen by
+        position. Positions off the map count as wall."""
         game_map = game.game_map
 
         def is_wall(x: int, y: int) -> bool:
@@ -39,18 +49,40 @@ class GraphicsMapRenderer(MapRendererBase):
             ) or game_map.is_wall(pos)
 
         if game_map.is_wall(world_pos):
-            return self.tile_manager.get_wall_tile(wall_join_key(world_pos.x, world_pos.y, is_wall))
+            edge = tuple(self._mood(game)["edge_color"])
+            return self.tile_manager.get_wall_tile(
+                wall_join_key(world_pos.x, world_pos.y, is_wall), edge_color=edge
+            )
         if not hide_blind_spot and game_map.is_blind_spot(world_pos):
-            return self.tile_manager.get_tile("blind_spot")
+            key = blind_join_key(
+                world_pos.x, world_pos.y, lambda x, y: game_map.is_blind_spot(Position(x, y)), is_wall
+            )
+            return self.tile_manager.get_blind_tile(key)
         return self.tile_manager.get_floor_tile(world_pos.x, world_pos.y)
 
+    def _mood(self, game) -> dict:
+        """The current network's look (TileManager.mood): terrain tint and wall edge colour."""
+        name = GameConfig.get_network_configs()[game.game_state.level]["name"]
+        return self.tile_manager.mood(name)
+
     def _draw_glow(
-        self, renderer, entity_name: str, tile_rect, world_x: int, world_y: int, tint=None
+        self,
+        renderer,
+        entity_name: str,
+        tile_rect,
+        world_x: int,
+        world_y: int,
+        tint=None,
+        white: bool = False,
     ):
         """Draw a sprite's glow (sprite_glow.py) under where the sprite will go,
         breathing slowly (glow_pulse, phase from the map position). A tint is for
-        tintable sprites, whose glow is white."""
-        texture = self.tile_manager.get_glow(entity_name)
+        tintable sprites, whose glow is white, or with white=True for any sprite
+        whose halo shows a state (enemy alert, player status)."""
+        if white:
+            texture = self.tile_manager.get_glow(entity_name, white=True)
+        else:
+            texture = self.tile_manager.get_glow(entity_name)
         if texture is None:
             return
         glow = self.tile_manager.tile_mappings["glow"]
@@ -82,6 +114,8 @@ class GraphicsMapRenderer(MapRendererBase):
         viewport_width = GameConfig.VIEWPORT_WIDTH(graphics_mode)
         viewport_height = GameConfig.VIEWPORT_HEIGHT(graphics_mode)
 
+        terrain_tint = tuple(self._mood(game)["terrain_tint"])
+
         for viewport_x in range(viewport_width):
             for viewport_y in range(viewport_height):
                 world_x = viewport_x + camera_offset.x
@@ -102,12 +136,14 @@ class GraphicsMapRenderer(MapRendererBase):
                 explored = (world_x, world_y) in game.game_map.explored_tiles
 
                 if can_see:
-                    # Currently visible - full brightness
+                    # Currently visible - full brightness, in the network's tint
                     texture = self._terrain_texture(game, world_pos)
 
                     if texture:
                         tile_rect = self._get_tile_rect(console_x, console_y)
+                        texture.color_mod = terrain_tint
                         renderer.copy(texture, dest=tile_rect)
+                        texture.color_mod = NORMAL_TINT
                     else:
                         # Fail fast on missing textures - better for debugging
                         if game.game_map.is_wall(world_pos):
@@ -139,12 +175,22 @@ class GraphicsMapRenderer(MapRendererBase):
 
                     if texture:
                         tile_rect = self._get_tile_rect(console_x, console_y)
-                        # Dim the texture for fog of war effect
+                        # Dim the texture for fog of war effect, in the network's tint
                         explored_tint = ColorManager.get_tint_color("explored")
-                        texture.color_mod = explored_tint
+                        texture.color_mod = tuple(
+                            e * t // 255 for e, t in zip(explored_tint, terrain_tint, strict=True)
+                        )
                         renderer.copy(texture, dest=tile_rect)
                         # Reset color mod
                         texture.color_mod = NORMAL_TINT
+                else:
+                    # Never explored: faint static, so the unknown reads as network
+                    texture = self.tile_manager.get_unexplored_tile(world_x, world_y)
+                    if texture:
+                        renderer.copy(texture, dest=self._get_tile_rect(console_x, console_y))
+
+        # LAYER 1B: Enemy vision cones, under every sprite so they never recolour one
+        self._render_vision_overlays(game, camera_offset, vision_range)
 
         # LAYER 2A: Render item sprites with tinting for tintable items
         # Code hacks
@@ -392,7 +438,10 @@ class GraphicsMapRenderer(MapRendererBase):
                         "A": "Admin Avatar",
                     }
                     enemy_type = enemy_name_map.get(enemy_type_name, enemy_type_name)
-                    texture = self.tile_manager.get_tile(enemy_type)
+                    # Idle frames where configured (the Admin), else the static tile
+                    texture = self.tile_manager.get_animated_tile(
+                        enemy_type, time.time(), enemy.x, enemy.y
+                    )
 
                     if texture:
                         # Apply subtle HP-based damage tint (graphics mode only shows HP, not alert state)
@@ -400,7 +449,20 @@ class GraphicsMapRenderer(MapRendererBase):
                         texture.color_mod = damage_tint
 
                         tile_rect = self._get_tile_rect(screen_x, screen_y)
-                        self._draw_glow(renderer, enemy_type, tile_rect, enemy.x, enemy.y)
+                        # Alert state shows in the halo: its own colour while
+                        # unaware, the state colour when alert, hostile or disabled.
+                        state_tint = halo_tint(
+                            enemy.state, enemy.disabled_turns, self._enemy_state_colors()
+                        )
+                        self._draw_glow(
+                            renderer,
+                            enemy_type,
+                            tile_rect,
+                            enemy.x,
+                            enemy.y,
+                            tint=state_tint,
+                            white=state_tint is not None,
+                        )
                         renderer.copy(texture, dest=tile_rect)
 
                         # Reset color mod to prevent affecting other sprites
@@ -412,10 +474,21 @@ class GraphicsMapRenderer(MapRendererBase):
                 game.player.x, game.player.y, camera_offset
             )
 
-            texture = self.tile_manager.get_tile("player")
+            texture = self.tile_manager.get_animated_tile(
+                "player", time.time(), game.player.x, game.player.y
+            )
             if texture:
                 tile_rect = self._get_tile_rect(player_screen_x, player_screen_y)
-                self._draw_glow(renderer, "player", tile_rect, game.player.x, game.player.y)
+                status = self._player_status_color(game)
+                self._draw_glow(
+                    renderer,
+                    "player",
+                    tile_rect,
+                    game.player.x,
+                    game.player.y,
+                    tint=status,
+                    white=status is not None,
+                )
                 renderer.copy(texture, dest=tile_rect)
 
     def render_overlay_layer(self, game):
@@ -429,11 +502,11 @@ class GraphicsMapRenderer(MapRendererBase):
         camera_offset = self._calculate_camera_offset(game.player, game)
         vision_range = game.player.get_vision_range()
 
-        # Render enemy vision ranges with corner brackets
-        self._render_vision_overlays(game, camera_offset, vision_range)
-
         # Render enemy movement prediction sprites
         self._render_movement_prediction(game, camera_offset, vision_range)
+
+        # Red frame round the map view as trace climbs
+        self._render_trace_vignette(game)
 
         # Render targeting cursor for look mode or targeting mode
         self._render_targeting_cursor(game, camera_offset)
@@ -441,78 +514,48 @@ class GraphicsMapRenderer(MapRendererBase):
         # Render mouse hover highlight (if not in special modes)
         self._render_hover_highlight(game, camera_offset)
 
-    def render_status_effects_layer(self, game):
-        """
-        Render colored status effect outlines over NON-TINTABLE sprites (Layer 2.5).
-        This includes virus effects, slow effects, enemy state indicators, and other status indicators.
-
-        Should only be called in graphics mode.
-        """
-        if not self._should_use_graphics():
+    def _render_trace_vignette(self, game):
+        """A pulsing red frame round the map view once trace passes the configured
+        start (overlay_rules.trace_vignette_alpha), so a high trace reads as urgent
+        without tinting the map itself."""
+        cfg = self.tile_manager.tile_mappings["overlays"]["trace_vignette"]
+        alpha = trace_vignette_alpha(game.player.trace_level, time.time(), cfg)
+        if alpha <= 0:
             return
-
+        graphics_mode = self._get_graphics_mode()
+        top = GameConfig.STATUS_BAR_HEIGHT()
+        x0, y0, tw, th = self._get_tile_rect(0, top)
+        x1, y1, _, _ = self._get_tile_rect(
+            GameConfig.VIEWPORT_WIDTH(graphics_mode) - 1,
+            top + GameConfig.VIEWPORT_HEIGHT(graphics_mode) - 1,
+        )
+        rect = (x0, y0, x1 + tw - x0, y1 + th - y0)
+        width = max(1, round(tw * cfg["width"]))
         renderer = self.context.sdl_renderer
-        camera_offset = self._calculate_camera_offset(game.player, game)
+        old_blend_mode = renderer.draw_blend_mode
+        renderer.draw_blend_mode = BlendMode.BLEND
+        red = ColorManager.get_enemy_state_color("hostile")
+        for band, band_alpha in vignette_bands(rect, alpha, width):
+            self._draw_outline_box(renderer, band, (*red, band_alpha), thickness=1)
+        renderer.draw_blend_mode = old_blend_mode
 
-        # Draw status effect outline for player if has status
-        if self._is_in_viewport(game.player.x, game.player.y, camera_offset):
-            player_screen_x, player_screen_y = self._world_to_console(
-                game.player.x, game.player.y, camera_offset
-            )
+    def _enemy_state_colors(self) -> dict:
+        """Halo colours for enemy states, from the colour config."""
+        return {
+            state: ColorManager.get_enemy_state_color(state)
+            for state in ("unaware", "alert", "hostile", "disabled")
+        }
 
-            # Check for various player status effects (using centralized thresholds)
-            status_color = None
-            player_color = ColorThresholdManager.get_player_color(game.player)
-
-            # Map the color from ColorThresholdManager to status colors for outline
-            if player_color == Colors.RED:
-                status_color = Colors.RED
-            elif player_color == Colors.YELLOW:
-                status_color = Colors.INVISIBLE
-            elif player_color == Colors.VIRUS:
-                status_color = Colors.VIRUS
-            elif player_color == Colors.CYAN:
-                status_color = Colors.SLOW
-
-            if status_color:
-                player_tile_rect = self._get_tile_rect(player_screen_x, player_screen_y)
-                self._draw_outline_box(renderer, player_tile_rect, status_color, thickness=2)
-
-        # Draw enemy state outlines (yellow/orange/red for normal/alert/hostile)
-        for enemy in game.enemies:
-            if self._is_in_viewport(enemy.x, enemy.y, camera_offset):
-                screen_x, screen_y = self._world_to_console(enemy.x, enemy.y, camera_offset)
-                threat_scan_active = game.game_state.threat_scan_turns > 0
-                can_see_enemy = game.player.can_see_enemy(enemy, game.game_map)
-
-                if can_see_enemy or threat_scan_active:
-                    enemy_tile_rect = self._get_tile_rect(screen_x, screen_y)
-
-                    # Get pulse intensity for pulsing animation (slowed down by 33%)
-                    pulse_intensity = self._get_pulse_intensity(pulse_speed=1.34)
-
-                    # Determine enemy state color
-                    if enemy.disabled_turns > 0:
-                        # Disabled enemies get blue outline (no pulsing for disabled)
-                        outline_color = ColorManager.get_enemy_state_color("disabled")
-                        self._draw_outline_box(
-                            renderer, enemy_tile_rect, outline_color, thickness=2
-                        )
-                    else:
-                        # Show enemy state with colored outline + pulsing
-                        if enemy.state == EnemyState.HOSTILE:
-                            base_color = ColorManager.get_enemy_state_color("hostile")
-                        elif enemy.state == EnemyState.ALERT:
-                            base_color = ColorManager.get_enemy_state_color("alert")
-                        else:  # PATROLLING/IDLE
-                            base_color = ColorManager.get_enemy_state_color("unaware")
-
-                        # Apply pulse to color
-                        outline_color = tuple(int(c * pulse_intensity) for c in base_color)
-
-                        self._draw_outline_box(
-                            renderer, enemy_tile_rect, outline_color, thickness=1
-                        )
+    def _player_status_color(self, game):
+        """Halo colour for the player's status (low CPU, invisible, virus, slowed),
+        or None to keep the player's own cyan halo."""
+        player_color = ColorThresholdManager.get_player_color(game.player)
+        return {
+            Colors.RED: Colors.RED,
+            Colors.YELLOW: Colors.INVISIBLE,
+            Colors.VIRUS: Colors.VIRUS,
+            Colors.CYAN: Colors.SLOW,
+        }.get(player_color)
 
     def render_particles_layer(self, game):
         """
@@ -901,28 +944,44 @@ class GraphicsMapRenderer(MapRendererBase):
         return (r, g, b)
 
     def _render_vision_overlays(self, game, camera_offset: Position, vision_range: int):
-        """Render enemy vision range overlays using corner brackets in graphics mode."""
+        """Fill the tiles enemies can see, drawn under the sprites. Overlapping
+        cones are merged (overlay_rules.merge_vision_cones): each tile is filled
+        once, in the most urgent state's colour, so cones never stack up."""
         if game.player.is_invisible():
             return
 
         threat_scan_active = game.game_state.threat_scan_turns > 0
-        renderer = self.context.sdl_renderer
-
+        cones = []
         for enemy in game.enemies:
             if enemy.disabled_turns > 0:
                 continue
-
             # Show vision overlays for visible enemies OR if Threat Scan is active
             can_see_enemy = game.player.can_see_enemy(enemy, game.game_map)
+            if not (can_see_enemy or threat_scan_active):
+                continue
+            color = self._get_vision_overlay_color(enemy.state)
+            # Revealed only by threat scan: dimmer
+            if threat_scan_active and not can_see_enemy:
+                color = tuple(c // 2 for c in color)
+            cones.append((vision_rank(enemy.state), color, self._enemy_vision_tiles(enemy, game)))
 
-            if can_see_enemy or threat_scan_active:
-                overlay_color = self._get_vision_overlay_color(enemy.state)
+        tiles = merge_vision_cones(cones)
+        if not tiles:
+            return
 
-                # If revealed by threat scan, make overlay more translucent
-                if threat_scan_active and not can_see_enemy:
-                    overlay_color = tuple(c // 2 for c in overlay_color)  # Make it dimmer
+        from rsp.entities.base import Colors as _Colors
 
-                self._render_enemy_vision_range(enemy, camera_offset, overlay_color, game, renderer)
+        alpha = _Colors._manager.vision_alpha if _Colors._manager else 0.25
+        alpha_byte = int(alpha * 255)
+        renderer = self.context.sdl_renderer
+        old_blend_mode = renderer.draw_blend_mode
+        renderer.draw_blend_mode = BlendMode.BLEND
+        for (world_x, world_y), color in tiles.items():
+            if self._is_in_viewport(world_x, world_y, camera_offset):
+                screen_x, screen_y = self._world_to_console(world_x, world_y, camera_offset)
+                renderer.draw_color = (*color, alpha_byte)
+                renderer.fill_rect(self._get_tile_rect(screen_x, screen_y))
+        renderer.draw_blend_mode = old_blend_mode
 
     def _get_vision_overlay_color(self, enemy_state: EnemyState) -> tuple[int, int, int]:
         """Get vision overlay color based on enemy state (full brightness for graphics mode)."""
@@ -933,78 +992,32 @@ class GraphicsMapRenderer(MapRendererBase):
         else:
             return ColorManager.get_enemy_state_color("unaware")
 
-    def _render_enemy_vision_range(
-        self, enemy, camera_offset: Position, overlay_color: tuple[int, int, int], game, renderer
-    ):
-        """Render vision range for a single enemy using semi-transparent tile overlays in graphics mode.
-        Uses TCOD FOV for perfect consistency with actual enemy vision.
-
-        Vision indicators are only shown on tiles the player can see (no fog of war vision).
-        Vision indicators are hidden on blind spots unless the enemy is adjacent to that blind spot,
-        since enemies can only see players in blind spots when adjacent (grid distance <= 1)."""
-        # Use enemy.vision_range to include ascension bonuses (A1 scanner, A5 all enemies)
+    def _enemy_vision_tiles(self, enemy, game) -> list[tuple[int, int]]:
+        """Map tiles an enemy's vision cone covers, as TCOD FOV computes it (the
+        same rule as enemy vision): only tiles the player can see, no walls, no
+        blind spots unless the enemy is next to them. The enemy's own tile is
+        included: cones are drawn under the sprites, so it never tints one."""
+        # enemy.vision_range includes ascension bonuses (A1 scanner, A5 all enemies)
         actual_vision_range = enemy.vision_range
         game_map = game.game_map
-
-        # Get configurable alpha from color manager
-        from rsp.entities.base import Colors
-
-        alpha = Colors._manager.vision_alpha if Colors._manager else 0.25
-        alpha_byte = int(alpha * 255)  # Convert 0.0-1.0 to 0-255
-
-        # Use TCOD FOV to get exactly what the enemy can see (matches enemy vision logic)
         fov = game_map._compute_fov_cached(enemy.x, enemy.y, actual_vision_range)
-
-        # Enable alpha blending for transparent overlays
-        from tcod.sdl.render import BlendMode
-
-        old_blend_mode = renderer.draw_blend_mode
-        renderer.draw_blend_mode = BlendMode.BLEND
-
-        # Render semi-transparent fill for all visible tiles within range
+        enemy_pos = Position(enemy.x, enemy.y)
+        tiles = []
         for dx in range(-actual_vision_range, actual_vision_range + 1):
             for dy in range(-actual_vision_range, actual_vision_range + 1):
-                world_x = enemy.x + dx
-                world_y = enemy.y + dy
-
-                # Skip out of bounds
+                world_x, world_y = enemy.x + dx, enemy.y + dy
                 if not (0 <= world_x < game_map.width and 0 <= world_y < game_map.height):
                     continue
-
-                # Skip the enemy's own tile
-                if world_x == enemy.x and world_y == enemy.y:
-                    continue
-
-                # Only show vision on tiles the player can actually see (no fog of war vision)
                 if (world_x, world_y) not in game.visible_tiles:
                     continue
-
-                # Skip walls - enemies can't see into walls anyway
                 world_pos = Position(world_x, world_y)
                 if game_map.is_wall(world_pos):
                     continue
-
-                # Skip blind spots - enemies can't see into blind spots unless adjacent
-                if game_map.is_blind_spot(world_pos):
-                    # Show vision marker if enemy is adjacent to this blind spot
-                    enemy_pos = Position(enemy.x, enemy.y)
-                    if enemy_pos.grid_distance_to(world_pos) > 1:
-                        continue
-
-                # Check if this tile is visible in FOV (TCOD array is [y, x])
-                if not fov[world_y, world_x]:
+                if game_map.is_blind_spot(world_pos) and enemy_pos.grid_distance_to(world_pos) > 1:
                     continue
-
-                if self._is_in_viewport(world_x, world_y, camera_offset):
-                    screen_x, screen_y = self._world_to_console(world_x, world_y, camera_offset)
-
-                    # Fill tile with semi-transparent color overlay (configurable alpha)
-                    tile_rect = self._get_tile_rect(screen_x, screen_y)
-                    renderer.draw_color = (*overlay_color, alpha_byte)
-                    renderer.fill_rect(tile_rect)
-
-        # Restore original blend mode
-        renderer.draw_blend_mode = old_blend_mode
+                if fov[world_y, world_x]:
+                    tiles.append((world_x, world_y))
+        return tiles
 
     def _render_movement_prediction(self, game, camera_offset: Position, vision_range: int):
         """Render next 3 predicted moves for all moving enemies using directional arrow sprites."""
@@ -1040,21 +1053,19 @@ class GraphicsMapRenderer(MapRendererBase):
                         # Get directional arrow sprite (tintable)
                         texture = self.tile_manager.get_tile("arrow")
                         if texture:
-                            tile_rect = self._get_tile_rect(screen_x, screen_y)
+                            # Smaller than a tile and fading with each step ahead,
+                            # so the enemy stays the focus (overlays.arrows).
+                            arrows = self.tile_manager.tile_mappings["overlays"]["arrows"]
+                            tile_rect = arrow_rect(
+                                self._get_tile_rect(screen_x, screen_y), arrows["scale"]
+                            )
 
                             # Calculate rotation angle from previous position to this position
                             angle = prev_pos.angle_to(point)
 
                             # Get enemy color based on alert state (yellow/orange/red/blue)
                             enemy_color = enemy.get_color()
-
-                            # Apply dimming based on position in queue (1st=full, 2nd=75%, 3rd=50%)
-                            if i == 0:
-                                dimming_factor = 1.0  # Full brightness
-                            elif i == 1:
-                                dimming_factor = 0.75  # Medium brightness
-                            else:
-                                dimming_factor = 0.5  # Dim
+                            dimming_factor = arrow_brightness(i, arrows["fade"])
 
                             # Apply dimming to enemy color
                             dimmed_color = tuple(int(c * dimming_factor) for c in enemy_color)

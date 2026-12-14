@@ -54,13 +54,17 @@ def game_setup():
 
 
 class TestEventFloodHandling:
-    """Test handling of high-frequency event floods."""
+    """Test handling of high-frequency event floods.
+
+    Timings use this process's CPU time (time.process_time), not wall-clock
+    time: under the parallel test run other workers take the CPU, and wall-clock
+    limits then fail at random."""
 
     def test_rapid_axis_events(self, game_setup):
         """Handle 100 rapid axis events without lag."""
         game, input_handler = game_setup
 
-        start_time = time.perf_counter()
+        start_time = time.process_time()
 
         # Send 100 axis events rapidly
         for i in range(100):
@@ -72,7 +76,7 @@ class TestEventFloodHandling:
             )
             input_handler.handle_controller_axis(axis_event)
 
-        end_time = time.perf_counter()
+        end_time = time.process_time()
         elapsed = end_time - start_time
 
         # Should process 100 events in under 100ms (1ms per event avg)
@@ -82,7 +86,7 @@ class TestEventFloodHandling:
         """Handle rapid button presses without performance degradation."""
         game, input_handler = game_setup
 
-        start_time = time.perf_counter()
+        start_time = time.process_time()
 
         # Spam A button 50 times
         for i in range(50):
@@ -95,7 +99,7 @@ class TestEventFloodHandling:
             input_handler.handle_controller_button(press)
             input_handler.handle_controller_button(release)
 
-        end_time = time.perf_counter()
+        end_time = time.process_time()
         elapsed = end_time - start_time
 
         # Should process 100 button events in under 500ms (5ms per event is acceptable)
