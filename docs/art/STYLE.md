@@ -9,10 +9,11 @@ each step); this sheet is what any new tile must follow. Plan and status:
 
 **Abstract cyberspace: glowing constructs of light and data.** Nothing is a
 robot, a person or a creature. Near-black navy floor with a faint teal grid,
-walls as dark glass blocks edged in dim cyan, every program a glowing geometric
+walls as dark riveted navy blocks with cyan lit edges, every program a glowing geometric
 shape with a dark navy outline. Art is drawn bright enough to read on the dark
 floor; darker moods come from palette ramps, not a second art set. (The earlier
-robot direction is kept on the `graphics-redo` branch.)
+robot direction is kept on the `graphics-redo` branch; its walls are the
+ones in use, see section 7 of ART_PLAN.md.)
 
 ## 2. Construction
 
@@ -41,7 +42,8 @@ robot direction is kept on the `graphics-redo` branch.)
   0.8 or more by IoU, at 64 and at 48 px (ACSVM `kitcheck.py` compares figures
   only; check every pair of sprite alpha masks too). Small tokens and the
   shared node platform collide easily: their cut sizes were tuned (codehack 42,
-  cooling upgrade 32, CPU upgrade 38, cooling node 54, ghost node 52 px).
+  cooling upgrade 40, CPU upgrade 50, RAM upgrade 54, exploit 54, fragment 50,
+  cooling node 54, ghost node 52 px).
 - **Walls are drawn by rule**, never generated: generated wall textures kept
   growing figures and icons.
 
@@ -50,7 +52,10 @@ robot direction is kept on the `graphics-redo` branch.)
 64 px tiles drawn at 1:1, and a separate 48 px set for compact mode. Flat cel
 shading in two or three tones, light from the top left, a 1 px dark navy
 outline. (The robot set added a 1 px lit rim in the behaviour colour; the
-abstract constructs glow on their own and take no rim.) Colours come only from
+abstract constructs glow on their own and take no rim.) In the game each
+sprite also gets a halo in its own colour (`glow` in `graphics_tiles.json`,
+`src/rsp/rendering/sprite_glow.py`): additive, brightest at the silhouette
+edge, nothing inside the shape, so art needs no glow of its own. Colours come only from
 [palette.json](palette.json) (12 ramps, the shadow ramp, and the blind spot's blind ramp). Hand fixes are data: `edits.json` in the art workspace, applied on every rebuild; the 48 px set's outline and lit rim are redrawn by rule after the shrink.
 
 ## 4. Framing

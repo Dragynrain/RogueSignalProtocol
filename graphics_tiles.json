@@ -5,6 +5,14 @@
     "file": "PNG filename in graphics/ directory (e.g., 'player01.png')",
     "tintable": "boolean - true for white sprites (use color_mod), false for colored sprites (use outline boxes)"
   },
+  "glow": {
+    "_comment": "Halo under sprites (sprite_glow.py): the sprite's colour around its filled silhouette, brightest at the edge, drawn additively; nothing inside the shape. sigma and margin are fractions of the tile width; peak_alpha is the alpha at the edge (0-255). The halo breathes between pulse_low and full at pulse_hz, each sprite out of step; pulse_hz 0 turns it off.",
+    "peak_alpha": 140,
+    "sigma": 0.12,
+    "margin": 0.35,
+    "pulse_hz": 0.4,
+    "pulse_low": 0.55
+  },
   "player": {
     "file": "rsp/player.png",
     "tintable": false,

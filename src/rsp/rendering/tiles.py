@@ -24,6 +24,7 @@ import tcod.sdl
 from rsp.core.errors import GameErrorHandler
 from rsp.entities.base import Colors
 from rsp.rendering.dimensions import TileDimensionCalculator
+from rsp.rendering.sprite_glow import WHITE, glow_color, glow_pixels
 from rsp.rendering.terrain_tiles import (
     WallJoinKey,
     compose_wall,
@@ -290,6 +291,37 @@ class TileManager:
             face_height = max(1, round(image.height * self.tile_width / image.width))
             face = scale_pixels(image, self.tile_width, min(face_height, self.tile_height))
         return compose_wall(top, face, key, wall["edge_color"])
+
+    def glow_margin(self) -> int:
+        """Pixels a glow reaches past its tile on every side (glow.margin of the tile width)."""
+        return round(self.tile_width * self.tile_mappings["glow"]["margin"])
+
+    def glow_pixels(self, entity_name: str):
+        """Glow pixels for a sprite (see sprite_glow.glow_pixels): in the sprite's
+        colour, or white for a tintable sprite, which takes its tint at draw time."""
+        sprite_file = self._get_sprite_filename(entity_name)
+        if not sprite_file:
+            raise RuntimeError(f"No sprite mapping for glow: {entity_name}")
+        sprite = self._load_pixels(sprite_file, self.tile_width, self.tile_height)
+        color = WHITE if self.is_tintable(entity_name) else glow_color(sprite)
+        glow = self.tile_mappings["glow"]
+        return glow_pixels(
+            sprite,
+            color,
+            margin=self.glow_margin(),
+            sigma=self.tile_width * glow["sigma"],
+            peak_alpha=glow["peak_alpha"],
+        )
+
+    def get_glow(self, entity_name: str) -> tcod.sdl.render.Texture | None:
+        """Glow texture for a sprite, built once and cached; drawn with additive blending."""
+        cache_key = f"glow#{entity_name}"
+        if cache_key not in self.texture_cache:
+            texture = self._upload(self.glow_pixels(entity_name))
+            if texture is not None:
+                texture.blend_mode = tcod.sdl.render.BlendMode.ADD
+            self.texture_cache[cache_key] = texture
+        return self.texture_cache[cache_key]
 
     def get_wall_tile(self, key: WallJoinKey) -> tcod.sdl.render.Texture | None:
         """Wall texture for a join key, built once per key and cached."""

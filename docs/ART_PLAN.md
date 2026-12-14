@@ -159,12 +159,21 @@ Done (13 December 2026, `rsp.rendering.terrain_tiles`, tests in
    each side that meets floor; one texture per join pattern, cached.
 4. Floor variant picked by a hash of the position (stable, no RNG draw).
 
+Done (14 December 2026, `rsp.rendering.sprite_glow`, tests in
+`tests/unit/test_sprite_glow.py`):
+
+5. Glow: an additive halo in each sprite's colour around its filled
+   silhouette (nothing inside, so hollow shapes stay hollow), white and tinted
+   for tintable sprites, drawn only for what is in view. Settings: `glow` in
+   `graphics_tiles.json`.
+6. Idle motion by rule: each halo breathes (`glow_pulse`, phase from the map
+   position); `pulse_hz` 0 turns it off. No idle frames are drawn yet, and the
+   game has no reduce-motion setting to hook this to.
+
 To do:
 
-5. Emissive pass: additive blend over the sprites, dimmed for explored-not-seen
-   tiles, tinted by alert state.
-6. Idle frames on a timer, off when reduce-motion is set.
 7. Network mood: palette ramp applied at load per network.
+8. Glow tinted by enemy alert state.
 
 ## 7. Order
 
@@ -185,6 +194,28 @@ silhouette pair 0.77 at 64 and 48 px. The abstract LoRA was retrained on it
 (`RSP-art/lora/abs2/README.md`): a third fewer stray pixels than v1 on the
 held-out test (63 against 96) and no drift from orange to yellow, but it
 draws wireframes as solids, so plain Z-Image stays in every round.
+
+**Walls (14 December 2026):** the abstract glass walls were the brightest large
+area on screen and pulled the eye off the sprites, and their face strip and
+edges were hard to see. The robot set's wall top and face (64 and 48 px, from
+commit `2c3f2de`) are back, under the abstract sprites; edge colour unchanged.
+Comparison renders: `docs/art/compare/`.
+
+**Larger pickups (14 December 2026):** round 9 (`RSP-art/round9/README.md`)
+recut the cooling, CPU and RAM upgrades, the exploit and the fragment from
+their raw picks at 40, 50, 54, 54 and 50 px (were 32, 38, 44, 42, 40); the
+code hack stays at 42 because tokens of one size overlap at IoU 0.8. Worst
+pair 0.79 at 64 px, 0.78 at 48 (`RSP-art/scripts/silhouettes.py`). Set
+`RSP-art/final/abstract3`.
+
+**Colour-blind check (14 December 2026)**, `RSP-art/check/abs3`: OKLab
+distance between the enemy behaviour colours (each sprite's main colour,
+Machado 2009 simulations). Orange (mobile) and red (aggressive) are the
+closest pair: 0.12 normal, 0.12 protan, 0.07 deutan, 0.08 tritan; yellow to
+orange is 0.17 or more and every group to the player 0.18 or more. Under
+deutan red reads as dark olive and orange as yellow. Shape and the alert
+outline still separate them; separating by colour alone would need a
+lightness gap between orange and red, a change to the glyph-mode colours too.
 
 **Status (13 December 2026): art set v1 is finished** (`RSP-art/final/v1`):
 26 tiles at 64 and 48 px plus the arrow and targeting overlays, palette-snapped,
