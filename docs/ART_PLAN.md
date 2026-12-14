@@ -208,6 +208,15 @@ code hack stays at 42 because tokens of one size overlap at IoU 0.8. Worst
 pair 0.79 at 64 px, 0.78 at 48 (`RSP-art/scripts/silhouettes.py`). Set
 `RSP-art/final/abstract3`.
 
+**Colour-blind check (14 December 2026)**, `RSP-art/check/abs3`: OKLab
+distance between the enemy behaviour colours (each sprite's main colour,
+Machado 2009 simulations). Orange (mobile) and red (aggressive) are the
+closest pair: 0.12 normal, 0.12 protan, 0.07 deutan, 0.08 tritan; yellow to
+orange is 0.17 or more and every group to the player 0.18 or more. Under
+deutan red reads as dark olive and orange as yellow. Shape and the alert
+outline still separate them; separating by colour alone would need a
+lightness gap between orange and red, a change to the glyph-mode colours too.
+
 **Status (13 December 2026): art set v1 is finished** (`RSP-art/final/v1`):
 26 tiles at 64 and 48 px plus the arrow and targeting overlays, palette-snapped,
 checked (no silhouette pair at IoU 0.8, readable in greyscale and the three
