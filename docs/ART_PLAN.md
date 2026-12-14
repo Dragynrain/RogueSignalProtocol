@@ -159,12 +159,21 @@ Done (13 December 2026, `rsp.rendering.terrain_tiles`, tests in
    each side that meets floor; one texture per join pattern, cached.
 4. Floor variant picked by a hash of the position (stable, no RNG draw).
 
+Done (14 December 2026, `rsp.rendering.sprite_glow`, tests in
+`tests/unit/test_sprite_glow.py`):
+
+5. Glow: an additive halo in each sprite's colour around its filled
+   silhouette (nothing inside, so hollow shapes stay hollow), white and tinted
+   for tintable sprites, drawn only for what is in view. Settings: `glow` in
+   `graphics_tiles.json`.
+6. Idle motion by rule: each halo breathes (`glow_pulse`, phase from the map
+   position); `pulse_hz` 0 turns it off. No idle frames are drawn yet, and the
+   game has no reduce-motion setting to hook this to.
+
 To do:
 
-5. Emissive pass: additive blend over the sprites, dimmed for explored-not-seen
-   tiles, tinted by alert state.
-6. Idle frames on a timer, off when reduce-motion is set.
 7. Network mood: palette ramp applied at load per network.
+8. Glow tinted by enemy alert state.
 
 ## 7. Order
 

@@ -8,6 +8,8 @@ tiles. The renderer draws it under the sprite with additive
 blending, so programs read as light on the dark floor.
 """
 
+import math
+
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -66,6 +68,17 @@ def glow_pixels(
     if halo.max() > 0:
         out[..., 3] = np.round(halo / halo.max() * peak_alpha).astype(np.uint8)
     return out
+
+
+def glow_pulse(t: float, x: int, y: int, hz: float, low: float) -> float:
+    """Brightness of a glow at time t (seconds) for map position (x, y): a slow
+    sine between low and 1.0, its phase set by the position so neighbours
+    breathe out of step. hz 0 turns the pulse off (always 1.0)."""
+    if hz <= 0:
+        return 1.0
+    phase = ((x * 374761393 + y * 668265263) & 0xFFFF) / 0x10000
+    wave = 0.5 + 0.5 * math.sin(2 * math.pi * (t * hz + phase))
+    return low + (1.0 - low) * wave
 
 
 def glow_dest(tile_rect: tuple[int, int, int, int], margin: int) -> tuple[int, int, int, int]:

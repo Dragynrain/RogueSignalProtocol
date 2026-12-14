@@ -14,7 +14,7 @@ from rsp.core.config import GameConfig
 from rsp.core.data import GameData
 from rsp.entities.base import Colors, EnemyState, Position, TargetingMode
 from rsp.rendering.base import MapRendererBase, can_render_at_position
-from rsp.rendering.sprite_glow import glow_dest
+from rsp.rendering.sprite_glow import glow_dest, glow_pulse
 from rsp.rendering.terrain_tiles import wall_join_key
 from rsp.utils.color_thresholds import ColorThresholdManager
 from rsp.utils.colors import ColorManager
@@ -44,12 +44,18 @@ class GraphicsMapRenderer(MapRendererBase):
             return self.tile_manager.get_tile("blind_spot")
         return self.tile_manager.get_floor_tile(world_pos.x, world_pos.y)
 
-    def _draw_glow(self, renderer, entity_name: str, tile_rect, tint=None):
-        """Draw a sprite's floor glow (sprite_glow.py) under where the sprite will go.
-        A tint is for tintable sprites, whose glow is white."""
+    def _draw_glow(
+        self, renderer, entity_name: str, tile_rect, world_x: int, world_y: int, tint=None
+    ):
+        """Draw a sprite's glow (sprite_glow.py) under where the sprite will go,
+        breathing slowly (glow_pulse, phase from the map position). A tint is for
+        tintable sprites, whose glow is white."""
         texture = self.tile_manager.get_glow(entity_name)
         if texture is None:
             return
+        glow = self.tile_manager.tile_mappings["glow"]
+        pulse = glow_pulse(time.time(), world_x, world_y, glow["pulse_hz"], glow["pulse_low"])
+        texture.alpha_mod = round(255 * pulse)
         if tint is not None:
             texture.color_mod = tint
         renderer.copy(texture, dest=glow_dest(tile_rect, self.tile_manager.glow_margin()))
@@ -167,7 +173,7 @@ class GraphicsMapRenderer(MapRendererBase):
 
                     tile_rect = self._get_tile_rect(console_x, console_y)
                     tint = tint_color if self.tile_manager.is_tintable("codehack") else None
-                    self._draw_glow(renderer, "codehack", tile_rect, tint)
+                    self._draw_glow(renderer, "codehack", tile_rect, world_x, world_y, tint)
                     renderer.copy(texture, dest=tile_rect)
 
                     # Reset color mod
@@ -197,7 +203,7 @@ class GraphicsMapRenderer(MapRendererBase):
                             texture.color_mod = tint_color
 
                     tile_rect = self._get_tile_rect(screen_x, screen_y)
-                    self._draw_glow(renderer, "exploit", tile_rect, tint_color)
+                    self._draw_glow(renderer, "exploit", tile_rect, world_x, world_y, tint_color)
                     renderer.copy(texture, dest=tile_rect)
 
                     # Reset color mod
@@ -249,7 +255,7 @@ class GraphicsMapRenderer(MapRendererBase):
                         texture = self.tile_manager.get_tile(node_type)
                         if texture:
                             tile_rect = self._get_tile_rect(screen_x, render_screen_y)
-                            self._draw_glow(renderer, node_type, tile_rect)
+                            self._draw_glow(renderer, node_type, tile_rect, world_x, world_y)
                             renderer.copy(texture, dest=tile_rect)
                     elif is_discovered and is_explored:
                         # Discovered and explored but not currently visible - dimmed
@@ -282,7 +288,7 @@ class GraphicsMapRenderer(MapRendererBase):
                     texture = self.tile_manager.get_tile(sprite_name)
                     if texture:
                         tile_rect = self._get_tile_rect(screen_x, screen_y)
-                        self._draw_glow(renderer, sprite_name, tile_rect)
+                        self._draw_glow(renderer, sprite_name, tile_rect, world_x, world_y)
                         renderer.copy(texture, dest=tile_rect)
 
         # Story fragments
@@ -297,7 +303,7 @@ class GraphicsMapRenderer(MapRendererBase):
                 texture = self.tile_manager.get_tile("story_fragment")
                 if texture:
                     tile_rect = self._get_tile_rect(screen_x, screen_y)
-                    self._draw_glow(renderer, "story_fragment", tile_rect)
+                    self._draw_glow(renderer, "story_fragment", tile_rect, world_x, world_y)
                     renderer.copy(texture, dest=tile_rect)
 
                     # Add rainbow pulsing ring around data fragment (uses outline box like enemies)
@@ -328,7 +334,13 @@ class GraphicsMapRenderer(MapRendererBase):
                 texture = self.tile_manager.get_tile("gateway")
                 if texture:
                     tile_rect = self._get_tile_rect(screen_x, screen_y)
-                    self._draw_glow(renderer, "gateway", tile_rect)
+                    self._draw_glow(
+                        renderer,
+                        "gateway",
+                        tile_rect,
+                        game.game_map.gateway.x,
+                        game.game_map.gateway.y,
+                    )
                     renderer.copy(texture, dest=tile_rect)
                 else:
                     logging.warning("render_sprites_layer: Gateway texture not found!")
@@ -388,7 +400,7 @@ class GraphicsMapRenderer(MapRendererBase):
                         texture.color_mod = damage_tint
 
                         tile_rect = self._get_tile_rect(screen_x, screen_y)
-                        self._draw_glow(renderer, enemy_type, tile_rect)
+                        self._draw_glow(renderer, enemy_type, tile_rect, enemy.x, enemy.y)
                         renderer.copy(texture, dest=tile_rect)
 
                         # Reset color mod to prevent affecting other sprites
@@ -403,7 +415,7 @@ class GraphicsMapRenderer(MapRendererBase):
             texture = self.tile_manager.get_tile("player")
             if texture:
                 tile_rect = self._get_tile_rect(player_screen_x, player_screen_y)
-                self._draw_glow(renderer, "player", tile_rect)
+                self._draw_glow(renderer, "player", tile_rect, game.player.x, game.player.y)
                 renderer.copy(texture, dest=tile_rect)
 
     def render_overlay_layer(self, game):

@@ -11,7 +11,7 @@ from unittest.mock import Mock
 import numpy as np
 
 from rsp.core.config import GameSettings
-from rsp.rendering.sprite_glow import glow_color, glow_dest, glow_pixels
+from rsp.rendering.sprite_glow import glow_color, glow_dest, glow_pixels, glow_pulse
 from rsp.rendering.tiles import TileManager
 
 NAVY = (16, 20, 48)
@@ -87,6 +87,24 @@ class TestGlowDest:
         assert glow_dest((100, 200, 64, 64), 16) == (84, 184, 96, 96)
 
 
+class TestGlowPulse:
+    def test_stays_between_low_and_full(self):
+        values = [glow_pulse(t / 10, 3, 4, hz=0.5, low=0.6) for t in range(100)]
+        assert min(values) >= 0.6 and max(values) <= 1.0
+        assert max(values) - min(values) > 0.3, "it actually breathes"
+
+    def test_neighbours_are_out_of_step(self):
+        a = [glow_pulse(t / 10, 3, 4, hz=0.5, low=0.6) for t in range(20)]
+        b = [glow_pulse(t / 10, 4, 4, hz=0.5, low=0.6) for t in range(20)]
+        assert a != b
+
+    def test_same_time_and_place_same_value(self):
+        assert glow_pulse(12.3, 5, 6, hz=0.5, low=0.6) == glow_pulse(12.3, 5, 6, hz=0.5, low=0.6)
+
+    def test_zero_hz_turns_it_off(self):
+        assert all(glow_pulse(t, 1, 2, hz=0, low=0.6) == 1.0 for t in (0, 0.7, 5))
+
+
 class TestGlowConfig:
     def test_glow_settings_present(self):
         with open("graphics_tiles.json", encoding="utf-8") as f:
@@ -94,6 +112,8 @@ class TestGlowConfig:
         assert 0 < glow["peak_alpha"] <= 255
         assert 0 < glow["sigma"] < 0.5
         assert 0 < glow["margin"] < 1
+        assert glow["pulse_hz"] >= 0
+        assert 0 < glow["pulse_low"] <= 1
 
 
 class TestTileManagerGlow:
@@ -139,6 +159,7 @@ class TestRendererDrawsGlow:
         tm = Mock()
         tm.tile_width = tm.tile_height = 32
         tm.glow_margin = Mock(return_value=8)
+        tm.tile_mappings = {"glow": {"pulse_hz": 0.5, "pulse_low": 0.6}}
         sprites, glows = {}, {}
         tm.get_tile = lambda name, fail_silently=False: sprites.setdefault(name, Mock(name=name))
         tm.get_glow = lambda name: glows.setdefault(name, Mock(name=f"glow#{name}"))
@@ -163,3 +184,8 @@ class TestRendererDrawsGlow:
         by_texture = {id(c.args[0]): c.kwargs["dest"] for c in calls}
         x, y, w, h = by_texture[id(sprites["player"])]
         assert by_texture[id(glows["player"])] == (x - 8, y - 8, w + 16, h + 16)
+
+    def test_glow_alpha_breathes_within_the_configured_range(self):
+        calls, sprites, glows = self._render()
+        alpha = glows["player"].alpha_mod
+        assert isinstance(alpha, int) and round(255 * 0.6) <= alpha <= 255

@@ -32,6 +32,7 @@ class TestGraphicsRendererIntegration(unittest.TestCase):
         self.tile_manager.tile_width = 32
         self.tile_manager.tile_height = 32
         self.tile_manager.glow_margin = Mock(return_value=8)
+        self.tile_manager.tile_mappings = {"glow": {"pulse_hz": 0.5, "pulse_low": 0.6}}
 
         # Create mock SDL context
         self.context = Mock()
@@ -427,6 +428,7 @@ class TestGameRendererIntegration(unittest.TestCase):
         self.tile_manager.tile_width = 32
         self.tile_manager.tile_height = 32
         self.tile_manager.glow_margin = Mock(return_value=8)
+        self.tile_manager.tile_mappings = {"glow": {"pulse_hz": 0.5, "pulse_low": 0.6}}
 
         # Create mock SDL context
         self.context = Mock()
