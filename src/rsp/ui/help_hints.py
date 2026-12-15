@@ -400,8 +400,8 @@ def get_graphics_preview_instructions(mapper: InputMapper | None = None) -> str:
         m = _get_mapper(mapper)
         cancel = m.get_button_hint(InputAction.CANCEL, InputContext.SETTINGS_MENU)
         confirm = m.get_button_hint(InputAction.CONFIRM, InputContext.SETTINGS_MENU)
-        return f"Select: D-Pad  Variant: \u2190\u2192  Ring: {confirm}  Exit: {cancel}"
-    return "Select: \u2191\u2193  Variant: \u2190\u2192  Ring: Space  Exit: ESC"
+        return f"Select: D-Pad  Variant: \u2190\u2192  Alert: {confirm}  Exit: {cancel}"
+    return "Select: \u2191\u2193  Variant: \u2190\u2192  Alert: Space  Exit: ESC"
 
 
 # ============================================================================

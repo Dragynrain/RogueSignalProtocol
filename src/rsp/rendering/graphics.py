@@ -55,7 +55,10 @@ class GraphicsMapRenderer(MapRendererBase):
             )
         if not hide_blind_spot and game_map.is_blind_spot(world_pos):
             key = blind_join_key(
-                world_pos.x, world_pos.y, lambda x, y: game_map.is_blind_spot(Position(x, y)), is_wall
+                world_pos.x,
+                world_pos.y,
+                lambda x, y: game_map.is_blind_spot(Position(x, y)),
+                is_wall,
             )
             return self.tile_manager.get_blind_tile(key)
         return self.tile_manager.get_floor_tile(world_pos.x, world_pos.y)
@@ -83,6 +86,13 @@ class GraphicsMapRenderer(MapRendererBase):
             texture = self.tile_manager.get_glow(entity_name, white=True)
         else:
             texture = self.tile_manager.get_glow(entity_name)
+        self._draw_glow_texture(renderer, texture, tile_rect, world_x, world_y, tint)
+
+    def _draw_glow_texture(
+        self, renderer, texture, tile_rect, world_x: int, world_y: int, tint=None
+    ):
+        """Draw a glow texture round tile_rect. The margin follows the rect's
+        size, so a sprite drawn smaller than its tile keeps its halo in scale."""
         if texture is None:
             return
         glow = self.tile_manager.tile_mappings["glow"]
@@ -90,7 +100,10 @@ class GraphicsMapRenderer(MapRendererBase):
         texture.alpha_mod = round(255 * pulse)
         if tint is not None:
             texture.color_mod = tint
-        renderer.copy(texture, dest=glow_dest(tile_rect, self.tile_manager.glow_margin()))
+        margin = round(
+            self.tile_manager.glow_margin() * tile_rect[2] / self.tile_manager.tile_width
+        )
+        renderer.copy(texture, dest=glow_dest(tile_rect, margin))
         if tint is not None:
             texture.color_mod = NORMAL_TINT
 
@@ -514,6 +527,18 @@ class GraphicsMapRenderer(MapRendererBase):
         # Render mouse hover highlight (if not in special modes)
         self._render_hover_highlight(game, camera_offset)
 
+    def _map_view_rect(self) -> tuple[int, int, int, int] | None:
+        """Pixel rect of the visible map view: from the first map row down to the
+        bottom panel and across to the side panels, which are drawn opaque over
+        the map. None when the window size is unknown."""
+        window_width, window_height = self._get_sdl_window_dimensions()
+        if not window_width or not window_height:
+            return None
+        _, top = self._grid_to_pixel(0, GameConfig.STATUS_BAR_HEIGHT())
+        right = window_width * GameConfig.GAME_AREA_WIDTH() // GameConfig.SCREEN_WIDTH
+        bottom = window_height * GameConfig.PANEL_Y() // GameConfig.SCREEN_HEIGHT
+        return (0, top, right, bottom - top)
+
     def _render_trace_vignette(self, game):
         """A pulsing red frame round the map view once trace passes the configured
         start (overlay_rules.trace_vignette_alpha), so a high trace reads as urgent
@@ -522,15 +547,10 @@ class GraphicsMapRenderer(MapRendererBase):
         alpha = trace_vignette_alpha(game.player.trace_level, time.time(), cfg)
         if alpha <= 0:
             return
-        graphics_mode = self._get_graphics_mode()
-        top = GameConfig.STATUS_BAR_HEIGHT()
-        x0, y0, tw, th = self._get_tile_rect(0, top)
-        x1, y1, _, _ = self._get_tile_rect(
-            GameConfig.VIEWPORT_WIDTH(graphics_mode) - 1,
-            top + GameConfig.VIEWPORT_HEIGHT(graphics_mode) - 1,
-        )
-        rect = (x0, y0, x1 + tw - x0, y1 + th - y0)
-        width = max(1, round(tw * cfg["width"]))
+        rect = self._map_view_rect()
+        if rect is None:
+            return
+        width = max(1, round(self.tile_manager.tile_width * cfg["width"]))
         renderer = self.context.sdl_renderer
         old_blend_mode = renderer.draw_blend_mode
         renderer.draw_blend_mode = BlendMode.BLEND
@@ -969,18 +989,22 @@ class GraphicsMapRenderer(MapRendererBase):
         if not tiles:
             return
 
-        from rsp.entities.base import Colors as _Colors
-
-        alpha = _Colors._manager.vision_alpha if _Colors._manager else 0.25
-        alpha_byte = int(alpha * 255)
-        renderer = self.context.sdl_renderer
-        old_blend_mode = renderer.draw_blend_mode
-        renderer.draw_blend_mode = BlendMode.BLEND
+        rects = []
         for (world_x, world_y), color in tiles.items():
             if self._is_in_viewport(world_x, world_y, camera_offset):
                 screen_x, screen_y = self._world_to_console(world_x, world_y, camera_offset)
-                renderer.draw_color = (*color, alpha_byte)
-                renderer.fill_rect(self._get_tile_rect(screen_x, screen_y))
+                rects.append((self._get_tile_rect(screen_x, screen_y), color))
+        self._fill_cone_rects(rects)
+
+    def _fill_cone_rects(self, rects):
+        """Fill (rect, colour) pairs at the configured vision cone transparency."""
+        alpha = Colors._manager.vision_alpha if Colors._manager else 0.25
+        renderer = self.context.sdl_renderer
+        old_blend_mode = renderer.draw_blend_mode
+        renderer.draw_blend_mode = BlendMode.BLEND
+        for rect, color in rects:
+            renderer.draw_color = (*color, int(alpha * 255))
+            renderer.fill_rect(rect)
         renderer.draw_blend_mode = old_blend_mode
 
     def _get_vision_overlay_color(self, enemy_state: EnemyState) -> tuple[int, int, int]:

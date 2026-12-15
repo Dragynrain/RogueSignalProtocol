@@ -9,7 +9,7 @@ from unittest.mock import Mock
 import numpy as np
 import pytest
 
-from rsp.core.config import GameSettings
+from rsp.core.config import GameConfig, GameSettings
 from rsp.entities.base import EnemyState, Position
 from rsp.rendering.graphics import GraphicsMapRenderer
 from rsp.rendering.tiles import TileManager
@@ -76,12 +76,16 @@ class TestVisionConesUnderSprites:
         r, ctx, sprites, glows = _renderer()
         copies_at_cones = []
         r._render_vision_overlays = Mock(
-            side_effect=lambda *a, **k: copies_at_cones.append(len(ctx.sdl_renderer.copy.call_args_list))
+            side_effect=lambda *a, **k: copies_at_cones.append(
+                len(ctx.sdl_renderer.copy.call_args_list)
+            )
         )
         r.render_sprites_layer(engine)
         assert len(copies_at_cones) == 1
         textures = [c.args[0] for c in ctx.sdl_renderer.copy.call_args_list]
-        first_sprite = min(textures.index(t) for t in [sprites["player"], *glows.values()] if t in textures)
+        first_sprite = min(
+            textures.index(t) for t in [sprites["player"], *glows.values()] if t in textures
+        )
         assert copies_at_cones[0] <= first_sprite
 
     def test_overlapping_cones_fill_each_tile_once(self, engine):
@@ -151,31 +155,45 @@ def test_state_colours_configured():
 
 
 class TestTraceVignetteWiring:
-    def _run(self, engine, trace):
+    @staticmethod
+    def _lines(engine, trace, window=(1920, 1080), tile=64):
         r, ctx, *_ = _renderer()
-        r.tile_manager.tile_mappings["overlays"] = {
-            "trace_vignette": {"start": 75, "max_alpha": 120, "pulse_hz": 0.0001, "pulse_low": 1.0, "width": 0.25},
-            "arrows": {"scale": 0.6, "fade": [1.0, 0.6, 0.35]},
-        }
+        r._get_sdl_window_dimensions = Mock(return_value=window)
+        r.tile_manager.tile_width = r.tile_manager.tile_height = tile
         r._render_movement_prediction = Mock()
         engine.player.trace_level = trace
         r.render_overlay_layer(engine)
-        return ctx.sdl_renderer
+        return [c.args for c in ctx.sdl_renderer.draw_line.call_args_list]
 
     def test_no_frame_at_low_trace(self, engine):
-        sdl = self._run(engine, 10)
-        sdl.draw_line.assert_not_called()
+        assert self._lines(engine, 10) == []
 
-    def test_red_frame_at_high_trace(self, engine):
-        sdl = self._run(engine, 100)
-        assert sdl.draw_line.call_count >= 4
+    @pytest.mark.parametrize(
+        "window,tile",
+        [((1920, 1080), 64), ((1920, 1080), 48), ((1280, 800), 48), ((2560, 1440), 64)],
+    )
+    def test_all_four_edges_are_inside_the_visible_map_view(self, engine, window, tile):
+        """The side panels are opaque, so an edge past them is never seen."""
+        lines = self._lines(engine, 100, window, tile)
+        xs = [x for line in lines for x, _ in line]
+        ys = [y for line in lines for _, y in line]
+        right = window[0] * GameConfig.GAME_AREA_WIDTH() // GameConfig.SCREEN_WIDTH
+        bottom = window[1] * GameConfig.PANEL_Y() // GameConfig.SCREEN_HEIGHT
+        assert (min(xs), min(ys)) == (0, tile)
+        assert (max(xs), max(ys)) == (right - 1, bottom - 1)
 
 
 class TestArrowWiring:
     def test_arrows_drawn_smaller_than_the_tile(self, engine):
         r, ctx, sprites, _ = _renderer()
         r.tile_manager.tile_mappings["overlays"] = {
-            "trace_vignette": {"start": 75, "max_alpha": 120, "pulse_hz": 0.8, "pulse_low": 0.6, "width": 0.25},
+            "trace_vignette": {
+                "start": 75,
+                "max_alpha": 120,
+                "pulse_hz": 0.8,
+                "pulse_low": 0.6,
+                "width": 0.25,
+            },
             "arrows": {"scale": 0.5, "fade": [1.0, 0.6, 0.35]},
         }
         enemy = engine.enemies[0]
@@ -189,10 +207,16 @@ class TestArrowWiring:
         engine.get_enemy_next_positions = Mock(return_value=[target])
         engine.player.can_see_enemy = Mock(return_value=True)
         r._render_movement_prediction(engine, r._calculate_camera_offset(engine.player, engine), 8)
-        arrow_calls = [c for c in ctx.sdl_renderer.copy.call_args_list if c.args[0] is sprites["arrow"]]
+        arrow_calls = [
+            c for c in ctx.sdl_renderer.copy.call_args_list if c.args[0] is sprites["arrow"]
+        ]
         assert arrow_calls
         x, y, w, h = arrow_calls[0].kwargs["dest"]
-        tx, ty, tw, th = r._get_tile_rect(*r._world_to_console(target.x, target.y, r._calculate_camera_offset(engine.player, engine)))
+        tx, ty, tw, th = r._get_tile_rect(
+            *r._world_to_console(
+                target.x, target.y, r._calculate_camera_offset(engine.player, engine)
+            )
+        )
         assert (w, h) == (round(tw * 0.5), round(th * 0.5))
 
 
@@ -204,5 +228,7 @@ class TestConeCoversTheEnemyTile:
         enemy = engine.enemies[0]
         game = Mock()
         game.game_map = engine.game_map
-        game.visible_tiles = {(enemy.x + dx, enemy.y + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+        game.visible_tiles = {
+            (enemy.x + dx, enemy.y + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+        }
         assert (enemy.x, enemy.y) in r._enemy_vision_tiles(enemy, game)
