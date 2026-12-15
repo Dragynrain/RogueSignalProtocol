@@ -492,21 +492,6 @@
       ]
     },
     "targeting": {
-      "prediction_bright": [
-        255,
-        255,
-        50
-      ],
-      "prediction_medium": [
-        180,
-        180,
-        35
-      ],
-      "prediction_dim": [
-        120,
-        120,
-        25
-      ],
       "range_overlay": [
         0,
         180,
@@ -515,11 +500,6 @@
       "area_overlay": [
         255,
         120,
-        0
-      ],
-      "corner_bracket": [
-        255,
-        0,
         0
       ]
     },
@@ -695,23 +675,6 @@
     },
     "preview_demo": {
       "_comment": "Graphics preview mode demo animation colors",
-      "alert_sequence": [
-        [
-          255,
-          255,
-          0
-        ],
-        [
-          255,
-          165,
-          0
-        ],
-        [
-          255,
-          0,
-          0
-        ]
-      ],
       "entity_colors": [
         [
           220,

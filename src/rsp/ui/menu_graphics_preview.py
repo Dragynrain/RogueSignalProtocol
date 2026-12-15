@@ -2,15 +2,14 @@
 """
 Graphics Preview Menu - Interactive sprite variant explorer
 
-Allows visual preview and selection of all graphic variants in the game.
-Navigate between entity types and cycle through available variants to see
-how different combinations look together.
+Opens on the sprites the game uses now, drawn by the game renderer's own code
+(halos, vision cones, arrows), so the preview cannot drift from the game. The
+older numbered variants in graphics/ can be cycled through for comparison.
 """
 
 import glob
 import json
 import logging
-import math
 import os
 import re
 import time
@@ -20,13 +19,84 @@ import tcod
 
 from rsp.core.config import GameConfig, GameSettings
 from rsp.core.data_loading import DataLoader
-from rsp.entities.base import Colors, ensure_color_tuple
+from rsp.entities.base import Colors, EnemyState, ensure_color_tuple
 from rsp.input.actions import InputAction, InputContext
 from rsp.input.base import BaseInputHandler
 from rsp.rendering.coordinates import CoordinateHelpers
+from rsp.rendering.graphics import GraphicsMapRenderer
+from rsp.rendering.overlay_rules import arrow_brightness, arrow_rect, halo_tint
+from rsp.rendering.terrain_tiles import blind_join_key, wall_join_key
 from rsp.rendering.tiles import TileManager
 from rsp.ui.common import render_char_safe
 from rsp.ui.help_hints import get_graphics_preview_instructions
+
+# Variant number of the sprite the game uses now (graphics_tiles.json); the old
+# numbered files keep their own numbers, from 1.
+LIVE = 0
+
+# (category, key of the numbered files, name in graphics_tiles.json, shown name)
+ENTITIES = [
+    ("terrain", "floor", "floor", "Floor"),
+    ("terrain", "wall", "wall", "Wall"),
+    ("terrain", "blind_spot", "blind_spot", "Blind Spot"),
+    ("player", "player", "player", "Player"),
+    ("enemy", "scanner", "Scanner", "Scanner"),
+    ("enemy", "patrol", "Patrol", "Patrol"),
+    ("enemy", "bot", "Bot", "Bot"),
+    ("enemy", "hunter", "Hunter", "Hunter"),
+    ("enemy", "virus", "Virus", "Virus"),
+    ("enemy", "inhibitor", "Inhibitor", "Inhibitor"),
+    ("enemy", "firewall", "Firewall", "Firewall"),
+    ("enemy", "avatar", "Admin Avatar", "Admin Avatar"),
+    ("item", "codehack", "codehack", "Code Hack"),
+    ("item", "exploit", "exploit", "Exploit"),
+    ("item", "coolingnode", "cooling_node", "Cooling Node"),
+    ("item", "coolingupgrade", "cooling_upgrade", "Cooling Upgrade"),
+    ("item", "cpunode", "cpu_node", "CPU Node"),
+    ("item", "cpuupgrade", "cpu_upgrade", "CPU Upgrade"),
+    ("item", "ramupgrade", "ram_upgrade", "RAM Upgrade"),
+    ("item", "ghostnode", "ghost_node", "Ghost Node"),
+    ("special", "gateway", "gateway", "Gateway"),
+    ("special", "storyfragment", "story_fragment", "Data Fragment"),
+    ("special", "movementprediction", "arrow", "Arrow"),
+    ("special", "targeting", "targeting", "Targeting"),
+]
+LIVE_NAMES = {key: live for _, key, live, _ in ENTITIES}
+
+# The alert states Space cycles the preview's enemies through.
+ALERT_STATES = [EnemyState.UNAWARE, EnemyState.ALERT, EnemyState.HOSTILE]
+
+# Preview room, in tiles: walls round the edge, everything else inside.
+MAP_WIDTH, MAP_HEIGHT = 16, 10
+BLIND_SPOTS = {(x, y) for x in (9, 10, 11) for y in (1, 2, 3)}
+SPRITES = {
+    "scanner": (1, 1),
+    "patrol": (3, 1),
+    "bot": (5, 1),
+    "hunter": (7, 1),
+    "virus": (1, 3),
+    "inhibitor": (3, 3),
+    "firewall": (5, 3),
+    "avatar": (7, 3),
+    "ghostnode": (10, 2),
+    "coolingnode": (1, 5),
+    "coolingupgrade": (3, 5),
+    "cpunode": (5, 5),
+    "cpuupgrade": (7, 5),
+    "ramupgrade": (1, 7),
+    "gateway": (3, 7),
+    "storyfragment": (5, 7),
+}
+CODEHACKS = [(x, y) for y in (1, 2, 3) for x in (13, 14)]
+EXPLOITS = [(x, y) for y in (4, 5) for x in (13, 14)]
+# Combat scene: a scanner walks left toward the player.
+COMBAT_PLAYER, COMBAT_TARGET, COMBAT_ENEMY = (9, 7), (9, 6), (13, 7)
+COMBAT_ARROWS = [(12, 7), (11, 7), (10, 7)]
+COMBAT_CONE = [(x, y) for x in range(8, 15) for y in (6, 7, 8)]
+
+
+def _is_wall(x: int, y: int) -> bool:
+    return not (0 < x < MAP_WIDTH - 1 and 0 < y < MAP_HEIGHT - 1)
 
 
 class GraphicsPreviewMenu(BaseInputHandler):
@@ -65,14 +135,12 @@ class GraphicsPreviewMenu(BaseInputHandler):
         self.exploit_colors = []
         self._load_color_config()
 
-        # Alert ring animation state
-        self.alert_color_index = 0  # 0=yellow, 1=orange, 2=red
-        config = DataLoader.load_config()
-        alert_seq = config["colors"]["preview_demo"]["alert_sequence"]
-        self.alert_colors = (
-            [ensure_color_tuple(c) for c in alert_seq]
-            if alert_seq
-            else [(255, 255, 0), (255, 165, 0), (255, 0, 0)]
+        # Which of ALERT_STATES the enemies show (Space cycles)
+        self.alert_color_index = 0
+
+        # The game's own drawing code, shared so the preview matches the game
+        self.game_renderer = GraphicsMapRenderer(
+            tile_manager=tile_manager, context=context, settings=settings
         )
 
         # Load available graphics
@@ -146,212 +214,54 @@ class GraphicsPreviewMenu(BaseInputHandler):
                 ]
             )
 
-    def _get_default_variant_from_config(self, entity_key: str) -> int:
-        """
-        Get default variant number from graphics_tiles.json.
-
-        Args:
-            entity_key: Entity key (e.g., "player", "scanner", "floor")
-
-        Returns:
-            Variant number from config, or 1 if not found
-        """
-        tile_mappings = self.tile_manager.tile_mappings
-
-        # Check player
-        if entity_key == "player":
-            if "player" in tile_mappings and "file" in tile_mappings["player"]:
-                filename = tile_mappings["player"]["file"]
-                # Extract variant number from filename (e.g., "player02.png" -> 2)
-                match = re.match(r"^[a-z]+(\d+)\.png$", filename)
-                if match:
-                    return int(match.group(1))
-
-        # Check in categories
-        for category in ["enemies", "terrain", "items", "special"]:
-            if category in tile_mappings:
-                category_data = tile_mappings[category]
-                if isinstance(category_data, dict):
-                    for name, data in category_data.items():
-                        if isinstance(data, dict) and "file" in data:
-                            # Extract base name from file (e.g., "scanner02.png" -> "scanner")
-                            filename = data["file"]
-                            base_name = filename.replace(".png", "").rstrip("0123456789")
-                            if base_name == entity_key:
-                                # Extract variant number
-                                match = re.match(r"^[a-z]+(\d+)\.png$", filename)
-                                if match:
-                                    return int(match.group(1))
-
-        # Default to variant 1 if not found
-        return 1
-
     def _scan_available_graphics(self):
-        """Scan graphics directory to find all available entity types and variants."""
-        graphics_dir = self.tile_manager.graphics_dir
-
-        if not os.path.exists(graphics_dir):
-            logging.error(f"Graphics directory not found: {graphics_dir}")
-            return
-
-        # Find all PNG files and extract entity names and variant numbers
-        png_files = glob.glob(os.path.join(graphics_dir, "*.png"))
-
-        # Group files by entity type
-        entity_groups = defaultdict(list)
-
-        for filepath in png_files:
-            filename = os.path.basename(filepath)
-
-            # Extract entity name and variant number (e.g., "player01.png" -> "player", 1)
-            match = re.match(r"^([a-z]+)(\d+)\.png$", filename)
+        """List every entity with the sprite the game uses (LIVE) first, then any
+        numbered variants found in the graphics directory."""
+        numbered = defaultdict(list)
+        for filepath in glob.glob(os.path.join(self.tile_manager.graphics_dir, "*.png")):
+            match = re.match(r"^([a-z_]+)(\d+)\.png$", os.path.basename(filepath))
             if match:
-                entity_name = match.group(1)
-                variant_num = int(match.group(2))
-                entity_groups[entity_name].append(variant_num)
+                numbered[match.group(1)].append(int(match.group(2)))
 
-        # Build entity types list with proper categorization
-        # Use graphics_tiles.json mappings to determine category and display names
-        tile_mappings = self.tile_manager.tile_mappings
-
-        # Helper to get display name from mapping
-        def get_display_name(entity_key: str) -> str:
-            # Check player
-            if entity_key == "player":
-                return "Player"
-
-            # Check categories
-            for category in ["enemies", "terrain", "items", "special"]:
-                if category in tile_mappings:
-                    category_data = tile_mappings[category]
-                    if isinstance(category_data, dict):
-                        for name, data in category_data.items():
-                            if isinstance(data, dict) and "file" in data:
-                                # Extract base name from file (e.g., "scanner01.png" -> "scanner")
-                                base_name = data["file"].replace(".png", "").rstrip("0123456789")
-                                if base_name == entity_key:
-                                    return name
-
-            # Fallback: capitalize entity key
-            return entity_key.capitalize()
-
-        # Build organized entity list
-        # Order: Terrain, Player, Enemies, Items, Special
-
-        # Terrain
-        terrain_order = ["floor", "wall", "blind_spot"]
-        for terrain_type in terrain_order:
-            if terrain_type in entity_groups and entity_groups[terrain_type]:
-                display_name = get_display_name(terrain_type)
-                self.entity_types.append(("terrain", terrain_type, display_name))
-                self.variants[terrain_type] = sorted(entity_groups[terrain_type])
-                # Use default from graphics_tiles.json
-                default_variant = self._get_default_variant_from_config(terrain_type)
-                self.selected_variants[terrain_type] = (
-                    default_variant
-                    if default_variant in self.variants[terrain_type]
-                    else self.variants[terrain_type][0]
-                )
-
-        # Player
-        if "player" in entity_groups and entity_groups["player"]:
-            self.entity_types.append(("player", "player", "Player"))
-            self.variants["player"] = sorted(entity_groups["player"])
-            # Use default from graphics_tiles.json
-            default_variant = self._get_default_variant_from_config("player")
-            self.selected_variants["player"] = (
-                default_variant
-                if default_variant in self.variants["player"]
-                else self.variants["player"][0]
-            )
-
-        # Enemies
-        enemy_order = [
-            "scanner",
-            "patrol",
-            "bot",
-            "hunter",
-            "virus",
-            "inhibitor",
-            "firewall",
-            "avatar",
-        ]
-        for enemy_type in enemy_order:
-            if enemy_type in entity_groups and entity_groups[enemy_type]:
-                display_name = get_display_name(enemy_type)
-                self.entity_types.append(("enemy", enemy_type, display_name))
-                self.variants[enemy_type] = sorted(entity_groups[enemy_type])
-                # Use default from graphics_tiles.json
-                default_variant = self._get_default_variant_from_config(enemy_type)
-                self.selected_variants[enemy_type] = (
-                    default_variant
-                    if default_variant in self.variants[enemy_type]
-                    else self.variants[enemy_type][0]
-                )
-
-        # Items
-        item_order = [
-            "codehack",
-            "exploit",
-            "coolingnode",
-            "coolingupgrade",
-            "cpunode",
-            "cpuupgrade",
-            "ramupgrade",
-            "ghostnode",
-        ]
-        for item_type in item_order:
-            if item_type in entity_groups and entity_groups[item_type]:
-                display_name = get_display_name(item_type)
-                self.entity_types.append(("item", item_type, display_name))
-                self.variants[item_type] = sorted(entity_groups[item_type])
-                # Use default from graphics_tiles.json
-                default_variant = self._get_default_variant_from_config(item_type)
-                self.selected_variants[item_type] = (
-                    default_variant
-                    if default_variant in self.variants[item_type]
-                    else self.variants[item_type][0]
-                )
-
-        # Special
-        special_order = ["gateway", "storyfragment", "movementprediction", "targeting"]
-        for special_type in special_order:
-            if special_type in entity_groups and entity_groups[special_type]:
-                display_name = get_display_name(special_type)
-                self.entity_types.append(("special", special_type, display_name))
-                self.variants[special_type] = sorted(entity_groups[special_type])
-                # Use default from graphics_tiles.json
-                default_variant = self._get_default_variant_from_config(special_type)
-                self.selected_variants[special_type] = (
-                    default_variant
-                    if default_variant in self.variants[special_type]
-                    else self.variants[special_type][0]
-                )
+        for category, key, _, display_name in ENTITIES:
+            self.entity_types.append((category, key, display_name))
+            self.variants[key] = [LIVE] + sorted(numbered[key])
+            self.selected_variants[key] = LIVE
 
         logging.info(f"Graphics Preview: Found {len(self.entity_types)} entity types")
 
+    def variant_file(self, entity_key: str) -> str:
+        """File of the selected variant, relative to the graphics directory."""
+        variant = self.selected_variants[entity_key]
+        if variant == LIVE:
+            return self.tile_manager._get_sprite_filename(LIVE_NAMES[entity_key])
+        return f"{entity_key}{variant:02d}.png"
+
     def _setup_preview_layout(self):
-        """Set up the preview map layout showing all elements."""
-        # Layout:
-        # TOP-LEFT: Shadow cluster with ghost node
-        # TOP-RIGHT: CodeHacks and Exploits (6 each in tight cluster)
-        # CENTER: Enemies with alert rings
-        # BOTTOM-RIGHT: Combat scene with player and enemy (vision brackets, movement queue of 3)
-
-        # Map size in entity tiles
-        self.map_tiles_width = 22
-        self.map_tiles_height = 16
-
-        # Console transparent area must be 2× larger because sprites are 2× base tile size
-        self.preview_width = 44  # Console grid cells needed for 22 game sprites
-        self.preview_height = 32  # Console grid cells needed for 16 game sprites
-
-        # Center the preview in the left side (entity list starts at x=50)
-        # Available space: 50 tiles, preview: 44 tiles, centered: (50-44)/2 = 3
+        """Place the preview on the left (the entity list starts at x=50), in
+        console cells. The room is scaled to fit inside (preview_tile_size)."""
+        self.preview_width = 44
+        self.preview_height = 32
         self.preview_offset_x = 3
-        self.preview_offset_y = (
-            8  # Moved down 2 rows to make space for file text and graphics mode note
+        self.preview_offset_y = 8  # Below the file name and graphics mode note
+
+    def _preview_area(self) -> tuple[float, float, float, float]:
+        """Pixel rect (x, y, width, height) of the console's transparent area."""
+        window_w, window_h = self.context.sdl_window.size
+        cell_w = window_w / GameConfig.SCREEN_WIDTH
+        cell_h = window_h / GameConfig.SCREEN_HEIGHT
+        return (
+            self.preview_offset_x * cell_w,
+            self.preview_offset_y * cell_h,
+            self.preview_width * cell_w,
+            self.preview_height * cell_h,
         )
+
+    def preview_tile_size(self) -> int:
+        """Pixels per preview tile: the game's tile size, or smaller if the whole
+        room would not fit the preview area."""
+        _, _, width, height = self._preview_area()
+        return min(self.tile_manager.tile_width, int(width // MAP_WIDTH), int(height // MAP_HEIGHT))
 
     def render(self, console: tcod.console.Console) -> None:
         """Render the graphics preview screen."""
@@ -391,7 +301,9 @@ class GraphicsPreviewMenu(BaseInputHandler):
             info_text = f"Selected: {display_name} - Variant {variant_index}/{total_variants}"
             render_char_safe(console, 4, 2, info_text, fg=Colors.YELLOW)
 
-            file_text = f"File: {entity_key}{current_variant:02d}.png"
+            file_text = f"File: {self.variant_file(entity_key)}"
+            if current_variant == LIVE:
+                file_text += " (in game)"
             render_char_safe(console, 4, 3, file_text, fg=Colors.LIGHT_GRAY)
 
         # Note about graphics mode (moved down to accommodate file text)
@@ -428,572 +340,141 @@ class GraphicsPreviewMenu(BaseInputHandler):
             )
             return
 
-        # Calculate pixel positions
-        # Use the GAME's sprite tile size (2x enlarged) so preview matches game
-        tile_w = self.tile_manager.tile_width
-        tile_h = self.tile_manager.tile_height
-
-        # Get base console tile size for calculating preview area offset
-        # The preview_offset uses CONSOLE GRID coordinates, not sprite coordinates
-        window_size = self.context.sdl_window.size
-        base_tile_w = window_size[0] // GameConfig.SCREEN_WIDTH
-        base_tile_h = window_size[1] // GameConfig.SCREEN_HEIGHT
-
-        # Calculate preview area offset in pixels (using BASE tile size to match console grid)
-        offset_pixel_x = self.preview_offset_x * base_tile_w
-        offset_pixel_y = self.preview_offset_y * base_tile_h
-
-        # Render using SDL directly
         renderer = self.context.sdl_renderer
         if not renderer:
             return
 
-        # Map of what to render where (x, y, entity_key, layer)
-        render_queue = []
+        area_x, area_y, area_w, area_h = self._preview_area()
+        size = self.preview_tile_size()
+        left = int(area_x + (area_w - size * MAP_WIDTH) / 2)
+        top = int(area_y + (area_h - size * MAP_HEIGHT) / 2)
 
-        # Floor tiles (fill area) - use map tile dimensions
-        if "floor" in self.selected_variants:
-            for y in range(self.map_tiles_height):
-                for x in range(self.map_tiles_width):
-                    render_queue.append((x, y, "floor", 0))
+        def rect(pos):
+            return (left + pos[0] * size, top + pos[1] * size, size, size)
 
-        # Walls (border) - use map tile dimensions
-        if "wall" in self.selected_variants:
-            for x in range(self.map_tiles_width):
-                render_queue.append((x, 0, "wall", 1))
-                render_queue.append((x, self.map_tiles_height - 1, "wall", 1))
-            for y in range(1, self.map_tiles_height - 1):  # Avoid corners already done
-                render_queue.append((0, y, "wall", 1))
-                render_queue.append((self.map_tiles_width - 1, y, "wall", 1))
+        state = ALERT_STATES[self.alert_color_index]
+        state_color = self.game_renderer._get_vision_overlay_color(state)
+        tint = halo_tint(state, 0, self.game_renderer._enemy_state_colors())
+        enemies = {key for category, key, _ in self.entity_types if category == "enemy"}
 
-        # Blind spot cluster in top-left (3x3 grid) with ghost node on ONE of them
-        if "blind_spot" in self.selected_variants:
-            for sy in range(2, 5):
-                for sx in range(2, 5):
-                    render_queue.append((sx, sy, "blind_spot", 1))
-            # Ghost node on top of center blind spot (demonstrates layering)
-            if "ghostnode" in self.selected_variants:
-                render_queue.append((3, 3, "ghostnode", 2))
+        # Terrain, then the combat scene's vision cone, then every sprite: the
+        # game's layer order.
+        for y in range(MAP_HEIGHT):
+            for x in range(MAP_WIDTH):
+                texture = self._terrain_texture(x, y)
+                if texture:
+                    renderer.copy(texture, dest=rect((x, y)))
+        self.game_renderer._fill_cone_rects([(rect(pos), state_color) for pos in COMBAT_CONE])
 
-        # Player is rendered explicitly in combat scene section (not in render_queue)
+        for key, pos in SPRITES.items():
+            if key in enemies:
+                self._draw_sprite(renderer, key, pos, rect(pos), halo=tint)
+            else:
+                self._draw_sprite(renderer, key, pos, rect(pos))
+        for pos, color in zip(CODEHACKS, self.codehack_colors, strict=False):
+            self._draw_sprite(renderer, "codehack", pos, rect(pos), tint=color)
+        for pos, color in zip(EXPLOITS, self.exploit_colors, strict=False):
+            self._draw_sprite(renderer, "exploit", pos, rect(pos), tint=color)
 
-        # Enemies (compact grid in center-left - 2 rows of 4)
-        enemy_positions = [(2, 7), (4, 7), (6, 7), (8, 7), (2, 9), (4, 9), (6, 9), (8, 9)]
-        enemy_types = [
-            "scanner",
-            "patrol",
-            "bot",
-            "hunter",
-            "virus",
-            "inhibitor",
-            "firewall",
-            "avatar",
-        ]
-        for i, enemy_type in enumerate(enemy_types):
-            if enemy_type in self.selected_variants and i < len(enemy_positions):
-                ex, ey = enemy_positions[i]
-                render_queue.append((ex, ey, enemy_type, 2))
+        self._draw_sprite(renderer, "scanner", COMBAT_ENEMY, rect(COMBAT_ENEMY), halo=tint)
+        self._draw_sprite(renderer, "player", COMBAT_PLAYER, rect(COMBAT_PLAYER))
 
-        # Items (compact cluster in bottom-left)
-        item_positions = [
-            (2, 12),
-            (4, 12),
-            (6, 12),  # First row
-            (2, 14),
-            (4, 14),
-            (6, 14),  # Second row
-        ]
-        item_types = [
-            "coolingnode",
-            "coolingupgrade",
-            "cpunode",
-            "cpuupgrade",
-            "ramupgrade",
-            "gateway",
-        ]
-        for i, item_type in enumerate(item_types):
-            if item_type in self.selected_variants and i < len(item_positions):
-                ix, iy = item_positions[i]
-                render_queue.append((ix, iy, item_type, 2))
-
-        # Story fragment
+        # The data fragment's rainbow box, as in the game
         if "storyfragment" in self.selected_variants:
-            render_queue.append((8, 12, "storyfragment", 2))
-
-        # Sort by layer and render base sprites
-        render_queue.sort(key=lambda item: item[3])
-
-        for map_x, map_y, entity_key, layer in render_queue:
-            # Get texture with current variant
-            texture = self._get_variant_texture(entity_key)
-            if texture:
-                # Calculate screen position
-                screen_x = offset_pixel_x + (map_x * tile_w)
-                screen_y = offset_pixel_y + (map_y * tile_h)
-
-                # Normal rendering
-                renderer.copy(texture, dest=(screen_x, screen_y, tile_w, tile_h))
-
-        # Now render special overlays and effects on top
-
-        # 1. CodeHacks in TOP RIGHT corner - tight 3x2 cluster (full-size sprites)
-        if "codehack" in self.selected_variants:
-            codehack_texture = self._get_variant_texture("codehack")
-            if codehack_texture:
-                # Tight cluster: 3 rows x 2 columns starting at (16,1)
-                codehack_grid = [
-                    (16, 1),
-                    (17, 1),  # Top row
-                    (16, 2),
-                    (17, 2),  # Middle row
-                    (16, 3),
-                    (17, 3),  # Bottom row
-                ]
-                for i, color in enumerate(self.codehack_colors):
-                    if i < len(codehack_grid):
-                        ch_x, ch_y = codehack_grid[i]
-                        screen_x = offset_pixel_x + (ch_x * tile_w)
-                        screen_y = offset_pixel_y + (ch_y * tile_h)
-
-                        # Apply color tint
-                        codehack_texture.color_mod = color
-                        renderer.copy(codehack_texture, dest=(screen_x, screen_y, tile_w, tile_h))
-
-                # Reset color mod
-                config = DataLoader.load_config()
-                normal_tint = ensure_color_tuple(config["colors"]["basic"]["pure_white"])
-                codehack_texture.color_mod = normal_tint
-
-        # 2. Exploits in TOP RIGHT corner - tight 3x2 cluster below CodeHacks
-        if "exploit" in self.selected_variants:
-            exploit_texture = self._get_variant_texture("exploit")
-            if exploit_texture:
-                # Tight cluster: 3 rows x 2 columns starting at (19,1)
-                exploit_grid = [
-                    (19, 1),
-                    (20, 1),  # Top row
-                    (19, 2),
-                    (20, 2),  # Middle row
-                    (19, 3),
-                    (20, 3),  # Bottom row
-                ]
-                for i, color in enumerate(self.exploit_colors):
-                    if i < len(exploit_grid):
-                        ex_x, ex_y = exploit_grid[i]
-                        screen_x = offset_pixel_x + (ex_x * tile_w)
-                        screen_y = offset_pixel_y + (ex_y * tile_h)
-
-                        # Apply color tint
-                        exploit_texture.color_mod = color
-                        renderer.copy(exploit_texture, dest=(screen_x, screen_y, tile_w, tile_h))
-
-                # Reset color mod
-                config = DataLoader.load_config()
-                normal_tint = ensure_color_tuple(config["colors"]["basic"]["pure_white"])
-                exploit_texture.color_mod = normal_tint
-
-        # 3. Pulsing alert rings on all enemies
-        # Use EXACT same pulse calculation as game renderer (from game_rendering.py)
-        pulse_intensity = self._get_pulse_intensity(pulse_speed=1.34)
-
-        for i, enemy_type in enumerate(enemy_types):
-            if enemy_type in self.selected_variants and i < len(enemy_positions):
-                ex, ey = enemy_positions[i]
-                self._render_alert_ring(
-                    renderer,
-                    offset_pixel_x,
-                    offset_pixel_y,
-                    ex,
-                    ey,
-                    tile_w,
-                    tile_h,
-                    pulse_intensity,
-                )
-
-        # 3b. Rainbow pulsing ring around story fragment
-        if "storyfragment" in self.selected_variants:
-            rainbow_color = self._get_rainbow_color()
-            pulsed_rainbow = tuple(int(c * pulse_intensity) for c in rainbow_color)
-            # Story fragment is at (8, 12)
-            sf_x, sf_y = 8, 12
-            screen_x = offset_pixel_x + (sf_x * tile_w)
-            screen_y = offset_pixel_y + (sf_y * tile_h)
-
-            # Draw rainbow ring (same style as alert rings)
-            ring_thickness = 2
-            ring_offset = 4
-            renderer.draw_color = (*pulsed_rainbow, 255)
-
-            # Top
-            renderer.fill_rect(
-                (
-                    screen_x + ring_offset,
-                    screen_y + ring_offset,
-                    tile_w - (ring_offset * 2),
-                    ring_thickness,
-                )
-            )
-            # Bottom
-            renderer.fill_rect(
-                (
-                    screen_x + ring_offset,
-                    screen_y + tile_h - ring_offset - ring_thickness,
-                    tile_w - (ring_offset * 2),
-                    ring_thickness,
-                )
-            )
-            # Left
-            renderer.fill_rect(
-                (
-                    screen_x + ring_offset,
-                    screen_y + ring_offset,
-                    ring_thickness,
-                    tile_h - (ring_offset * 2),
-                )
-            )
-            # Right
-            renderer.fill_rect(
-                (
-                    screen_x + tile_w - ring_offset - ring_thickness,
-                    screen_y + ring_offset,
-                    ring_thickness,
-                    tile_h - (ring_offset * 2),
-                )
+            pulse = self.game_renderer._get_pulse_intensity(pulse_speed=1.34)
+            color = tuple(int(c * pulse) for c in self.game_renderer._get_rainbow_color())
+            self.game_renderer._draw_outline_box(
+                renderer, rect(SPRITES["storyfragment"]), color, thickness=2
             )
 
-            # Reset draw color
-            renderer.draw_color = (255, 255, 255, 255)
+        self._draw_arrows(renderer, [rect(pos) for pos in COMBAT_ARROWS], state_color)
+        cursor = self._get_variant_texture("targeting")
+        if cursor:
+            live = self.selected_variants["targeting"] == LIVE
+            self._copy_tinted(renderer, cursor, rect(COMBAT_TARGET), Colors.RED if live else None)
 
-        # 4. Combat scene in BOTTOM RIGHT corner
-        # Shows enemy with movement prediction (queue of 3) approaching player
-        # Enemy's vision range covers the player (showing vision brackets)
-        combat_enemy_x = 17
-        combat_enemy_y = 11
-        combat_player_x = 13
-        combat_player_y = 11
-        combat_target_x = 13
-        combat_target_y = 10  # Square above player
+    def _terrain_texture(self, x: int, y: int):
+        """Terrain at a preview tile. The live set joins walls and blind spots to
+        their neighbours and varies the floor, as the game does."""
+        if _is_wall(x, y):
+            if self.selected_variants["wall"] == LIVE:
+                return self.tile_manager.get_wall_tile(wall_join_key(x, y, _is_wall))
+            return self._get_variant_texture("wall")
+        if (x, y) in BLIND_SPOTS:
+            if self.selected_variants["blind_spot"] == LIVE:
+                key = blind_join_key(x, y, lambda nx, ny: (nx, ny) in BLIND_SPOTS, _is_wall)
+                return self.tile_manager.get_blind_tile(key)
+            return self._get_variant_texture("blind_spot")
+        if self.selected_variants["floor"] == LIVE:
+            return self.tile_manager.get_floor_tile(x, y)
+        return self._get_variant_texture("floor")
 
-        scanner_vision_range = 5  # From game_content.json
+    def _draw_sprite(self, renderer, entity_key: str, pos, rect, tint=None, halo=None):
+        """A sprite over its halo. tint colours a white sprite and its halo; halo
+        colours only the halo (an enemy's alert state)."""
+        texture = self._get_variant_texture(entity_key, pos)
+        if not texture:
+            return
+        glow = self._get_variant_glow(entity_key, white=tint is not None or halo is not None)
+        self.game_renderer._draw_glow_texture(renderer, glow, rect, *pos, tint or halo)
+        self._copy_tinted(renderer, texture, rect, tint)
 
-        # First render combat player sprite
-        if "player" in self.selected_variants:
-            player_texture = self._get_variant_texture("player")
-            if player_texture:
-                screen_x = offset_pixel_x + (combat_player_x * tile_w)
-                screen_y = offset_pixel_y + (combat_player_y * tile_h)
-                renderer.copy(player_texture, dest=(screen_x, screen_y, tile_w, tile_h))
+    @staticmethod
+    def _copy_tinted(renderer, texture, rect, tint=None, angle: float = 0):
+        """Draw a texture in a tint, leaving its own tint as it was."""
+        if tint is not None:
+            texture.color_mod = tint
+        renderer.copy(texture, dest=rect, angle=angle)
+        if tint is not None:
+            texture.color_mod = Colors.PURE_WHITE
 
-        # Render targeting sprite above player
-        if "targeting" in self.selected_variants:
-            targeting_texture = self._get_variant_texture("targeting")
-            if targeting_texture:
-                screen_x = offset_pixel_x + (combat_target_x * tile_w)
-                screen_y = offset_pixel_y + (combat_target_y * tile_h)
-                renderer.copy(targeting_texture, dest=(screen_x, screen_y, tile_w, tile_h))
-
-        # Draw enemy vision range brackets AROUND player using actual game vision rendering
-        # Scanner vision = 5, so draw brackets in a 5-tile radius around enemy centered on player
-        for dx in range(-scanner_vision_range, scanner_vision_range + 1):
-            for dy in range(-scanner_vision_range, scanner_vision_range + 1):
-                # Use Euclidean distance (same as game_rendering.py:1667)
-                if dx * dx + dy * dy <= scanner_vision_range * scanner_vision_range:
-                    bracket_x = combat_enemy_x + dx
-                    bracket_y = combat_enemy_y + dy
-
-                    # Skip enemy's own tile
-                    if bracket_x == combat_enemy_x and bracket_y == combat_enemy_y:
-                        continue
-
-                    # Only draw brackets in the combat scene area
-                    if 11 <= bracket_x <= 19 and 9 <= bracket_y <= 13:
-                        bracket_rect = (
-                            offset_pixel_x + (bracket_x * tile_w),
-                            offset_pixel_y + (bracket_y * tile_h),
-                            tile_w,
-                            tile_h,
-                        )
-                        # Red brackets for hostile enemy state
-                        config = DataLoader.load_config()
-                        bracket_color = ensure_color_tuple(
-                            config["colors"]["targeting"]["corner_bracket"]
-                        )
-                        self._draw_corner_brackets(
-                            renderer, bracket_rect, bracket_color, bracket_size=4
-                        )
-
-        # Render enemy in combat scene
-        if "scanner" in self.selected_variants:
-            enemy_texture = self._get_variant_texture("scanner")
-            if enemy_texture:
-                screen_x = offset_pixel_x + (combat_enemy_x * tile_w)
-                screen_y = offset_pixel_y + (combat_enemy_y * tile_h)
-                renderer.copy(enemy_texture, dest=(screen_x, screen_y, tile_w, tile_h))
-
-                # Alert ring on this enemy (use same pulse)
-                self._render_alert_ring(
-                    renderer,
-                    offset_pixel_x,
-                    offset_pixel_y,
-                    combat_enemy_x,
-                    combat_enemy_y,
-                    tile_w,
-                    tile_h,
-                    pulse_intensity,
-                )
-
-        # Movement prediction showing enemy's next 3 queued moves TOWARD player
-        # Using exact colors from game_rendering.py:1739-1744
-        if "movementprediction" in self.selected_variants:
-            prediction_texture = self._get_variant_texture("movementprediction")
-            if prediction_texture:
-                # Queue of 3 moves approaching player (left)
-                prediction_positions = [
-                    (16, 11),  # First move (brightest)
-                    (15, 11),  # Second move
-                    (14, 11),  # Third move (dimmest)
-                ]
-                config = DataLoader.load_config()
-                targeting_colors = config["colors"]["targeting"]
-                prediction_colors = [
-                    ensure_color_tuple(targeting_colors["prediction_bright"]),
-                    ensure_color_tuple(targeting_colors["prediction_medium"]),
-                    ensure_color_tuple(targeting_colors["prediction_dim"]),
-                ]
-                for i, (pred_x, pred_y) in enumerate(prediction_positions):
-                    screen_x = offset_pixel_x + (pred_x * tile_w)
-                    screen_y = offset_pixel_y + (pred_y * tile_h)
-                    # Apply color_mod based on queue position
-                    prediction_texture.color_mod = prediction_colors[i]
-                    renderer.copy(prediction_texture, dest=(screen_x, screen_y, tile_w, tile_h))
-                # Reset color mod
-                normal_tint = ensure_color_tuple(config["colors"]["basic"]["pure_white"])
-                prediction_texture.color_mod = normal_tint
-
-    def _render_alert_ring(
-        self,
-        renderer,
-        offset_pixel_x,
-        offset_pixel_y,
-        map_x,
-        map_y,
-        tile_w,
-        tile_h,
-        pulse_intensity,
-    ):
-        """Render a pulsing alert ring around an entity."""
-        # Get current alert color based on user selection (SPACE key cycles)
-        base_color = self.alert_colors[self.alert_color_index]
-
-        # Apply pulse to color (same as game_rendering.py:2453)
-        outline_color = tuple(int(c * pulse_intensity) for c in base_color)
-
-        # Calculate screen position
-        screen_x = offset_pixel_x + (map_x * tile_w)
-        screen_y = offset_pixel_y + (map_y * tile_h)
-
-        # Draw a simple ring using SDL filled rect drawing
-        # Ring is drawn as 4 rectangles forming a square outline
-        ring_thickness = 2
-        ring_offset = 4  # Pixels from edge
-
-        # Set draw color with alpha (RGBA format required)
-        renderer.draw_color = (*outline_color, 255)
-
-        # Top
-        renderer.fill_rect(
-            (
-                screen_x + ring_offset,
-                screen_y + ring_offset,
-                tile_w - (ring_offset * 2),
-                ring_thickness,
+    def _draw_arrows(self, renderer, rects, color):
+        """Movement-prediction arrows pointing left, sized and faded as in the game."""
+        texture = self._get_variant_texture("movementprediction")
+        if not texture:
+            return
+        arrows = self.tile_manager.tile_mappings["overlays"]["arrows"]
+        # The live arrow points right and is turned to face the move.
+        angle = 180 if self.selected_variants["movementprediction"] == LIVE else 0
+        for step, rect in enumerate(rects):
+            brightness = arrow_brightness(step, arrows["fade"])
+            self._copy_tinted(
+                renderer,
+                texture,
+                arrow_rect(rect, arrows["scale"]),
+                tuple(int(c * brightness) for c in color),
+                angle,
             )
-        )
-        # Bottom
-        renderer.fill_rect(
-            (
-                screen_x + ring_offset,
-                screen_y + tile_h - ring_offset - ring_thickness,
-                tile_w - (ring_offset * 2),
-                ring_thickness,
-            )
-        )
-        # Left
-        renderer.fill_rect(
-            (
-                screen_x + ring_offset,
-                screen_y + ring_offset,
-                ring_thickness,
-                tile_h - (ring_offset * 2),
-            )
-        )
-        # Right
-        renderer.fill_rect(
-            (
-                screen_x + tile_w - ring_offset - ring_thickness,
-                screen_y + ring_offset,
-                ring_thickness,
-                tile_h - (ring_offset * 2),
-            )
-        )
 
-        # Reset draw color to avoid affecting other rendering
-        renderer.draw_color = (255, 255, 255, 255)
-
-    def _draw_corner_brackets(
-        self,
-        renderer,
-        rect: tuple[int, int, int, int],
-        color: tuple[int, int, int],
-        bracket_size: int = 4,
-    ):
-        """
-        Draw corner brackets around a tile rectangle.
-        COPIED DIRECTLY from game_rendering.py:2526-2563
-
-        Args:
-            renderer: SDL renderer instance
-            rect: Rectangle (x, y, width, height) in pixels
-            color: RGB color tuple
-            bracket_size: Length of each bracket arm in pixels
-        """
-        x, y, w, h = rect
-
-        # Convert RGB to RGBA for SDL
-        if len(color) == 3:
-            color_rgba = (*color, 255)
-        else:
-            color_rgba = color
-
-        renderer.draw_color = color_rgba
-
-        # Top-left corner
-        renderer.draw_line((x, y), (x + bracket_size, y))  # Horizontal arm
-        renderer.draw_line((x, y), (x, y + bracket_size))  # Vertical arm
-
-        # Top-right corner
-        renderer.draw_line((x + w - bracket_size - 1, y), (x + w - 1, y))  # Horizontal arm
-        renderer.draw_line((x + w - 1, y), (x + w - 1, y + bracket_size))  # Vertical arm
-
-        # Bottom-left corner
-        renderer.draw_line((x, y + h - bracket_size - 1), (x, y + h - 1))  # Vertical arm
-        renderer.draw_line((x, y + h - 1), (x + bracket_size, y + h - 1))  # Horizontal arm
-
-        # Bottom-right corner
-        renderer.draw_line(
-            (x + w - 1, y + h - bracket_size - 1), (x + w - 1, y + h - 1)
-        )  # Vertical arm
-        renderer.draw_line(
-            (x + w - bracket_size - 1, y + h - 1), (x + w - 1, y + h - 1)
-        )  # Horizontal arm
-
-        # Reset draw color
-        renderer.draw_color = (255, 255, 255, 255)
-
-    def _get_pulse_intensity(self, pulse_speed: float = 2.0) -> float:
-        """
-        Calculate pulse intensity based on current time.
-        COPIED DIRECTLY from game_rendering.py:2565-2578
-
-        Args:
-            pulse_speed: Speed of pulsing (higher = faster). Default 2.0 Hz.
-
-        Returns:
-            Float between 0.7 and 1.0 representing brightness multiplier
-        """
-        current_time = time.time()
-        pulse_phase = (current_time * pulse_speed) % 1.0  # 0.0 to 1.0
-        pulse_intensity = 0.7 + 0.3 * math.sin(pulse_phase * 2 * math.pi)
-        return pulse_intensity
-
-    def _get_rainbow_color(self) -> tuple[int, int, int]:
-        """
-        Calculate cyberspace color based on current time for data fragment highlighting.
-        Cycles through neon cyberspace colors used in the game.
-        COPIED from game_rendering_graphics.py
-
-        Returns:
-            RGB color tuple cycling through cyberspace neon colors
-        """
-        # Cyberspace neon palette from game_rules.json
-        cyberspace_colors = [
-            (255, 20, 80),  # Crimson - neon red/pink
-            (0, 200, 255),  # Azure - bright cyan
-            (0, 255, 100),  # Emerald - neon green
-            (255, 240, 0),  # Golden - neon yellow
-            (200, 60, 255),  # Violet - electric purple
-            (255, 20, 147),  # Neon Pink - hot pink
-        ]
-
-        current_time = time.time()
-        # Cycle through colors every 6 seconds (1 second per color)
-        color_index = int(current_time) % len(cyberspace_colors)
-
-        # Smooth transition between colors
-        next_index = (color_index + 1) % len(cyberspace_colors)
-        blend_factor = current_time % 1.0  # 0.0 to 1.0 within the second
-
-        current_color = cyberspace_colors[color_index]
-        next_color = cyberspace_colors[next_index]
-
-        # Linear interpolation between colors
-        r = int(current_color[0] * (1 - blend_factor) + next_color[0] * blend_factor)
-        g = int(current_color[1] * (1 - blend_factor) + next_color[1] * blend_factor)
-        b = int(current_color[2] * (1 - blend_factor) + next_color[2] * blend_factor)
-
-        return (r, g, b)
-
-    def _get_variant_texture(self, entity_key: str) -> tcod.sdl.render.Texture | None:
-        """Get texture for entity with currently selected variant (with caching)."""
+    def _get_variant_texture(
+        self, entity_key: str, pos: tuple[int, int] = (0, 0)
+    ) -> tcod.sdl.render.Texture | None:
+        """Texture of the selected variant: the game's own (with its idle frames),
+        or a numbered file, loaded once."""
         if entity_key not in self.selected_variants:
             return None
+        if self.selected_variants[entity_key] == LIVE:
+            return self.tile_manager.get_animated_tile(LIVE_NAMES[entity_key], time.time(), *pos)
+        filename = self.variant_file(entity_key)
+        if filename not in self.texture_cache:
+            tm = self.tile_manager
+            pixels = tm._load_pixels(filename, tm.tile_width, tm.tile_height)
+            self.texture_cache[filename] = tm._upload(pixels)
+        return self.texture_cache[filename]
 
-        variant_num = self.selected_variants[entity_key]
-        cache_key = f"{entity_key}_{variant_num}"
-
-        # Check cache first
-        if cache_key in self.texture_cache:
-            return self.texture_cache[cache_key]
-
-        # Not in cache, load it
-        filename = f"{entity_key}{variant_num:02d}.png"
-        filepath = os.path.join(self.tile_manager.graphics_dir, filename)
-
-        if not os.path.exists(filepath):
-            return None
-
-        try:
-            import numpy as np
-            from PIL import Image
-
-            # Load and scale image
-            pil_image = Image.open(filepath)
-            if pil_image.mode != "RGBA":
-                pil_image = pil_image.convert("RGBA")
-
-            # Use GAME sprite size (2x enlarged) so preview matches how game looks
-            pil_image = pil_image.resize(
-                (self.tile_manager.tile_width, self.tile_manager.tile_height),
-                Image.Resampling.LANCZOS,
-            )
-
-            pixels = np.array(pil_image, dtype=np.uint8)
-
-            renderer = self.context.sdl_renderer
-            if not renderer:
-                return None
-
-            texture = renderer.upload_texture(pixels)
-            texture.blend_mode = tcod.sdl.render.BlendMode.BLEND
-
-            # Cache the texture
+    def _get_variant_glow(self, entity_key: str, white: bool):
+        """Halo of the selected variant, in its own colour or white for a tint."""
+        if self.selected_variants[entity_key] == LIVE:
+            return self.tile_manager.get_glow(LIVE_NAMES[entity_key], white=white)
+        filename = self.variant_file(entity_key)
+        cache_key = f"glow#{filename}#{white}"
+        if cache_key not in self.texture_cache:
+            tm = self.tile_manager
+            texture = tm._upload(tm.file_glow_pixels(filename, white))
+            if texture is not None:
+                texture.blend_mode = tcod.sdl.render.BlendMode.ADD
             self.texture_cache[cache_key] = texture
-
-            return texture
-
-        except Exception as e:
-            logging.warning(f"Failed to load variant texture {filepath}: {e}")
-            return None
+        return self.texture_cache[cache_key]
 
     def _render_entity_list(self, console: tcod.console.Console):
         """Render the sidebar list of all entity types with < > arrows for variant cycling."""
@@ -1141,9 +622,9 @@ class GraphicsPreviewMenu(BaseInputHandler):
             self._cycle_variant(1)
             return ""
 
-        # Space/X button - cycle alert color (Space is mapped to WAIT)
+        # Space/X button - cycle the enemies' alert state (Space is mapped to WAIT)
         elif action == InputAction.WAIT:
-            self.alert_color_index = (self.alert_color_index + 1) % len(self.alert_colors)
+            self.alert_color_index = (self.alert_color_index + 1) % len(ALERT_STATES)
             return ""
 
         # Exit (ESC or gamepad back button)
@@ -1281,8 +762,7 @@ class GraphicsPreviewMenu(BaseInputHandler):
                         f.write("-" * 30 + "\n")
 
                         for entity_key, display_name in items_in_category:
-                            variant_num = self.selected_variants[entity_key]
-                            filename = f"{entity_key}{variant_num:02d}.png"
+                            filename = self.variant_file(entity_key)
                             f.write(f"  {display_name:20s} -> {filename}\n")
 
                         f.write("\n")

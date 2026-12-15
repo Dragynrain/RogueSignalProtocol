@@ -318,12 +318,15 @@ class TileManager:
         sprite_file = self._get_sprite_filename(entity_name)
         if not sprite_file:
             raise RuntimeError(f"No sprite mapping for glow: {entity_name}")
+        return self.file_glow_pixels(sprite_file, white or self.is_tintable(entity_name))
+
+    def file_glow_pixels(self, sprite_file: str, white: bool = False):
+        """Glow pixels for any sprite file: in its own colour, or white."""
         sprite = self._load_pixels(sprite_file, self.tile_width, self.tile_height)
-        color = WHITE if white or self.is_tintable(entity_name) else glow_color(sprite)
         glow = self.tile_mappings["glow"]
         return glow_pixels(
             sprite,
-            color,
+            WHITE if white else glow_color(sprite),
             margin=self.glow_margin(),
             sigma=self.tile_width * glow["sigma"],
             peak_alpha=glow["peak_alpha"],
@@ -361,7 +364,9 @@ class TileManager:
         blind = self._load_pixels(self._file_for(blind_cfg), self.tile_width, self.tile_height)
         if not any(key):
             return blind
-        floor = self._load_pixels(self._file_for(terrain["floor"]), self.tile_width, self.tile_height)
+        floor = self._load_pixels(
+            self._file_for(terrain["floor"]), self.tile_width, self.tile_height
+        )
         band = max(1, round(self.tile_width * blind_cfg["edge_band"]))
         return compose_blind_spot(blind, floor, key, band)
 
