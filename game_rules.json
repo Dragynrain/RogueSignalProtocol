@@ -8,7 +8,9 @@
     "ui_height": 10,
     "sidebar_width": 25,
     "log_width": 25,
-    "panel_height": 5
+    "panel_height": 5,
+    "log_start_row": 11,
+    "_log_start_row_comment": "Row the system log header sits on. The info panel is at least this tall and grows over the log, up to INFO_PANEL_HEIGHT, for longer hover text."
   },
   "ui": {
     "message_center_offset_large": 15,

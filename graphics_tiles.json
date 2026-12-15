@@ -16,8 +16,21 @@
   "player": {
     "file": "rsp/player.png",
     "tintable": false,
-    "_comment": "Player sprite is colored, uses outline boxes for status effects (virus, etc.)",
-    "file_compact": "rsp/48/player.png"
+    "_comment": "Player sprite. Status (low CPU, invisible, virus, slowed) tints its halo. frames: idle animation (player_f0..3), frame_fps frames a second; the static file is for menus and help.",
+    "file_compact": "rsp/48/player.png",
+    "frames": [
+      "rsp/player_f0.png",
+      "rsp/player_f1.png",
+      "rsp/player_f2.png",
+      "rsp/player_f3.png"
+    ],
+    "frames_compact": [
+      "rsp/48/player_f0.png",
+      "rsp/48/player_f1.png",
+      "rsp/48/player_f2.png",
+      "rsp/48/player_f3.png"
+    ],
+    "frame_fps": 2.5
   },
   "enemies": {
     "Scanner": {
@@ -66,7 +79,21 @@
       "file": "rsp/admin.png",
       "tintable": false,
       "_comment": "Boss/elite enemy",
-      "file_compact": "rsp/48/admin.png"
+      "file_compact": "rsp/48/admin.png",
+      "frames": [
+        "rsp/admin_f0.png",
+        "rsp/admin_f1.png",
+        "rsp/admin_f2.png",
+        "rsp/admin_f3.png"
+      ],
+      "frames_compact": [
+        "rsp/48/admin_f0.png",
+        "rsp/48/admin_f1.png",
+        "rsp/48/admin_f2.png",
+        "rsp/48/admin_f3.png"
+      ],
+      "frame_fps": 2.5,
+      "_comment_frames": "frames: idle animation (admin_f0..3), frame_fps frames a second."
     }
   },
   "terrain": {
@@ -114,8 +141,9 @@
     "blind_spot": {
       "file": "rsp/blindspot.png",
       "tintable": false,
-      "_comment": "Blind spot terrain tile for stealth mechanics (monitoring gaps)",
-      "file_compact": "rsp/48/blindspot.png"
+      "_comment": "Blind spot terrain tile for stealth mechanics (monitoring gaps). Where it meets floor it dithers into the plain floor over edge_band of the tile width (terrain_tiles.compose_blind_spot).",
+      "file_compact": "rsp/48/blindspot.png",
+      "edge_band": 0.14
     }
   },
   "items": {
@@ -198,5 +226,89 @@
       "_comment": "Targeting cursor overlay",
       "file_compact": "rsp/48/targeting.png"
     }
+  },
+  "overlays": {
+    "_comment": "Graphics-mode overlays (overlay_rules.py). trace_vignette: a red frame round the map view from start trace (0-100) up, max_alpha at 100, pulsing between pulse_low and full at pulse_hz; width is a fraction of the tile width. arrows: movement-prediction arrows drawn at scale of the tile, brightness by step ahead (fade).",
+    "trace_vignette": {
+      "start": 75,
+      "max_alpha": 120,
+      "pulse_hz": 0.8,
+      "pulse_low": 0.6,
+      "width": 0.4
+    },
+    "arrows": {
+      "scale": 0.6,
+      "fade": [
+        1.0,
+        0.6,
+        0.35
+      ]
+    }
+  },
+  "moods": {
+    "_comment": "Per-network look (graphics mode), keyed by network name in game_rules.json: terrain_tint is a colour_mod multiplied into floor, wall and blind spot tiles; edge_color replaces terrain.wall.edge_color for the lit wall edges.",
+    "First Infiltration": {
+      "terrain_tint": [
+        255,
+        255,
+        255
+      ],
+      "edge_color": [
+        31,
+        248,
+        246
+      ]
+    },
+    "Corporate Network": {
+      "terrain_tint": [
+        225,
+        240,
+        255
+      ],
+      "edge_color": [
+        96,
+        240,
+        160
+      ]
+    },
+    "Government System": {
+      "terrain_tint": [
+        236,
+        226,
+        255
+      ],
+      "edge_color": [
+        150,
+        126,
+        255
+      ]
+    },
+    "Military Backbone": {
+      "terrain_tint": [
+        255,
+        222,
+        214
+      ],
+      "edge_color": [
+        214,
+        226,
+        255
+      ]
+    }
+  },
+  "unexplored": {
+    "_comment": "Map tiles not yet explored (graphics mode): base colour with a sparse scatter of dot pixels, density the share of dots, in variants picked by position (terrain_tiles.unexplored_pattern).",
+    "base": [
+      3,
+      4,
+      14
+    ],
+    "dot": [
+      16,
+      22,
+      52
+    ],
+    "density": 0.035,
+    "variants": 4
   }
 }

@@ -8,6 +8,10 @@ Pure functions (no SDL) used by TileManager and the graphics renderer:
   no RNG draw, so it never changes between frames or saves)
 - wall_join_key / compose_wall: build a wall tile from the wall top, the
   front face strip and lit edges, depending on which neighbours are floor
+- blind_join_key / compose_blind_spot: a blind spot tile dithered into floor
+  on each side that meets floor
+- unexplored_pattern: faint static for map tiles not yet explored
+- recolour_lit: give a wall face's lit band another colour (network moods)
 """
 
 from collections.abc import Callable, Sequence
@@ -91,4 +95,87 @@ def compose_wall(
         out[:span, 0] = edge
     if open_right:
         out[:span, width - 1] = edge
+    return out
+
+
+# 4x4 ordered-dither thresholds (Bayer), 0..15.
+BAYER4 = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]])
+
+BlindJoinKey = tuple[bool, bool, bool, bool]
+
+
+def blind_join_key(
+    x: int, y: int, is_blind: Callable[[int, int], bool], is_wall: Callable[[int, int], bool]
+) -> BlindJoinKey:
+    """(floor below, floor above, floor left, floor right) for a blind spot at
+    (x, y): a side is open when its neighbour is plain floor, not blind spot or
+    wall. is_wall must be True outside the map."""
+
+    def floor(nx: int, ny: int) -> bool:
+        return not is_wall(nx, ny) and not is_blind(nx, ny)
+
+    return (floor(x, y + 1), floor(x, y - 1), floor(x - 1, y), floor(x + 1, y))
+
+
+def compose_blind_spot(
+    blind: np.ndarray, floor: np.ndarray, key: BlindJoinKey, band: int
+) -> np.ndarray:
+    """Blind spot tile whose open sides (key, as blind_join_key) dither into the
+    floor over band pixels: mostly floor at the edge, all blind spot past the
+    band. Ordered dither, so only the two tiles' own pixels appear."""
+    below, above, left, right = key
+    height, width = blind.shape[:2]
+    ys, xs = np.mgrid[0:height, 0:width]
+    far = band + height + width
+    dist = np.full((height, width), far)
+    if above:
+        dist = np.minimum(dist, ys)
+    if below:
+        dist = np.minimum(dist, height - 1 - ys)
+    if left:
+        dist = np.minimum(dist, xs)
+    if right:
+        dist = np.minimum(dist, width - 1 - xs)
+    floor_share = np.clip((band - dist) / (band + 1), 0, 1)
+    use_floor = BAYER4[ys % 4, xs % 4] < floor_share * 16
+    out = blind.copy()
+    out[use_floor] = floor[use_floor]
+    return out
+
+
+def unexplored_pattern(
+    width: int,
+    height: int,
+    base: Sequence[int],
+    dot: Sequence[int],
+    density: float,
+    seed: int,
+) -> np.ndarray:
+    """Opaque tile of base colour with a sparse scatter of dot pixels (about
+    density of them), the same for the same seed."""
+    rng = np.random.default_rng(seed)
+    out = np.zeros((height, width, 4), np.uint8)
+    out[..., :3] = base
+    out[..., 3] = 255
+    out[rng.random((height, width)) < density, :3] = dot
+    return out
+
+
+# Pixels this close (RGB distance) to the lit colour count as part of the lit band.
+LIT_DISTANCE = 110
+
+
+def recolour_lit(pixels: np.ndarray, lit: Sequence[int], new: Sequence[int]) -> np.ndarray:
+    """Pixels close to the lit colour take the new colour, scaled by how bright
+    they are next to the lit colour, so a two-tone lit band stays two-tone.
+    Every other pixel is unchanged."""
+    lit_rgb = np.array(lit, float)
+    if tuple(lit) == tuple(new):
+        return pixels
+    out = pixels.copy()
+    rgb = pixels[..., :3].astype(float)
+    near = np.linalg.norm(rgb - lit_rgb, axis=-1) <= LIT_DISTANCE
+    scale = rgb.sum(axis=-1) / lit_rgb.sum()
+    recoloured = np.clip(np.array(new, float) * scale[..., None], 0, 255).round().astype(np.uint8)
+    out[near, :3] = recoloured[near]
     return out

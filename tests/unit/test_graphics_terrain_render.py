@@ -16,15 +16,18 @@ def _game(walls=(), blind=()):
     game = Mock()
     game.game_map.is_wall = lambda p: (p.x, p.y) in walls
     game.game_map.is_blind_spot = lambda p: (p.x, p.y) in blind
+    game.game_state.level = 0
     return game
 
 
 @pytest.fixture
 def renderer():
     tm = Mock()
-    tm.get_wall_tile = Mock(side_effect=lambda key: ("wall", key))
+    tm.get_wall_tile = Mock(side_effect=lambda key, edge_color=None: ("wall", key))
+    tm.mood = Mock(return_value={"terrain_tint": [255, 255, 255], "edge_color": [1, 2, 3]})
     tm.get_floor_tile = Mock(side_effect=lambda x, y: ("floor", x, y))
     tm.get_tile = Mock(side_effect=lambda name: (name,))
+    tm.get_blind_tile = Mock(side_effect=lambda key: ("blind", key))
     return GraphicsMapRenderer(tile_manager=tm, context=Mock(), settings=Mock())
 
 
@@ -48,8 +51,10 @@ def test_floor_uses_position_variant(renderer):
     assert renderer._terrain_texture(_game(), Position(3, 4)) == ("floor", 3, 4)
 
 
-def test_blind_spot(renderer):
-    assert renderer._terrain_texture(_game(blind={(2, 2)}), Position(2, 2)) == ("blind_spot",)
+def test_blind_spot_joins_to_floor_neighbours(renderer):
+    # Blind spot at (2, 2) with another below and a wall to the left: open above and right.
+    game = _game(blind={(2, 2), (2, 3)}, walls={(1, 2)})
+    assert renderer._terrain_texture(game, Position(2, 2)) == ("blind", (False, True, False, True))
 
 
 def test_hidden_blind_spot_draws_as_floor(renderer):

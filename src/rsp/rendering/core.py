@@ -294,10 +294,10 @@ class GameRenderer:
         Render the main game screen with mode-specific layering.
 
         Graphics mode (SDL layered rendering):
-        1. Sprites layer: Terrain + entities rendered to SDL
-        2. Status effects layer: Visual status indicators over sprites
-        3. Overlay layer: Vision cones, movement prediction, targeting
-        4. Console UI layer: Transparent texture with opaque UI panels
+        1. Sprites layer: terrain, vision cones, then items and entities (alert
+           state and player status show in each sprite's halo)
+        2. Overlay layer: movement prediction, targeting, hover
+        3. Console UI layer: Transparent texture with opaque UI panels
 
         Glyph mode (traditional console):
         - Single-pass console rendering with all elements
@@ -321,9 +321,6 @@ class GameRenderer:
             # LAYER 1: Render sprites (terrain + entities) directly to SDL
             self.graphics_renderer.render_sprites_layer(game)
 
-            # LAYER 2: Render status effect boxes over sprites
-            self.graphics_renderer.render_status_effects_layer(game)
-
             # LAYER 2.5: Render overlay elements (vision, movement prediction, targeting) to SDL
             self.graphics_renderer.render_overlay_layer(game)
 
@@ -338,9 +335,10 @@ class GameRenderer:
 
             # Render UI panels - we'll set their alpha explicitly after
             self.ui_renderer.render_top_status_bar(console, game)
-            self.ui_renderer.render_info_panel(console, game)  # Handles both hover and look mode
             self.ui_renderer.render_bottom_panel(console, game)
             self.ui_renderer.render_system_log(console, game)
+            # After the log: long hover text grows the info panel over the log's top
+            self.ui_renderer.render_info_panel(console, game)  # Handles both hover and look mode
 
             # Set UI panel areas back to opaque using CoordinateHelpers
             panel_y = GameConfig.PANEL_Y()
@@ -384,9 +382,10 @@ class GameRenderer:
 
             self.ui_renderer.render_top_status_bar(console, game)
             self.glyphs_renderer.render_map(console, game)
-            self.ui_renderer.render_info_panel(console, game)  # Handles both hover and look mode
             self.ui_renderer.render_bottom_panel(console, game)
             self.ui_renderer.render_system_log(console, game)
+            # After the log: long hover text grows the info panel over the log's top
+            self.ui_renderer.render_info_panel(console, game)  # Handles both hover and look mode
 
             # Render dialogue overlays and achievement popups
             self._render_dialogue_and_popups(console, game)

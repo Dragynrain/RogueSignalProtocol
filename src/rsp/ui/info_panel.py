@@ -564,7 +564,8 @@ class InfoPanelRenderer:
         """
         Render the info panel with current context information.
 
-        Panel location: x=55-79, y=0-10 (11 lines total, 25 chars wide)
+        Panel location: x=55-79, from row 0 down to the log header (LOG_START_Y),
+        or further, up to INFO_PANEL_HEIGHT rows, for long hover text (25 chars wide)
 
         Shows information about hovered entity or default mission info.
 
@@ -578,12 +579,18 @@ class InfoPanelRenderer:
 
         panel_x = GameConfig.GAME_AREA_WIDTH()  # Start at 55 (same as system log border)
         panel_width = GameConfig.LOG_WIDTH - 1  # 24 chars (25 - 1 for border)
-        panel_height = GameConfig.INFO_PANEL_HEIGHT
 
         # Get info to display
         info = InfoProvider.get_info_for_hover(game, game.last_mouse_tile_x, game.last_mouse_tile_y)
         if info is None:
             info = InfoProvider.get_default_info(game)
+
+        # As tall as the content needs (title row, blank row, lines, closing row):
+        # at least down to the log header, at most INFO_PANEL_HEIGHT. Taller than
+        # the log start, it covers the log's top rows and closes with its own border.
+        log_start = GameConfig.LOG_START_Y()
+        panel_height = max(log_start, min(GameConfig.INFO_PANEL_HEIGHT, len(info["lines"]) + 3))
+        grown = panel_height > log_start
 
         # Clear panel area
         for y in range(panel_height):
@@ -594,6 +601,10 @@ class InfoPanelRenderer:
         InfoPanelRenderer._render_border(
             console, panel_x, 0, panel_width, panel_height, info["title"], ui_color
         )
+        if grown:
+            InfoPanelRenderer._render_bottom_border(
+                console, panel_x, panel_height - 1, panel_width, ui_color
+            )
 
         # Render content
         content_y = 2  # Start after header
@@ -625,6 +636,14 @@ class InfoPanelRenderer:
                 console, panel_x + 1, content_y, blank_line, fg=Colors.WHITE, bg=Colors.LOG_BG
             )
             content_y += 1
+
+    @staticmethod
+    def _render_bottom_border(console, x: int, y: int, width: int, ui_color):
+        """Closing line of a panel grown over the system log (no log header under it)."""
+        render_char_safe(console, x, y, "╚", fg=ui_color, bg=Colors.LOG_BG)
+        for i in range(1, width + 1):
+            render_char_safe(console, x + i, y, "═", fg=ui_color, bg=Colors.LOG_BG)
+        render_char_safe(console, x + width + 1, y, "╝", fg=ui_color, bg=Colors.LOG_BG)
 
     @staticmethod
     def _render_border(

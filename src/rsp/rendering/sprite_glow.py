@@ -1,5 +1,5 @@
 """
-Floor glow for graphics-mode sprites.
+Floor glow and idle motion for graphics-mode sprites.
 
 Pure functions (no SDL) used by TileManager and the graphics renderer. A glow
 is a halo in the sprite's own colour around its silhouette, in an image
@@ -85,3 +85,13 @@ def glow_dest(tile_rect: tuple[int, int, int, int], margin: int) -> tuple[int, i
     """Where a glow is drawn: the tile rect grown by margin on every side."""
     x, y, w, h = tile_rect
     return (x - margin, y - margin, w + 2 * margin, h + 2 * margin)
+
+
+def frame_index(t: float, count: int, fps: float, x: int, y: int) -> int:
+    """Which of count idle frames to show at time t (seconds) for a sprite at map
+    position (x, y): fps frames a second, its phase set by the position so two
+    animated sprites do not move in step."""
+    if count <= 1:
+        return 0
+    phase = ((x * 374761393 + y * 668265263) & 0xFFFF) / 0x10000
+    return int(t * fps + phase * count) % count

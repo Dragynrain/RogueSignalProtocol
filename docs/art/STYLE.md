@@ -38,6 +38,10 @@ ones in use, see section 7 of ART_PLAN.md.)
   targeting cursor), because the game colours them with `color_mod`. The data
   fragment, a broken glass shard, is white too: graphics mode draws it
   untinted inside a rainbow box.
+- **Behaviour groups must differ in lightness, not hue alone.** Orange (mobile)
+  and red (aggressive) are kept apart by lightness: bodies in orange1 or
+  orange2, reds no lighter than red1 (red0 coral only on the Admin), checked
+  under Machado 2009 protan, deutan and tritan simulations.
 - **Every silhouette must be its own.** No two non-terrain tiles may overlap
   0.8 or more by IoU, at 64 and at 48 px (ACSVM `kitcheck.py` compares figures
   only; check every pair of sprite alpha masks too). Small tokens and the
@@ -55,7 +59,13 @@ outline. (The robot set added a 1 px lit rim in the behaviour colour; the
 abstract constructs glow on their own and take no rim.) In the game each
 sprite also gets a halo in its own colour (`glow` in `graphics_tiles.json`,
 `src/rsp/rendering/sprite_glow.py`): additive, brightest at the silhouette
-edge, nothing inside the shape, so art needs no glow of its own. Colours come only from
+edge, nothing inside the shape, so art needs no glow of its own. The halo
+also carries state: an alert, hostile or disabled enemy's halo takes the state
+colour, and the player's takes its status colour, so no boxes are drawn round
+sprites. The player and the Admin have four idle frames (`*_f0..3.png`), drawn
+by rule from the finished tile in the art workspace (`idle_frames.py`). Each
+network tints the terrain and recolours the walls' lit edges (`moods`).
+Colours come only from
 [palette.json](palette.json) (12 ramps, the shadow ramp, and the blind spot's blind ramp). Hand fixes are data: `edits.json` in the art workspace, applied on every rebuild; the 48 px set's outline and lit rim are redrawn by rule after the shrink.
 
 ## 4. Framing
