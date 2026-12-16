@@ -23,6 +23,9 @@ from rsp.ui.help_hints import get_help_screen_help
 from rsp.ui.screen_utils import ScreenRenderingUtils
 from rsp.utils.colors import ColorManager
 
+# Pixels between a sprite and the text it stands left of
+SPRITE_TEXT_GAP = 6
+
 
 class GraphicalHelpMenu(BaseInputHandler):
     """
@@ -63,6 +66,7 @@ class GraphicalHelpMenu(BaseInputHandler):
         self.pages = [
             self._build_page_1(),  # Objectives & Mechanics
             self._build_page_2(),  # Items & Enemies
+            self._build_map_page(),  # Cones, badges, halos, arrows
             self._build_page_3(),  # Exploits & Status Effects
             self._build_page_4(),  # Gamepad Controls
         ]
@@ -177,7 +181,7 @@ class GraphicalHelpMenu(BaseInputHandler):
         # Mouse controls are intuitive, debug is Shift+F12
 
         return {
-            "title": "MAP, OBJECTIVE, & CONTROLS (Page 1/4)",
+            "title": "MAP, OBJECTIVE, & CONTROLS",
             "sprites": sprites,
             "text_lines": text_lines,
         }
@@ -200,11 +204,10 @@ class GraphicalHelpMenu(BaseInputHandler):
         # Calculate centered two-column layout
         # Left column width: ~25 chars, Gap: 8 chars, Right column width: ~30 chars
         # Total: 63 chars, centered on 80-char screen = start at (80-63)/2 = 8.5 ~= 9
-        left_sprite_x = 7  # Sprite slightly left of text
-        left_text_x = 9  # Text 2 chars right of sprite position (same gap as right column)
-
-        right_sprite_x = 40  # Sprite slightly left of text
-        right_text_x = 42  # Text 2 chars right of sprite position
+        # Sprites end just left of the text (sprites_left_of_text), whatever the
+        # window size, so both use the text's column.
+        left_text_x = left_sprite_x = 9
+        right_text_x = right_sprite_x = 42
 
         # Sprites - left column power-ups, right column enemies
         sprites = [
@@ -279,7 +282,63 @@ class GraphicalHelpMenu(BaseInputHandler):
                 )
                 text_lines.append((right_text_x, y + 1, desc, Colors.WHITE))
 
-        return {"title": "ITEMS & ENEMIES (Page 2/4)", "sprites": sprites, "text_lines": text_lines}
+        return {
+            "title": "ITEMS & ENEMIES",
+            "sprites": sprites,
+            "sprites_left_of_text": True,
+            "text_lines": text_lines,
+        }
+
+    def _build_map_page(self) -> dict:
+        """READING THE MAP: what the cones, badges, halos, arrows and bars mean."""
+        gray, white = Colors.LIGHT_GRAY, Colors.WHITE
+        disabled = ColorManager.get_enemy_state_color("disabled")
+        left = [
+            ("ENEMY BADGES:", Colors.CYAN),
+            ("none  Unaware of you", self.ENEMY_UNAWARE),
+            ("?     Alert, investigating", self.ENEMY_ALERT),
+            ("!     Hostile, hunting you", self.ENEMY_HOSTILE),
+            ("||    Disabled for now", disabled),
+            ("White bar: CPU left", white),
+            ("(shown once damaged)", gray),
+            None,
+            ("VISION CONES:", Colors.CYAN),
+            ("Tiles an enemy can see", white),
+            ("Yellow: unaware enemy", self.ENEMY_UNAWARE),
+            ("Orange: alert enemy", self.ENEMY_ALERT),
+            ("Red: hostile enemy", self.ENEMY_HOSTILE),
+            ("Thicker outline = worse", gray),
+            None,
+            ("ARROWS:", Colors.CYAN),
+            ("An enemy's next 3 moves", white),
+            ("Biggest arrow is next", gray),
+        ]
+        right = [
+            ("YOUR HALO:", Colors.CYAN),
+            ("Cyan: normal", Colors.CYAN),
+            ("Red: CPU, heat or trace", Colors.RED),
+            ("  is critical", Colors.RED),
+            ("Blue: invisible", Colors.INVISIBLE),
+            ("Green: infected", Colors.VIRUS),
+            ("Yellow: slowed", Colors.SLOW),
+            None,
+            ("PICKUPS:", Colors.CYAN),
+            ("Pale halo: safe to take", white),
+            ("Code patch dots: 1 to 6,", white),
+            ("  one count per color", white),
+            None,
+            ("THE MAP:", Colors.CYAN),
+            ("Red frame: trace over 75%", Colors.RED),
+            ("Dim rooms: remembered", gray),
+            ("Black: not explored yet", gray),
+        ]
+        text_lines = []
+        for x, lines in ((7, left), (44, right)):
+            for row, line in enumerate(lines):
+                if line:
+                    heading = line[1] == Colors.CYAN and line[0].endswith(":")
+                    text_lines.append((x if heading else x + 1, 6 + 2 * row, *line))
+        return {"title": "READING THE MAP", "sprites": [], "text_lines": text_lines}
 
     def _build_page_3(self) -> dict:
         """Page 3/4: EXPLOITS & STATUS EFFECTS (2-column layout, no sprites)."""
@@ -364,7 +423,7 @@ class GraphicalHelpMenu(BaseInputHandler):
             y_right += 2
 
         return {
-            "title": "EXPLOITS & STATUS EFFECTS (Page 3/4)",
+            "title": "EXPLOITS & STATUS EFFECTS",
             "sprites": [],  # Text-only page
             "text_lines": text_lines,
         }
@@ -431,7 +490,7 @@ class GraphicalHelpMenu(BaseInputHandler):
             y += 1
 
         return {
-            "title": "GAMEPAD CONTROLS (Page 4/4)",
+            "title": "GAMEPAD CONTROLS",
             "sprites": [],  # Text-only page
             "text_lines": text_lines,
         }
@@ -490,6 +549,9 @@ class GraphicalHelpMenu(BaseInputHandler):
 
             scaled_width = int(self.tile_manager.tile_width * scale)
             scaled_height = int(self.tile_manager.tile_height * scale)
+
+            if page.get("sprites_left_of_text"):
+                pixel_x = max(0, pixel_x - scaled_width - SPRITE_TEXT_GAP)
 
             dest_rect = (pixel_x, pixel_y, scaled_width, scaled_height)
             renderer.copy(texture, dest=dest_rect)

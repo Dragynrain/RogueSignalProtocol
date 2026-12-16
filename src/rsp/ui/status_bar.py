@@ -286,7 +286,8 @@ class StatusBarRenderer:
             )
             if is_selected:
                 # Subtle highlight for gamepad-selected exploit (shows which RT will fire)
-                bg = Colors.UI_ACCENT  # Use existing UI_ACCENT color from palette
+                bg = Colors.UI_ACCENT
+                render_char_safe(console, x_pos - 1, y1, "►", fg=Colors.WHITE, bg=Colors.UI_BG)
             elif is_hovered:
                 # Subtle highlight for mouse hover
                 bg = Colors.UI_HIGHLIGHT
@@ -332,7 +333,8 @@ class StatusBarRenderer:
                 )
                 if is_selected:
                     # Subtle highlight for gamepad-selected exploit (shows which RT will fire)
-                    bg = Colors.UI_ACCENT  # Use existing UI_ACCENT color from palette
+                    bg = Colors.UI_ACCENT
+                    render_char_safe(console, x_pos - 1, y2, "►", fg=Colors.WHITE, bg=Colors.UI_BG)
                 elif is_hovered:
                     # Subtle highlight for mouse hover
                     bg = Colors.UI_HIGHLIGHT

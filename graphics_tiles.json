@@ -3,15 +3,20 @@
   "_description": "Maps game entities to PNG sprite files. rsp/ is the 64 px pixel-art set (drawn 1:1); file_compact names the 48 px file used in compact mode. Art pipeline: docs/art/STYLE.md.",
   "_format": {
     "file": "PNG filename in graphics/ directory (e.g., 'player01.png')",
-    "tintable": "boolean - true for white sprites (use color_mod), false for colored sprites (use outline boxes)"
+    "tintable": "boolean - true for white sprites (use color_mod), false for colored sprites"
   },
   "glow": {
-    "_comment": "Halo under sprites (sprite_glow.py): the sprite's colour around its filled silhouette, brightest at the edge, drawn additively; nothing inside the shape. sigma and margin are fractions of the tile width; peak_alpha is the alpha at the edge (0-255). The halo breathes between pulse_low and full at pulse_hz, each sprite out of step; pulse_hz 0 turns it off.",
+    "_comment": "Halo under sprites (sprite_glow.py): the sprite's colour around its filled silhouette, brightest at the edge, drawn additively; nothing inside the shape. sigma and margin are fractions of the tile width; peak_alpha is the alpha at the edge (0-255). The halo breathes between pulse_low and full at pulse_hz, each sprite out of step; pulse_hz 0 turns it off. pickup_tint is the one halo colour of every pickup.",
     "peak_alpha": 140,
     "sigma": 0.12,
     "margin": 0.35,
     "pulse_hz": 0.4,
-    "pulse_low": 0.55
+    "pulse_low": 0.55,
+    "pickup_tint": [
+      190,
+      205,
+      230
+    ]
   },
   "player": {
     "file": "rsp/player.png",
@@ -228,7 +233,7 @@
     }
   },
   "overlays": {
-    "_comment": "Graphics-mode overlays (overlay_rules.py). trace_vignette: a red frame round the map view from start trace (0-100) up, max_alpha at 100, pulsing between pulse_low and full at pulse_hz; width is a fraction of the tile width. arrows: movement-prediction arrows drawn at scale of the tile, brightness by step ahead (fade).",
+    "_comment": "Graphics-mode overlays (overlay_rules.py). trace_vignette: a red frame round the map view from start trace (0-100) up, max_alpha at 100, pulsing between pulse_low and full at pulse_hz; width is a fraction of the tile width. arrows: movement-prediction arrows; scale (of the tile) and fade (brightness) by step ahead, lighten mixes the state colour with white.",
     "trace_vignette": {
       "start": 75,
       "max_alpha": 120,
@@ -236,13 +241,74 @@
       "pulse_low": 0.6,
       "width": 0.4
     },
+    "_comment_zones": "vision_cones (by enemy state) and targeting zones: fill and edge are alpha 0-1, edge_width a fraction of the tile width. Drawn under the sprites. state_markers: scale is the badge height as a fraction of the tile height (state_markers.py). code_pips: the dots that tell code hack colours apart. health_bar: shown on damaged enemies. vision_cones_high_contrast is used when the player turns on High-Vis Cones.",
+    "vision_cones": {
+      "unaware": {
+        "fill": 0.1,
+        "edge": 0.4,
+        "edge_width": 0.02
+      },
+      "alert": {
+        "fill": 0.16,
+        "edge": 0.6,
+        "edge_width": 0.03
+      },
+      "hostile": {
+        "fill": 0.34,
+        "edge": 0.9,
+        "edge_width": 0.05
+      }
+    },
+    "vision_cones_high_contrast": {
+      "unaware": {
+        "fill": 0.18,
+        "edge": 0.95,
+        "edge_width": 0.04
+      },
+      "alert": {
+        "fill": 0.28,
+        "edge": 1.0,
+        "edge_width": 0.07
+      },
+      "hostile": {
+        "fill": 0.5,
+        "edge": 1.0,
+        "edge_width": 0.1
+      }
+    },
+    "targeting": {
+      "range": {
+        "fill": 0.12,
+        "edge": 0.6,
+        "edge_width": 0.03
+      },
+      "area": {
+        "fill": 0.2,
+        "edge": 0.95,
+        "edge_width": 0.05
+      }
+    },
+    "state_markers": {
+      "scale": 0.42
+    },
+    "code_pips": {
+      "scale": 0.36
+    },
+    "health_bar": {
+      "height": 0.08
+    },
     "arrows": {
-      "scale": 0.6,
+      "scale": [
+        0.6,
+        0.5,
+        0.4
+      ],
       "fade": [
         1.0,
-        0.6,
-        0.35
-      ]
+        0.85,
+        0.72
+      ],
+      "lighten": 0.35
     }
   },
   "moods": {
@@ -299,14 +365,14 @@
   "unexplored": {
     "_comment": "Map tiles not yet explored (graphics mode): base colour with a sparse scatter of dot pixels, density the share of dots, in variants picked by position (terrain_tiles.unexplored_pattern).",
     "base": [
-      3,
-      4,
-      14
+      0,
+      1,
+      4
     ],
     "dot": [
-      16,
-      22,
-      52
+      14,
+      19,
+      46
     ],
     "density": 0.035,
     "variants": 4

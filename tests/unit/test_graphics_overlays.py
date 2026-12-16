@@ -101,7 +101,9 @@ class TestVisionConesUnderSprites:
         r._is_in_viewport = Mock(return_value=True)
         r._world_to_console = Mock(side_effect=lambda x, y, c: (x, y))
         r._render_vision_overlays(engine, Position(0, 0), 8)
-        assert ctx.sdl_renderer.fill_rect.call_count == 3
+        rects = [c.args[0] for c in ctx.sdl_renderer.fill_rect.call_args_list]
+        whole_tiles = [rect for rect in rects if rect[2:] == r._get_tile_rect(0, 0)[2:]]
+        assert len(whole_tiles) == len(set(whole_tiles)) == 3
 
 
 class TestAlertHalo:
@@ -194,7 +196,7 @@ class TestArrowWiring:
                 "pulse_low": 0.6,
                 "width": 0.25,
             },
-            "arrows": {"scale": 0.5, "fade": [1.0, 0.6, 0.35]},
+            "arrows": {"scale": [0.5], "fade": [1.0, 0.6, 0.35], "lighten": 0},
         }
         enemy = engine.enemies[0]
         free = [
@@ -232,3 +234,126 @@ class TestConeCoversTheEnemyTile:
             (enemy.x + dx, enemy.y + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)
         }
         assert (enemy.x, enemy.y) in r._enemy_vision_tiles(enemy, game)
+
+
+def _tile_rect(r, engine, x, y):
+    camera = r._calculate_camera_offset(engine.player, engine)
+    return r._get_tile_rect(*r._world_to_console(x, y, camera))
+
+
+class TestConeEdges:
+    @staticmethod
+    def _draw(cones, floor):
+        """Draw merged cones on 10 px tiles; returns [(rect, RGBA colour)]."""
+        r, ctx, *_ = _renderer()
+        ren = ctx.sdl_renderer
+        fills = []
+        ren.fill_rect = lambda rect: fills.append((tuple(rect), ren.draw_color))
+        r._draw_vision_cones(
+            cones, lambda t: (t[0] * 100, t[1] * 100, 100, 100), lambda t: t in floor
+        )
+        return fills
+
+    def test_more_urgent_cones_are_stronger(self):
+        with open("graphics_tiles.json", encoding="utf-8") as f:
+            cfg = json.load(f)["overlays"]["vision_cones"]
+        for key in ("fill", "edge", "edge_width"):
+            assert cfg["unaware"][key] < cfg["alert"][key] < cfg["hostile"][key]
+
+    def test_edge_where_the_cone_meets_safe_floor_not_at_walls_or_fog(self):
+        red = (220, 20, 60)
+        fills = self._draw({(1, 1): (2, red)}, floor={(1, 1), (2, 1)})
+        strips = [rect for rect, _ in fills if 100 not in rect[2:] or rect[2] != rect[3]]
+        assert len(strips) == 1
+        x, y, w, h = strips[0]
+        assert x + w == 200 and (y, h) == (100, 100) and w < 100
+
+    def test_urgent_cone_owns_the_border_with_a_weaker_one(self):
+        red, yellow = (220, 20, 60), (255, 255, 0)
+        floor = {(1, 1), (2, 1)}
+        fills = self._draw({(1, 1): (2, red), (2, 1): (0, yellow)}, floor)
+        strips = [(rect, color) for rect, color in fills if rect[2] != rect[3]]
+        assert [color[:3] for _, color in strips] == [red]
+
+
+class TestStateMarkers:
+    def _marker_draws(self, engine, state, disabled=0):
+        r, ctx, *_ = _renderer()
+        markers = {}
+        r.tile_manager.get_state_marker = lambda kind: markers.setdefault(kind, Mock(name=kind))
+        enemy = engine.enemies[0]
+        enemy.state, enemy.disabled_turns = state, disabled
+        r.render_sprites_layer(engine)
+        drawn = {
+            kind: [c for c in ctx.sdl_renderer.copy.call_args_list if c.args[0] is tex]
+            for kind, tex in markers.items()
+        }
+        return drawn, _tile_rect(r, engine, enemy.x, enemy.y), ctx, r
+
+    def test_unaware_enemy_has_no_marker(self, engine):
+        drawn, *_ = self._marker_draws(engine, EnemyState.UNAWARE)
+        assert drawn == {}
+
+    @pytest.mark.parametrize(
+        "state,disabled,kind",
+        [
+            (EnemyState.ALERT, 0, "alert"),
+            (EnemyState.HOSTILE, 0, "hostile"),
+            (EnemyState.HOSTILE, 3, "disabled"),
+        ],
+    )
+    def test_marker_shows_the_state_inside_the_enemy_tile(self, engine, state, disabled, kind):
+        drawn, (tx, ty, tw, th), ctx, _ = self._marker_draws(engine, state, disabled)
+        assert list(drawn) == [kind] and len(drawn[kind]) == 1
+        x, y, w, h = drawn[kind][0].kwargs["dest"]
+        assert tx <= x and ty <= y and x + w <= tx + tw and y + h <= ty + th
+
+    def test_markers_are_drawn_after_every_sprite(self, engine):
+        drawn, _, ctx, _ = self._marker_draws(engine, EnemyState.HOSTILE)
+        assert ctx.sdl_renderer.copy.call_args_list[-1] is drawn["hostile"][0]
+
+
+class TestTargetingUnderSprites:
+    @staticmethod
+    def _target(engine):
+        engine.targeting_mode = True
+        engine.targeting_exploit = "logic_bomb"  # AREA
+        engine.cursor_position = Position(engine.player.x, engine.player.y)
+
+    def test_fills_come_before_any_sprite(self, engine):
+        self._target(engine)
+        r, ctx, sprites, glows = _renderer()
+        copies_at_fill = []
+        r._draw_zone = Mock(
+            side_effect=lambda *a, **k: copies_at_fill.append(
+                len(ctx.sdl_renderer.copy.call_args_list)
+            )
+        )
+        r.render_sprites_layer(engine)
+        textures = [c.args[0] for c in ctx.sdl_renderer.copy.call_args_list]
+        first = min(
+            textures.index(t) for t in [sprites["player"], *glows.values()] if t in textures
+        )
+        assert len(copies_at_fill) == 2, "range, then area"
+        assert max(copies_at_fill) <= first
+
+    def test_overlay_layer_only_draws_the_cursor_in_white(self, engine):
+        self._target(engine)
+        r, ctx, sprites, _ = _renderer()
+        tints = []
+
+        class Tex:
+            def __setattr__(self, name, value):
+                tints.append(value)
+
+        sprites["targeting"] = Tex()
+        r._render_movement_prediction = Mock()
+        r.render_overlay_layer(engine)
+        ctx.sdl_renderer.fill_rect.assert_not_called()
+        assert tints[0] == (255, 255, 255)
+
+    def test_fills_are_light_enough_to_see_the_floor(self):
+        with open("graphics_tiles.json", encoding="utf-8") as f:
+            cfg = json.load(f)["overlays"]["targeting"]
+        for zone in ("range", "area"):
+            assert cfg[zone]["fill"] <= 0.3 < cfg[zone]["edge"]

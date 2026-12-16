@@ -66,6 +66,8 @@ class GameSettings:
         "graphics_mode": "graphics",  # "glyph" (CP437 characters) or "graphics" (PNG sprites)
         "show_achievement_popups": True,  # Show achievement unlock popups
         "show_particle_effects": True,  # Show particle effects (explosions) in graphics mode
+        "reduced_motion": False,  # Accessibility: still halos, frames and trace frame, no explosions
+        "high_contrast_cones": False,  # Accessibility: stronger enemy vision cones in graphics mode
         "ui_color": "cyan",  # UI theme color for borders/headers (cyan, purple, magenta, golden, crimson, azure, emerald)
         "dialogue_preferences": {},  # Stores user preferences for dialogue visibility
         "custom_keyboard_bindings": {},  # Custom key bindings for remapping (Phase 1: Gamepad Support)
@@ -627,18 +629,6 @@ class GameConfig:
         """Get vision bracket size from config."""
         cls._ensure_loaded()
         return cls._get_required("rendering.vision_bracket_size")
-
-    @classmethod
-    def STATUS_OUTLINE_THICKNESS(cls):
-        """Get status outline thickness from config."""
-        cls._ensure_loaded()
-        return cls._get_required("rendering.status_outline_thickness")
-
-    @classmethod
-    def ENEMY_OUTLINE_THICKNESS(cls):
-        """Get enemy outline thickness from config."""
-        cls._ensure_loaded()
-        return cls._get_required("rendering.enemy_outline_thickness")
 
     @classmethod
     def MIN_TILE_WIDTH(cls):

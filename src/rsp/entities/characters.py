@@ -266,34 +266,6 @@ class Enemy:
             red_tint = ColorManager.get("damage_tints", "hp_below_50")
             return tuple(int(base_color[i] * 0.5 + red_tint[i] * 0.5) for i in range(3))
 
-    def get_graphics_tint(self) -> tuple[int, int, int]:
-        """
-        Get subtle damage tint for graphics mode sprites from game_rules.json.
-
-        Uses multiplicative blending (texture.color_mod), so tint values close to
-        (255, 255, 255) preserve original sprite colors.
-
-        Returns:
-            RGB tint: (255, 255, 255) = no tint, (255, 200, 200) = slight red wash
-        """
-        from rsp.utils.colors import ColorManager
-
-        # Safety check to prevent division by zero
-        if self.max_cpu <= 0:
-            return ColorManager.get("damage_tints_graphics", "hp_50_to_99")  # From JSON
-
-        hp_percent = self.cpu / self.max_cpu
-
-        if hp_percent >= 1.0:
-            # Full HP - no tint (pure white)
-            return Colors.PURE_WHITE
-        elif hp_percent >= 0.5:
-            # 50-99% HP - very subtle red tint (preserves ~86% of green/blue)
-            return ColorManager.get("damage_tints_graphics", "hp_50_to_99")
-        else:
-            # <50% HP - stronger red tint (preserves ~70% of green/blue)
-            return ColorManager.get("damage_tints_graphics", "hp_below_50")
-
     def get_movement_type(self) -> EnemyMovement:
         """Get the effective movement type for this enemy.
 

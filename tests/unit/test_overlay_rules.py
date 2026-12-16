@@ -22,13 +22,17 @@ class TestVisionRank:
 class TestMergeVisionCones:
     def test_one_colour_per_tile_however_many_cones_cover_it(self):
         cones = [(0, UNAWARE, [(1, 1), (2, 1)]), (0, UNAWARE, [(2, 1), (3, 1)])]
-        assert merge_vision_cones(cones) == {(1, 1): UNAWARE, (2, 1): UNAWARE, (3, 1): UNAWARE}
+        assert merge_vision_cones(cones) == {
+            (1, 1): (0, UNAWARE),
+            (2, 1): (0, UNAWARE),
+            (3, 1): (0, UNAWARE),
+        }
 
     def test_overlap_takes_the_most_urgent_state(self):
         cones = [(2, HOSTILE, [(5, 5)]), (0, UNAWARE, [(5, 5), (6, 5)]), (1, ALERT, [(5, 5)])]
         merged = merge_vision_cones(cones)
-        assert merged[(5, 5)] == HOSTILE
-        assert merged[(6, 5)] == UNAWARE
+        assert merged[(5, 5)] == (2, HOSTILE)
+        assert merged[(6, 5)] == (0, UNAWARE)
 
     def test_no_cones_no_tiles(self):
         assert merge_vision_cones([]) == {}
@@ -74,7 +78,12 @@ class TestVignetteBands:
         from rsp.rendering.overlay_rules import vignette_bands
 
         bands = vignette_bands((0, 0, 100, 80), alpha=100, width=4)
-        assert [b[0] for b in bands] == [(0, 0, 100, 80), (1, 1, 98, 78), (2, 2, 96, 76), (3, 3, 94, 74)]
+        assert [b[0] for b in bands] == [
+            (0, 0, 100, 80),
+            (1, 1, 98, 78),
+            (2, 2, 96, 76),
+            (3, 3, 94, 74),
+        ]
         alphas = [b[1] for b in bands]
         assert alphas[0] == 100 and alphas == sorted(alphas, reverse=True) and alphas[-1] > 0
 
@@ -96,11 +105,11 @@ class TestArrows:
         assert arrow_rect((0, 0, 48, 48), 1.0) == (0, 0, 48, 48)
 
     def test_arrow_fade_by_step(self):
-        from rsp.rendering.overlay_rules import arrow_brightness
+        from rsp.rendering.overlay_rules import arrow_step
 
         fade = [1.0, 0.6, 0.35]
-        assert [arrow_brightness(i, fade) for i in range(3)] == fade
-        assert arrow_brightness(7, fade) == 0.35
+        assert [arrow_step(i, fade) for i in range(3)] == fade
+        assert arrow_step(7, fade) == 0.35
 
 
 class TestOverlayConfig:
@@ -111,4 +120,26 @@ class TestOverlayConfig:
             ov = json.load(f)["overlays"]
         v, a = ov["trace_vignette"], ov["arrows"]
         assert 0 <= v["start"] < 100 and 0 < v["max_alpha"] <= 255 and 0 < v["width"] <= 1
-        assert 0 < a["scale"] <= 1 and len(a["fade"]) == 3
+        assert all(0 < s <= 1 for s in a["scale"]) and len(a["fade"]) == 3
+
+
+class TestZoneEdges:
+    def test_open_sides_are_the_neighbours_outside_the_zone(self):
+        from rsp.rendering.overlay_rules import open_sides
+
+        zone = {(1, 1), (2, 1)}
+        # (above, below, left, right)
+        assert open_sides((1, 1), lambda n: n not in zone) == (True, True, True, False)
+
+    def test_strips_lie_inside_the_tile_on_the_open_sides_only(self):
+        from rsp.rendering.overlay_rules import edge_strips
+
+        assert edge_strips((10, 20, 64, 64), (True, False, False, True), 3) == [
+            (10, 20, 64, 3),
+            (71, 20, 3, 64),
+        ]
+        assert edge_strips((10, 20, 64, 64), (False, True, True, False), 3) == [
+            (10, 81, 64, 3),
+            (10, 20, 3, 64),
+        ]
+        assert edge_strips((0, 0, 64, 64), (False,) * 4, 3) == []

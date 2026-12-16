@@ -5,7 +5,7 @@ Settings Menu for Rogue Signal Protocol.
 Provides settings configuration for:
 - Audio (Master/SFX/Music volumes)
 - Graphics Mode (Glyph vs Graphics sprites)
-- Particle Effects
+- Particle Effects, Reduced Motion and High-Vis Cones
 - UI Color themes
 - Dialogue preferences
 """
@@ -24,6 +24,10 @@ from rsp.utils.colors import ColorManager
 
 class SettingsMenu(BaseMenu):
     """Settings menu for audio, graphics, and help options."""
+
+    # Rows from the box's bottom border up to the "* Restart Required" note: under
+    # the last option of the longest (graphics mode) list
+    RESTART_NOTE_ROWS_UP = 3
 
     def __init__(self, settings: GameSettings, menu_background=None, sound_manager=None):
         super().__init__(menu_background)
@@ -58,6 +62,12 @@ class SettingsMenu(BaseMenu):
         if is_graphics_mode:
             self.options.append(
                 {"name": "Particle Effects", "type": "bool_toggle", "key": "show_particle_effects"}
+            )
+            self.options.append(
+                {"name": "Reduced Motion", "type": "bool_toggle", "key": "reduced_motion"}
+            )
+            self.options.append(
+                {"name": "High-Vis Cones", "type": "bool_toggle", "key": "high_contrast_cones"}
             )
             self.options.append(
                 {"name": "UI Scale", "type": "ui_scale", "key": "ui_scale"}  # Restart required
@@ -375,7 +385,7 @@ class SettingsMenu(BaseMenu):
             render_char_safe(
                 console,
                 note_x,
-                box["bottom"] - 4,
+                box["bottom"] - self.RESTART_NOTE_ROWS_UP,
                 restart_note,
                 fg=Colors.DARK_GRAY,
                 bg=Colors.BLACK,

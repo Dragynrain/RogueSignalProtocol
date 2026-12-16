@@ -61,8 +61,17 @@ sprite also gets a halo in its own colour (`glow` in `graphics_tiles.json`,
 `src/rsp/rendering/sprite_glow.py`): additive, brightest at the silhouette
 edge, nothing inside the shape, so art needs no glow of its own. The halo
 also carries state: an alert, hostile or disabled enemy's halo takes the state
-colour, and the player's takes its status colour, so no boxes are drawn round
-sprites. The player and the Admin have four idle frames (`*_f0..3.png`), drawn
+colour, and the player's takes its status colour. Enemy art uses the same
+yellow, orange and red as the states, so the halo is only the second cue: a
+badge in the top right corner of the tile (`?` alert, `!` hostile, pause bars
+disabled, none when unaware; `state_markers.py`) is the first. Vision cones and
+targeting zones are drawn under the sprites, stronger the more urgent the
+state, with an edge where they meet open floor (`overlays`). Pickups share one
+pale halo (`pickup_tint`), so red or orange ones are not read as enemies; code
+hacks add one to six pips per colour. Damage shows as a white bar, never as a
+tint on the sprite. The Reduced Motion setting stills halos, idle frames and the
+trace frame, and High-Vis Cones uses `vision_cones_high_contrast`.
+The player and the Admin have four idle frames (`*_f0..3.png`), drawn
 by rule from the finished tile in the art workspace (`idle_frames.py`). Each
 network tints the terrain and recolours the walls' lit edges (`moods`).
 Colours come only from

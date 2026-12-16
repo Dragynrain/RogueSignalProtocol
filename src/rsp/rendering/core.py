@@ -194,10 +194,21 @@ class GameRenderer:
                     game.last_mouse_tile_y,
                 )
 
-        # Render achievement popups (high priority, after dialogue or at same level)
-        if hasattr(game, "achievement_popup_manager"):
-            game.achievement_popup_manager.update()
-            game.achievement_popup_manager.render(console)
+        self._render_achievement_popups(console, game)
+
+    @staticmethod
+    def _render_achievement_popups(console: tcod.console.Console, game) -> None:
+        """Show achievement popups, unless turned off in the settings. A new one
+        waits while a dialogue is open, so it never covers the dialogue's text."""
+        if not hasattr(game, "achievement_popup_manager"):
+            return
+        if not (hasattr(game, "settings") and game.settings.show_achievement_popups):
+            return
+        manager = game.achievement_popup_manager
+        if game.dialogue_state.is_active() and not manager.has_active_popup():
+            return
+        manager.update()
+        manager.render(console)
 
     def render_game(self, console: tcod.console.Console, game, context=None):
         """
@@ -260,15 +271,7 @@ class GameRenderer:
                     game.last_mouse_tile_y,
                 )
 
-        # Render achievement popups (high priority, after dialogue or at same level)
-        # Only show if enabled in settings (default: True)
-        if (
-            hasattr(game, "achievement_popup_manager")
-            and hasattr(game, "settings")
-            and game.settings.show_achievement_popups
-        ):
-            game.achievement_popup_manager.update()
-            game.achievement_popup_manager.render(console)
+        self._render_achievement_popups(console, game)
 
         # For overlay screens (inventory, help, lore), we need to present in graphics mode too.
         # NOTE: Unlike the main game screen, overlay screens do NOT set console transparency.

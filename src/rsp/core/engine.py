@@ -821,6 +821,7 @@ class GameEngine:
             and self.tile_manager is not None
             and self.settings.graphics_mode == "graphics"
             and self.settings.show_particle_effects
+            and not self.settings.reduced_motion
         ):
             try:
                 colors = self.tile_manager.extract_sprite_colors(

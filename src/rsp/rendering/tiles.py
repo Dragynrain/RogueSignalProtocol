@@ -25,6 +25,7 @@ from rsp.core.errors import GameErrorHandler
 from rsp.entities.base import Colors
 from rsp.rendering.dimensions import TileDimensionCalculator
 from rsp.rendering.sprite_glow import WHITE, frame_index, glow_color, glow_pixels
+from rsp.rendering.state_markers import marker_cell, marker_pixels, pip_cell, pip_pixels
 from rsp.rendering.terrain_tiles import (
     BlindJoinKey,
     WallJoinKey,
@@ -35,6 +36,7 @@ from rsp.rendering.terrain_tiles import (
     scale_pixels,
     unexplored_pattern,
 )
+from rsp.utils.colors import ColorManager
 
 # Fallback color when sprite color extraction fails
 FALLBACK_WHITE = Colors.PURE_WHITE
@@ -343,6 +345,25 @@ class TileManager:
             self.texture_cache[cache_key] = texture
         return self.texture_cache[cache_key]
 
+    def get_state_marker(self, kind: str) -> tcod.sdl.render.Texture | None:
+        """Badge for an enemy state (state_markers.py), built once and cached."""
+        cache_key = f"marker#{kind}"
+        if cache_key not in self.texture_cache:
+            scale = self.tile_mappings["overlays"]["state_markers"]["scale"]
+            cell = marker_cell(self.tile_height, scale)
+            color = ColorManager.get_enemy_state_color(kind)
+            self.texture_cache[cache_key] = self._upload(marker_pixels(kind, cell, color))
+        return self.texture_cache[cache_key]
+
+    def get_code_pips(self, color_name: str) -> tcod.sdl.render.Texture | None:
+        """Pips for a code hack colour (state_markers.py), built once and cached."""
+        cache_key = f"pips#{color_name}"
+        if cache_key not in self.texture_cache:
+            scale = self.tile_mappings["overlays"]["code_pips"]["scale"]
+            pixels = pip_pixels(color_name, pip_cell(self.tile_height, scale))
+            self.texture_cache[cache_key] = self._upload(pixels)
+        return self.texture_cache[cache_key]
+
     def get_unexplored_tile(self, x: int, y: int) -> tcod.sdl.render.Texture | None:
         """Faint static for an unexplored map tile at (x, y): one of a few
         variants, picked by position so the pattern does not visibly repeat."""
@@ -397,7 +418,7 @@ class TileManager:
         return None
 
     def get_animated_tile(self, entity_name: str, t: float, x: int, y: int):
-        """The idle frame to draw for a sprite at time t and map position (x, y)
+        """The idle frame to draw for a sprite at time t, its phase set by (x, y)
         (sprite_glow.frame_index), or its static tile when it has no frames."""
         entry = self._entity_entry(entity_name)
         if not entry or "frames" not in entry:
