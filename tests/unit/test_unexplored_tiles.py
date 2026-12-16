@@ -41,6 +41,22 @@ class TestUnexploredConfig:
         assert 0 < u["density"] < 0.2 and u["variants"] >= 1
 
 
+class TestRememberedFloorStandsOut:
+    def test_remembered_floor_is_between_unexplored_and_visible(self):
+        """Rooms the player has left must not look like places never visited."""
+        from PIL import Image
+
+        from rsp.utils.colors import ColorManager
+
+        with open("graphics_tiles.json", encoding="utf-8") as f:
+            u = json.load(f)["unexplored"]
+        floor = np.array(Image.open("graphics/rsp/floor.png").convert("RGB"), float).mean((0, 1))
+        remembered = floor * np.array(ColorManager.get_tint_color("explored")) / 255
+        unexplored = np.array(u["base"]) * (1 - u["density"]) + np.array(u["dot"]) * u["density"]
+        assert remembered.sum() >= 2.5 * unexplored.sum()
+        assert remembered.sum() <= 0.65 * floor.sum()
+
+
 class TestRendererDrawsUnexplored:
     def test_unexplored_tiles_get_the_pattern(self):
         from rsp.core.engine import GameEngine

@@ -15,15 +15,20 @@ from rsp.core.data import GameData
 from rsp.entities.base import Colors, EnemyState, Position, TargetingMode
 from rsp.rendering.base import MapRendererBase, can_render_at_position
 from rsp.rendering.overlay_rules import (
-    arrow_brightness,
+    arrow_color,
     arrow_rect,
+    arrow_step,
+    edge_strips,
     halo_tint,
+    health_bar_rects,
     merge_vision_cones,
+    open_sides,
     trace_vignette_alpha,
     vignette_bands,
     vision_rank,
 )
 from rsp.rendering.sprite_glow import glow_dest, glow_pulse
+from rsp.rendering.state_markers import marker_kind, marker_rect, pip_rect
 from rsp.rendering.terrain_tiles import blind_join_key, wall_join_key
 from rsp.utils.color_thresholds import ColorThresholdManager
 from rsp.utils.colors import ColorManager
@@ -31,9 +36,22 @@ from rsp.utils.colors import ColorManager
 # Module-level constant for resetting texture color_mod after tinting
 NORMAL_TINT = Colors.PURE_WHITE
 
+# Keys of overlays.vision_cones in graphics_tiles.json, by overlay_rules.vision_rank
+CONE_STATES = ("unaware", "alert", "hostile")
+
 
 class GraphicsMapRenderer(MapRendererBase):
     """Renders the game map using SDL sprites/textures."""
+
+    def _setting(self, name: str) -> bool:
+        """Whether a yes/no player setting is on."""
+        return getattr(self.settings, name, False) is True
+
+    def _sprite_texture(self, name: str, phase: int):
+        """A sprite's idle frame, or its still tile with reduced motion on."""
+        if self._setting("reduced_motion"):
+            return self.tile_manager.get_tile(name)
+        return self.tile_manager.get_animated_tile(name, time.time(), phase, 0)
 
     def _terrain_texture(self, game, world_pos: Position, hide_blind_spot: bool = False):
         """Terrain texture for a map position: a wall joined to its neighbours
@@ -73,30 +91,39 @@ class GraphicsMapRenderer(MapRendererBase):
         renderer,
         entity_name: str,
         tile_rect,
-        world_x: int,
-        world_y: int,
+        phase_x: int,
+        phase_y: int,
         tint=None,
         white: bool = False,
     ):
         """Draw a sprite's glow (sprite_glow.py) under where the sprite will go,
-        breathing slowly (glow_pulse, phase from the map position). A tint is for
+        breathing slowly (glow_pulse). The phase is the map position for fixed
+        sprites and an id for moving ones, so a step never makes it jump. A tint is for
         tintable sprites, whose glow is white, or with white=True for any sprite
         whose halo shows a state (enemy alert, player status)."""
         if white:
             texture = self.tile_manager.get_glow(entity_name, white=True)
         else:
             texture = self.tile_manager.get_glow(entity_name)
-        self._draw_glow_texture(renderer, texture, tile_rect, world_x, world_y, tint)
+        self._draw_glow_texture(renderer, texture, tile_rect, phase_x, phase_y, tint)
+
+    def _draw_pickup_glow(self, renderer, name: str, tile_rect, x: int, y: int):
+        """A pickup's halo: one pale colour for all of them, so that a red or
+        orange pickup is not taken for an enemy."""
+        tint = tuple(self.tile_manager.tile_mappings["glow"]["pickup_tint"])
+        self._draw_glow(renderer, name, tile_rect, x, y, tint=tint, white=True)
 
     def _draw_glow_texture(
-        self, renderer, texture, tile_rect, world_x: int, world_y: int, tint=None
+        self, renderer, texture, tile_rect, phase_x: int, phase_y: int, tint=None
     ):
         """Draw a glow texture round tile_rect. The margin follows the rect's
         size, so a sprite drawn smaller than its tile keeps its halo in scale."""
         if texture is None:
             return
         glow = self.tile_manager.tile_mappings["glow"]
-        pulse = glow_pulse(time.time(), world_x, world_y, glow["pulse_hz"], glow["pulse_low"])
+        pulse = 1.0
+        if not self._setting("reduced_motion"):
+            pulse = glow_pulse(time.time(), phase_x, phase_y, glow["pulse_hz"], glow["pulse_low"])
         texture.alpha_mod = round(255 * pulse)
         if tint is not None:
             texture.color_mod = tint
@@ -205,6 +232,9 @@ class GraphicsMapRenderer(MapRendererBase):
         # LAYER 1B: Enemy vision cones, under every sprite so they never recolour one
         self._render_vision_overlays(game, camera_offset, vision_range)
 
+        # LAYER 1C: Targeting range and blast area, also under every sprite
+        self._render_targeting_zones(game, camera_offset)
+
         # LAYER 2A: Render item sprites with tinting for tintable items
         # Code hacks
         for (world_x, world_y), code_hack in game.game_map.code_hacks.items():
@@ -231,9 +261,9 @@ class GraphicsMapRenderer(MapRendererBase):
                         texture.color_mod = tint_color
 
                     tile_rect = self._get_tile_rect(console_x, console_y)
-                    tint = tint_color if self.tile_manager.is_tintable("codehack") else None
-                    self._draw_glow(renderer, "codehack", tile_rect, world_x, world_y, tint)
+                    self._draw_pickup_glow(renderer, "codehack", tile_rect, world_x, world_y)
                     renderer.copy(texture, dest=tile_rect)
+                    self._draw_code_pips(renderer, code_hack.color_name.lower(), tile_rect)
 
                     # Reset color mod
                     if self.tile_manager.is_tintable("codehack"):
@@ -262,7 +292,7 @@ class GraphicsMapRenderer(MapRendererBase):
                             texture.color_mod = tint_color
 
                     tile_rect = self._get_tile_rect(screen_x, screen_y)
-                    self._draw_glow(renderer, "exploit", tile_rect, world_x, world_y, tint_color)
+                    self._draw_pickup_glow(renderer, "exploit", tile_rect, world_x, world_y)
                     renderer.copy(texture, dest=tile_rect)
 
                     # Reset color mod
@@ -314,7 +344,7 @@ class GraphicsMapRenderer(MapRendererBase):
                         texture = self.tile_manager.get_tile(node_type)
                         if texture:
                             tile_rect = self._get_tile_rect(screen_x, render_screen_y)
-                            self._draw_glow(renderer, node_type, tile_rect, world_x, world_y)
+                            self._draw_pickup_glow(renderer, node_type, tile_rect, world_x, world_y)
                             renderer.copy(texture, dest=tile_rect)
                     elif is_discovered and is_explored:
                         # Discovered and explored but not currently visible - dimmed
@@ -347,7 +377,7 @@ class GraphicsMapRenderer(MapRendererBase):
                     texture = self.tile_manager.get_tile(sprite_name)
                     if texture:
                         tile_rect = self._get_tile_rect(screen_x, screen_y)
-                        self._draw_glow(renderer, sprite_name, tile_rect, world_x, world_y)
+                        self._draw_pickup_glow(renderer, sprite_name, tile_rect, world_x, world_y)
                         renderer.copy(texture, dest=tile_rect)
 
         # Story fragments
@@ -362,7 +392,7 @@ class GraphicsMapRenderer(MapRendererBase):
                 texture = self.tile_manager.get_tile("story_fragment")
                 if texture:
                     tile_rect = self._get_tile_rect(screen_x, screen_y)
-                    self._draw_glow(renderer, "story_fragment", tile_rect, world_x, world_y)
+                    self._draw_pickup_glow(renderer, "story_fragment", tile_rect, world_x, world_y)
                     renderer.copy(texture, dest=tile_rect)
 
                     # Add rainbow pulsing ring around data fragment (uses outline box like enemies)
@@ -427,8 +457,11 @@ class GraphicsMapRenderer(MapRendererBase):
                         # Reset color_mod
                         texture.color_mod = NORMAL_TINT
 
-        # LAYER 2B: Render entity sprites (enemies with HP tinting, player)
+        # LAYER 2B: Render entity sprites (enemies, player)
         # Enemies
+        # Drawn after every sprite
+        markers = []  # (kind, tile rect)
+        health_bars = []  # (tile rect, share of CPU left)
         for enemy in game.enemies:
             if self._is_in_viewport(enemy.x, enemy.y, camera_offset):
                 screen_x, screen_y = self._world_to_console(enemy.x, enemy.y, camera_offset)
@@ -452,15 +485,9 @@ class GraphicsMapRenderer(MapRendererBase):
                     }
                     enemy_type = enemy_name_map.get(enemy_type_name, enemy_type_name)
                     # Idle frames where configured (the Admin), else the static tile
-                    texture = self.tile_manager.get_animated_tile(
-                        enemy_type, time.time(), enemy.x, enemy.y
-                    )
+                    texture = self._sprite_texture(enemy_type, enemy.id)
 
                     if texture:
-                        # Apply subtle HP-based damage tint (graphics mode only shows HP, not alert state)
-                        damage_tint = enemy.get_graphics_tint()
-                        texture.color_mod = damage_tint
-
                         tile_rect = self._get_tile_rect(screen_x, screen_y)
                         # Alert state shows in the halo: its own colour while
                         # unaware, the state colour when alert, hostile or disabled.
@@ -471,15 +498,18 @@ class GraphicsMapRenderer(MapRendererBase):
                             renderer,
                             enemy_type,
                             tile_rect,
-                            enemy.x,
-                            enemy.y,
+                            enemy.id,
+                            0,
                             tint=state_tint,
                             white=state_tint is not None,
                         )
                         renderer.copy(texture, dest=tile_rect)
 
-                        # Reset color mod to prevent affecting other sprites
-                        texture.color_mod = NORMAL_TINT
+                        kind = marker_kind(enemy.state, enemy.disabled_turns)
+                        if kind:
+                            markers.append((kind, tile_rect))
+                        if 0 < enemy.cpu < enemy.max_cpu:
+                            health_bars.append((tile_rect, enemy.cpu / enemy.max_cpu))
 
         # Player
         if self._is_in_viewport(game.player.x, game.player.y, camera_offset):
@@ -487,9 +517,7 @@ class GraphicsMapRenderer(MapRendererBase):
                 game.player.x, game.player.y, camera_offset
             )
 
-            texture = self.tile_manager.get_animated_tile(
-                "player", time.time(), game.player.x, game.player.y
-            )
+            texture = self._sprite_texture("player", 0)
             if texture:
                 tile_rect = self._get_tile_rect(player_screen_x, player_screen_y)
                 status = self._player_status_color(game)
@@ -497,12 +525,46 @@ class GraphicsMapRenderer(MapRendererBase):
                     renderer,
                     "player",
                     tile_rect,
-                    game.player.x,
-                    game.player.y,
+                    0,
+                    0,
                     tint=status,
                     white=status is not None,
                 )
                 renderer.copy(texture, dest=tile_rect)
+
+        for tile_rect, share in health_bars:
+            self._draw_health_bar(tile_rect, share)
+        self._fill_top_strip()
+        for kind, tile_rect in markers:
+            self._draw_state_marker(renderer, kind, tile_rect)
+
+    def _draw_health_bar(self, tile_rect, share: float):
+        """A damaged enemy's CPU left, as a white bar along its tile's bottom. The
+        sprite keeps its colour: a red tint made yellow enemies look orange."""
+        height = self.tile_manager.tile_mappings["overlays"]["health_bar"]["height"]
+        back, fill = health_bar_rects(tile_rect, share, height)
+        self._fill_rects([(back, Colors.BLACK, 0.85), (fill, Colors.PURE_WHITE, 1.0)])
+
+    def _draw_code_pips(self, renderer, color_name: str, tile_rect):
+        """Draw a code hack colour's pips (state_markers.py) in its tile's corner."""
+        texture = self.tile_manager.get_code_pips(color_name)
+        if texture:
+            scale = self.tile_manager.tile_mappings["overlays"]["code_pips"]["scale"]
+            renderer.copy(texture, dest=pip_rect(tile_rect, scale))
+
+    def _fill_top_strip(self):
+        """Panel colour between the status bar and the first map row. The map starts
+        one whole tile down, which is taller than the status bar."""
+        rect = self._map_view_rect()
+        if rect:
+            self._fill_rects([((0, 0, rect[2], rect[1]), Colors.UI_BG, 1.0)])
+
+    def _draw_state_marker(self, renderer, kind: str, tile_rect):
+        """Draw an enemy state badge (state_markers.py) in a tile's corner."""
+        texture = self.tile_manager.get_state_marker(kind)
+        if texture:
+            scale = self.tile_manager.tile_mappings["overlays"]["state_markers"]["scale"]
+            renderer.copy(texture, dest=marker_rect(tile_rect, scale))
 
     def render_overlay_layer(self, game):
         """
@@ -544,6 +606,8 @@ class GraphicsMapRenderer(MapRendererBase):
         start (overlay_rules.trace_vignette_alpha), so a high trace reads as urgent
         without tinting the map itself."""
         cfg = self.tile_manager.tile_mappings["overlays"]["trace_vignette"]
+        if self._setting("reduced_motion"):
+            cfg = {**cfg, "pulse_low": 1.0}  # steady, at full strength
         alpha = trace_vignette_alpha(game.player.trace_level, time.time(), cfg)
         if alpha <= 0:
             return
@@ -659,54 +723,21 @@ class GraphicsMapRenderer(MapRendererBase):
         # Reset draw color to avoid affecting other rendering
         renderer.draw_color = (255, 255, 255, 255)
 
-    def _expand_rect(
-        self, rect: tuple[int, int, int, int], offset: int
-    ) -> tuple[int, int, int, int]:
-        """
-        Expand rectangle by offset pixels on all sides.
-
-        Args:
-            rect: Original rectangle (x, y, width, height)
-            offset: Number of pixels to expand
-
-        Returns:
-            Expanded rectangle (x, y, width, height)
-        """
-        return (rect[0] - offset, rect[1] - offset, rect[2] + offset * 2, rect[3] + offset * 2)
-
     def _render_targeting_cursor(self, game, camera_offset: Position):
         """Render targeting cursor for look mode or targeting mode in graphics mode."""
         # Check if either targeting mode or look mode is active
         if not game.targeting_mode and not game.look_mode:
             return
 
-        # Determine which cursor position and color to use
+        # White when targeting: it stays clear of every enemy and zone colour
         if game.look_mode:
             cursor_pos = game.look_cursor_position
-            cursor_color = Colors.CYAN  # Cyan for look mode
-        else:  # targeting_mode
+            cursor_color = Colors.CYAN
+        else:
             cursor_pos = game.cursor_position
-            cursor_color = Colors.RED  # Red for targeting mode
+            cursor_color = Colors.PURE_WHITE
 
         renderer = self.context.sdl_renderer
-
-        # Show range indicator and area effect (only for targeting mode)
-        if game.targeting_mode and game.targeting_exploit in GameData.EXPLOITS:
-            exploit = GameData.EXPLOITS[game.targeting_exploit]
-            self._render_targeting_range_graphics(
-                renderer,
-                game,
-                game.targeting_exploit,
-                game.player.position,
-                exploit.range,
-                camera_offset,
-            )
-
-            # Show area effect for AREA targeting mode
-            if exploit.targeting == TargetingMode.AREA:
-                self._render_targeting_area_graphics(
-                    renderer, cursor_pos, exploit.effect_radius, camera_offset
-                )
 
         if self._is_in_viewport(cursor_pos.x, cursor_pos.y, camera_offset):
             cursor_screen_x, cursor_screen_y = self._world_to_console(
@@ -717,97 +748,93 @@ class GraphicsMapRenderer(MapRendererBase):
             texture = self.tile_manager.get_tile("targeting")
             if texture:
                 tile_rect = self._get_tile_rect(cursor_screen_x, cursor_screen_y)
-                # Tint based on mode (red for targeting, cyan for look)
+                # Tint based on mode (white for targeting, cyan for look)
                 texture.color_mod = cursor_color
                 renderer.copy(texture, dest=tile_rect)
                 # Reset color_mod
                 texture.color_mod = NORMAL_TINT
 
-    def _render_targeting_range_graphics(
-        self,
-        renderer,
-        game,
-        exploit_key: str,
-        center: Position,
-        range_val: int,
-        camera_offset: Position,
-    ):
-        """
-        Render targeting range indicator in graphics mode using transparent overlays.
+    def _render_targeting_zones(self, game, camera_offset: Position):
+        """Show the exploit's range, and its blast area round the cursor, as light
+        outlined zones under the sprites, so targets keep their own colours."""
+        if not game.targeting_mode or game.look_mode:
+            return
+        exploit = GameData.EXPLOITS.get(game.targeting_exploit)
+        if exploit is None:
+            return
+        cfg = self.tile_manager.tile_mappings["overlays"]["targeting"]
+        self._draw_zone(
+            self._targeting_range_tiles(
+                game, game.targeting_exploit, game.player.position, exploit.range
+            ),
+            ColorManager.get_targeting_color("range_overlay"),
+            cfg["range"],
+            camera_offset,
+        )
+        if exploit.targeting == TargetingMode.AREA:
+            self._draw_zone(
+                self._square(game.cursor_position, exploit.effect_radius),
+                ColorManager.get_targeting_color("area_overlay"),
+                cfg["area"],
+                camera_offset,
+            )
 
-        For System Hop, only highlights valid blind spots with line of sight.
-        """
-        range_color = ColorManager.get_targeting_color("range_overlay")
+    @staticmethod
+    def _square(center: Position, radius: int) -> set[tuple[int, int]]:
+        """Tiles within radius of center by grid distance (Chebyshev), as gameplay
+        measures it: radius 1 is 3x3, radius 2 is 5x5."""
+        return {
+            (center.x + dx, center.y + dy)
+            for dx in range(-radius, radius + 1)
+            for dy in range(-radius, radius + 1)
+        }
 
-        # Enable alpha blending for transparent overlays
+    def _targeting_range_tiles(
+        self, game, exploit_key: str, center: Position, range_val: int
+    ) -> set[tuple[int, int]]:
+        """Tiles the exploit can reach. For System Hop, only free blind spots in
+        line of sight."""
+        tiles = self._square(center, range_val)
+        if exploit_key != "system_hop":
+            return tiles
+
+        def can_hop(target: Position) -> bool:
+            return (
+                game.game_map.is_blind_spot(target)
+                and game.game_map.is_valid_position(target)
+                # Bresenham gives more intuitive targeting
+                and game.game_map.has_line_of_sight_bresenham(center, target)
+                and not game._get_enemy_at(target)
+            )
+
+        return {(x, y) for x, y in tiles if can_hop(Position(x, y))}
+
+    def _draw_zone(self, tiles: set[tuple[int, int]], color, style: dict, camera_offset: Position):
+        """Fill a set of map tiles lightly and outline it. style: fill and edge
+        (alpha 0-1) and edge_width (fraction of the tile width)."""
+        shown = [t for t in tiles if self._is_in_viewport(*t, camera_offset)]
+        rects = {t: self._get_tile_rect(*self._world_to_console(*t, camera_offset)) for t in shown}
+        self._fill_rects((rect, color, style["fill"]) for rect in rects.values())
+        self._fill_rects(
+            (strip, color, style["edge"])
+            for tile, rect in rects.items()
+            for strip in self._zone_edges(tile, rect, style, lambda n: n not in tiles)
+        )
+
+    @staticmethod
+    def _zone_edges(tile, rect, style: dict, is_open):
+        """Edge strips of a zone's tile on the sides where is_open(neighbour)."""
+        width = max(1, round(rect[2] * style["edge_width"]))
+        return edge_strips(rect, open_sides(tile, is_open), width)
+
+    def _fill_rects(self, rects):
+        """Fill (rect, colour, alpha 0-1) rectangles, blended over the map."""
+        renderer = self.context.sdl_renderer
         old_blend_mode = renderer.draw_blend_mode
         renderer.draw_blend_mode = BlendMode.BLEND
-
-        for dx in range(-range_val, range_val + 1):
-            for dy in range(-range_val, range_val + 1):
-                # Use Chebyshev distance (grid distance) to match gameplay validation
-                if max(abs(dx), abs(dy)) <= range_val:
-                    world_x = center.x + dx
-                    world_y = center.y + dy
-                    target = Position(world_x, world_y)
-
-                    # For System Hop, only show valid blind spots with LOS
-                    if exploit_key == "system_hop":
-                        # Skip if not a blind spot
-                        if not game.game_map.is_blind_spot(target):
-                            continue
-                        # Skip if not valid position (wall or out of bounds)
-                        if not game.game_map.is_valid_position(target):
-                            continue
-                        # Skip if no line of sight - use Bresenham for more intuitive targeting
-                        if not game.game_map.has_line_of_sight_bresenham(center, target):
-                            continue
-                        # Skip if occupied by enemy
-                        if game._get_enemy_at(target):
-                            continue
-
-                    if self._is_in_viewport(world_x, world_y, camera_offset):
-                        screen_x, screen_y = self._world_to_console(world_x, world_y, camera_offset)
-
-                        # Render semi-transparent overlay using SDL rectangles
-                        tile_rect = self._get_tile_rect(screen_x, screen_y)
-                        renderer.draw_color = (*range_color, 140)  # More visible
-                        renderer.fill_rect(tile_rect)
-
-        # Restore original blend mode
-        renderer.draw_blend_mode = old_blend_mode
-
-    def _render_targeting_area_graphics(
-        self, renderer, center: Position, radius: int, camera_offset: Position
-    ):
-        """
-        Render area effect indicator in graphics mode using transparent overlays.
-
-        Uses grid distance (Chebyshev) to match gameplay mechanics.
-        For radius 1: 3x3 area, radius 2: 5x5 area, etc.
-        """
-        area_color = ColorManager.get_targeting_color("area_overlay")
-
-        # Enable alpha blending for transparent overlays
-        old_blend_mode = renderer.draw_blend_mode
-        renderer.draw_blend_mode = BlendMode.BLEND
-
-        for dx in range(-radius, radius + 1):
-            for dy in range(-radius, radius + 1):
-                # Use grid distance (Chebyshev) - matches gameplay
-                if max(abs(dx), abs(dy)) <= radius:
-                    world_x = center.x + dx
-                    world_y = center.y + dy
-
-                    if self._is_in_viewport(world_x, world_y, camera_offset):
-                        screen_x, screen_y = self._world_to_console(world_x, world_y, camera_offset)
-
-                        # Render brighter semi-transparent overlay
-                        tile_rect = self._get_tile_rect(screen_x, screen_y)
-                        renderer.draw_color = (*area_color, 180)  # More opaque than range
-                        renderer.fill_rect(tile_rect)
-
-        # Restore original blend mode
+        for rect, color, alpha in rects:
+            renderer.draw_color = (*color, round(alpha * 255))
+            renderer.fill_rect(rect)
         renderer.draw_blend_mode = old_blend_mode
 
     def _render_hover_highlight(self, game, camera_offset: Position):
@@ -850,68 +877,6 @@ class GraphicsMapRenderer(MapRendererBase):
             # Draw highlight border (thicker than other overlays for visibility)
             self._draw_outline_box(renderer, tile_rect, highlight_color, thickness=3)
 
-    def _get_status_outline_color(self, status_type: str) -> tuple[int, int, int]:
-        """
-        Get outline color for status effect.
-
-        Args:
-            status_type: Type of status effect
-
-        Returns:
-            RGB color tuple for the outline
-        """
-        # Fail-fast: missing status effect colors indicate config errors
-        return ColorManager.get("status_effects", status_type)
-
-    def _draw_corner_brackets(
-        self,
-        renderer,
-        rect: tuple[int, int, int, int],
-        color: tuple[int, int, int],
-        bracket_size: int = 4,
-    ):
-        """
-        Draw corner brackets around a tile rectangle.
-
-        Args:
-            renderer: SDL renderer instance
-            rect: Rectangle (x, y, width, height) in pixels
-            color: RGB color tuple
-            bracket_size: Length of each bracket arm in pixels
-        """
-        x, y, w, h = rect
-
-        # Convert RGB to RGBA for SDL
-        if len(color) == 3:
-            color_rgba = (*color, 255)
-        else:
-            color_rgba = color
-
-        renderer.draw_color = color_rgba
-
-        # Top-left corner
-        renderer.draw_line((x, y), (x + bracket_size, y))  # Horizontal arm
-        renderer.draw_line((x, y), (x, y + bracket_size))  # Vertical arm
-
-        # Top-right corner
-        renderer.draw_line((x + w - bracket_size - 1, y), (x + w - 1, y))  # Horizontal arm
-        renderer.draw_line((x + w - 1, y), (x + w - 1, y + bracket_size))  # Vertical arm
-
-        # Bottom-left corner
-        renderer.draw_line((x, y + h - bracket_size - 1), (x, y + h - 1))  # Vertical arm
-        renderer.draw_line((x, y + h - 1), (x + bracket_size, y + h - 1))  # Horizontal arm
-
-        # Bottom-right corner
-        renderer.draw_line(
-            (x + w - 1, y + h - bracket_size - 1), (x + w - 1, y + h - 1)
-        )  # Vertical arm
-        renderer.draw_line(
-            (x + w - bracket_size - 1, y + h - 1), (x + w - 1, y + h - 1)
-        )  # Horizontal arm
-
-        # Reset draw color
-        renderer.draw_color = (255, 255, 255, 255)
-
     def _get_pulse_intensity(self, pulse_speed: float = 2.0) -> float:
         """
         Calculate pulse intensity based on current time.
@@ -922,6 +887,8 @@ class GraphicsMapRenderer(MapRendererBase):
         Returns:
             Float between 0.7 and 1.0 representing brightness multiplier
         """
+        if self._setting("reduced_motion"):
+            return 1.0
         current_time = time.time()
         pulse_phase = (current_time * pulse_speed) % 1.0  # 0.0 to 1.0
         pulse_intensity = 0.7 + 0.3 * math.sin(pulse_phase * 2 * math.pi)
@@ -935,6 +902,9 @@ class GraphicsMapRenderer(MapRendererBase):
         Returns:
             RGB color tuple cycling through cyberspace neon colors
         """
+        if self._setting("reduced_motion"):
+            return Colors.PURE_WHITE
+
         # Cyberspace neon palette from game_rules.json
         cyberspace_colors = [
             ColorManager.get("data_codes", "combat_red"),
@@ -989,23 +959,38 @@ class GraphicsMapRenderer(MapRendererBase):
         if not tiles:
             return
 
-        rects = []
-        for (world_x, world_y), color in tiles.items():
-            if self._is_in_viewport(world_x, world_y, camera_offset):
-                screen_x, screen_y = self._world_to_console(world_x, world_y, camera_offset)
-                rects.append((self._get_tile_rect(screen_x, screen_y), color))
-        self._fill_cone_rects(rects)
+        visible, game_map = game.visible_tiles, game.game_map
+        self._draw_vision_cones(
+            {t: cone for t, cone in tiles.items() if self._is_in_viewport(*t, camera_offset)},
+            lambda t: self._get_tile_rect(*self._world_to_console(*t, camera_offset)),
+            lambda t: t in visible and not game_map.is_wall(Position(*t)),
+        )
 
-    def _fill_cone_rects(self, rects):
-        """Fill (rect, colour) pairs at the configured vision cone transparency."""
-        alpha = Colors._manager.vision_alpha if Colors._manager else 0.25
-        renderer = self.context.sdl_renderer
-        old_blend_mode = renderer.draw_blend_mode
-        renderer.draw_blend_mode = BlendMode.BLEND
-        for rect, color in rects:
-            renderer.draw_color = (*color, int(alpha * 255))
-            renderer.fill_rect(rect)
-        renderer.draw_blend_mode = old_blend_mode
+    def _draw_vision_cones(self, tiles, tile_rect, is_seen_floor):
+        """Draw merged cones (tile: (rank, colour)), stronger the more urgent the
+        state (overlays.vision_cones), with an edge where a cone meets floor
+        outside it or a less urgent cone. There is no edge at walls, which have
+        their own, or at tiles the player cannot see, where the cone may go on."""
+        high = self._setting("high_contrast_cones")
+        key = "vision_cones_high_contrast" if high else "vision_cones"
+        styles = self.tile_manager.tile_mappings["overlays"][key]
+        rects = {tile: tile_rect(tile) for tile in tiles}
+        self._fill_rects(
+            (rects[tile], color, styles[CONE_STATES[rank]]["fill"])
+            for tile, (rank, color) in tiles.items()
+        )
+        edges = []
+        for tile, (rank, color) in tiles.items():
+            style = styles[CONE_STATES[rank]]
+
+            def is_open(neighbour, rank=rank):
+                return is_seen_floor(neighbour) and (
+                    neighbour not in tiles or tiles[neighbour][0] < rank
+                )
+
+            strips = self._zone_edges(tile, rects[tile], style, is_open)
+            edges += [(strip, color, style["edge"]) for strip in strips]
+        self._fill_rects(edges)
 
     def _get_vision_overlay_color(self, enemy_state: EnemyState) -> tuple[int, int, int]:
         """Get vision overlay color based on enemy state (full brightness for graphics mode)."""
@@ -1081,19 +1066,17 @@ class GraphicsMapRenderer(MapRendererBase):
                             # so the enemy stays the focus (overlays.arrows).
                             arrows = self.tile_manager.tile_mappings["overlays"]["arrows"]
                             tile_rect = arrow_rect(
-                                self._get_tile_rect(screen_x, screen_y), arrows["scale"]
+                                self._get_tile_rect(screen_x, screen_y),
+                                arrow_step(i, arrows["scale"]),
                             )
 
                             # Calculate rotation angle from previous position to this position
                             angle = prev_pos.angle_to(point)
 
-                            # Get enemy color based on alert state (yellow/orange/red/blue)
-                            enemy_color = enemy.get_color()
-                            dimming_factor = arrow_brightness(i, arrows["fade"])
-
-                            # Apply dimming to enemy color
-                            dimmed_color = tuple(int(c * dimming_factor) for c in enemy_color)
-                            texture.color_mod = dimmed_color
+                            # State colour only: enemy.get_color() also mixes in red
+                            # for damage, which would misreport the state.
+                            state_color = self._get_vision_overlay_color(enemy.state)
+                            texture.color_mod = arrow_color(state_color, i, arrows)
 
                             # Render with rotation
                             renderer.copy(texture, dest=tile_rect, angle=angle)

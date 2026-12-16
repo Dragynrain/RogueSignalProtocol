@@ -2,17 +2,19 @@
 Rules for graphics-mode overlays.
 
 Pure functions (no SDL) used by the graphics renderer: merging enemy vision
-cones so overlaps never stack, the halo tint that shows an enemy's alert state,
+cones so overlaps never stack, the edges of cones and targeting zones, the halo tint that shows an enemy's alert state,
 the size and fade of movement-prediction arrows, and the trace vignette.
 """
 
 import math
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from rsp.entities.enums import EnemyState
 
 Color = tuple[int, int, int]
 Tile = tuple[int, int]
+Rect = tuple[int, int, int, int]
+Sides = tuple[bool, bool, bool, bool]
 
 
 def vision_rank(state: EnemyState) -> int:
@@ -24,15 +26,31 @@ def vision_rank(state: EnemyState) -> int:
     return 0
 
 
-def merge_vision_cones(cones: Iterable[tuple[int, Color, Iterable[Tile]]]) -> dict[Tile, Color]:
-    """One colour per tile from many cones (rank, colour, tiles): where cones
-    overlap, the most urgent one wins, so overlapping cones never add up."""
+def merge_vision_cones(
+    cones: Iterable[tuple[int, Color, Iterable[Tile]]],
+) -> dict[Tile, tuple[int, Color]]:
+    """One (rank, colour) per tile from many cones (rank, colour, tiles): where
+    cones overlap, the most urgent one wins, so overlapping cones never add up."""
     best: dict[Tile, tuple[int, Color]] = {}
     for rank, color, tiles in cones:
         for tile in tiles:
             if tile not in best or rank > best[tile][0]:
                 best[tile] = (rank, color)
-    return {tile: color for tile, (_, color) in best.items()}
+    return best
+
+
+def open_sides(tile: Tile, is_open: Callable[[Tile], bool]) -> Sides:
+    """Which sides of a tile (above, below, left, right) have an open neighbour."""
+    x, y = tile
+    return (is_open((x, y - 1)), is_open((x, y + 1)), is_open((x - 1, y)), is_open((x + 1, y)))
+
+
+def edge_strips(rect: Rect, sides: Sides, width: int) -> list[Rect]:
+    """Strips of the given width just inside rect along each of its open sides."""
+    x, y, w, h = rect
+    strips = ((x, y, w, width), (x, y + h - width, w, width))
+    strips += ((x, y, width, h), (x + w - width, y, width, h))
+    return [strip for strip, is_open in zip(strips, sides, strict=True) if is_open]
 
 
 def halo_tint(state: EnemyState, disabled_turns: int, state_colors: dict) -> Color | None:
@@ -81,7 +99,26 @@ def arrow_rect(tile_rect: tuple[int, int, int, int], scale: float) -> tuple[int,
     return (x + (w - aw) // 2, y + (h - ah) // 2, aw, ah)
 
 
-def arrow_brightness(step: int, fade: list[float]) -> float:
-    """Brightness of the arrow `step` moves ahead (0 is the next move); steps past
+def arrow_step(step: int, values: list[float]) -> float:
+    """The value for the arrow `step` moves ahead (0 is the next move); steps past
     the list keep its last value."""
-    return fade[min(step, len(fade) - 1)]
+    return values[min(step, len(values) - 1)]
+
+
+def arrow_color(color: Color, step: int, cfg: dict) -> Color:
+    """An arrow's colour: the enemy's state colour lightened toward white, so it
+    shows on a cone of the same colour, and dimmer with each step ahead."""
+    light, fade = cfg["lighten"], arrow_step(step, cfg["fade"])
+    return tuple(int((c + (255 - c) * light) * fade) for c in color)
+
+
+def health_bar_rects(tile_rect: Rect, share: float, height: float) -> tuple[Rect, Rect]:
+    """(back, fill) of a damaged enemy's health bar along the bottom of its tile.
+    height is a fraction of the tile; the fill is share of the width inside a
+    1 px border, and at least 1 px while the enemy lives."""
+    x, y, w, h = tile_rect
+    inset, bar_height = w // 8, max(4, round(h * height))
+    back = (x + inset, y + h - bar_height, w - 2 * inset, bar_height)
+    inner = back[2] - 2
+    width = max(1, min(inner, round(inner * share)))
+    return back, (back[0] + 1, back[1] + 1, width, bar_height - 2)

@@ -87,14 +87,23 @@ class TestDrawnByTheGameRules:
         menu._render_preview_map(Mock())
         assert any(tex is own for tex, *_ in draws)
 
+    @pytest.mark.parametrize("index,kind", [(0, None), (1, "alert"), (2, "hostile")])
+    def test_enemies_carry_the_state_marker(self, index, kind):
+        menu, tm, ctx, draws = _menu()
+        menu.alert_color_index = index
+        markers = {k: tm.get_state_marker(k) for k in ("alert", "hostile", "disabled")}
+        menu._render_preview_map(Mock())
+        shown = {k for k, tex in markers.items() if any(d[0] is tex for d in draws)}
+        assert shown == ({kind} if kind else set())
+
     def test_arrows_are_smaller_than_a_tile_and_fade(self):
         menu, tm, ctx, draws = _menu()
         arrow = tm.get_tile("arrow")
         menu._render_preview_map(Mock())
         arrows = [(dest, tint) for tex, dest, tint, _ in draws if tex is arrow]
-        scale = tm.tile_mappings["overlays"]["arrows"]["scale"]
+        scales = tm.tile_mappings["overlays"]["arrows"]["scale"]
         assert len(arrows) == 3
-        assert all(dest[2] == round(menu.preview_tile_size() * scale) for dest, _ in arrows)
+        assert [d[2] for d, _ in arrows] == [round(menu.preview_tile_size() * s) for s in scales]
         brightness = [sum(tint) for _, tint in arrows]
         assert brightness == sorted(brightness, reverse=True) and len(set(brightness)) == 3
 

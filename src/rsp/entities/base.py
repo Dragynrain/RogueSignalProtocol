@@ -75,11 +75,8 @@ class ColorManager:
 
             # Load color effects settings
             color_effects = config["color_effects"]
-            self._enemy_vision_alpha = color_effects["enemy_vision_alpha"]
             self._enemy_vision_darken = color_effects["enemy_vision_darken_factor"]
-            logging.info(
-                f"Loaded color effects: enemy_vision_alpha={self._enemy_vision_alpha}, enemy_vision_darken={self._enemy_vision_darken}"
-            )
+            logging.info(f"Loaded color effects: enemy_vision_darken={self._enemy_vision_darken}")
 
             # Ensure colors section exists
             if "colors" not in config:
@@ -172,9 +169,9 @@ class ColorManager:
                     # UI (consolidated)
                     "UI_BG": "UI_PANEL",  # from backgrounds
                     "UI_TEXT": "NEON_CYAN",
-                    "UI_ACCENT": "DEEP_PURPLE",
+                    "UI_ACCENT": "SELECTED_ITEM",
                     "UI_HIGHLIGHT": "HOT_MAGENTA",
-                    "ELECTRIC_PURPLE": "DEEP_PURPLE",
+                    "ELECTRIC_PURPLE": "PLASMA_VIOLET",
                     "HELP_TEXT": "SHADOW_GRAY",
                     "DIALOGUE_BACKGROUND": "UI_PANEL",  # backgrounds.dialogue removed, use UI_PANEL
                     "LOG_BG": "UI_PANEL",  # backgrounds.ui_panel_log removed, use UI_PANEL
@@ -282,11 +279,6 @@ class ColorManager:
                 f"Color '{name}' not found in configuration. Check game_rules.json colors section."
             )
         return self._colors[name_upper]
-
-    @property
-    def vision_alpha(self) -> float:
-        """Get the alpha transparency value for enemy vision overlays (0.0-1.0)."""
-        return self._enemy_vision_alpha
 
     @staticmethod
     def interpolate_color(

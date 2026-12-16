@@ -24,7 +24,8 @@ from rsp.input.actions import InputAction, InputContext
 from rsp.input.base import BaseInputHandler
 from rsp.rendering.coordinates import CoordinateHelpers
 from rsp.rendering.graphics import GraphicsMapRenderer
-from rsp.rendering.overlay_rules import arrow_brightness, arrow_rect, halo_tint
+from rsp.rendering.overlay_rules import arrow_color, arrow_rect, arrow_step, halo_tint, vision_rank
+from rsp.rendering.state_markers import CODE_HACK_COLORS, marker_kind
 from rsp.rendering.terrain_tiles import blind_join_key, wall_join_key
 from rsp.rendering.tiles import TileManager
 from rsp.ui.common import render_char_safe
@@ -355,6 +356,7 @@ class GraphicsPreviewMenu(BaseInputHandler):
         state = ALERT_STATES[self.alert_color_index]
         state_color = self.game_renderer._get_vision_overlay_color(state)
         tint = halo_tint(state, 0, self.game_renderer._enemy_state_colors())
+        pickup = tuple(self.tile_manager.tile_mappings["glow"]["pickup_tint"])
         enemies = {key for category, key, _ in self.entity_types if category == "enemy"}
 
         # Terrain, then the combat scene's vision cone, then every sprite: the
@@ -364,20 +366,32 @@ class GraphicsPreviewMenu(BaseInputHandler):
                 texture = self._terrain_texture(x, y)
                 if texture:
                     renderer.copy(texture, dest=rect((x, y)))
-        self.game_renderer._fill_cone_rects([(rect(pos), state_color) for pos in COMBAT_CONE])
+        self.game_renderer._draw_vision_cones(
+            {pos: (vision_rank(state), state_color) for pos in COMBAT_CONE},
+            rect,
+            lambda pos: not _is_wall(*pos),
+        )
 
         for key, pos in SPRITES.items():
             if key in enemies:
                 self._draw_sprite(renderer, key, pos, rect(pos), halo=tint)
             else:
-                self._draw_sprite(renderer, key, pos, rect(pos))
-        for pos, color in zip(CODEHACKS, self.codehack_colors, strict=False):
-            self._draw_sprite(renderer, "codehack", pos, rect(pos), tint=color)
+                halo = None if key == "gateway" else pickup
+                self._draw_sprite(renderer, key, pos, rect(pos), halo=halo)
+        for pos, color, name in zip(
+            CODEHACKS, self.codehack_colors, CODE_HACK_COLORS, strict=False
+        ):
+            self._draw_sprite(renderer, "codehack", pos, rect(pos), tint=color, halo=pickup)
+            self.game_renderer._draw_code_pips(renderer, name, rect(pos))
         for pos, color in zip(EXPLOITS, self.exploit_colors, strict=False):
-            self._draw_sprite(renderer, "exploit", pos, rect(pos), tint=color)
+            self._draw_sprite(renderer, "exploit", pos, rect(pos), tint=color, halo=pickup)
 
         self._draw_sprite(renderer, "scanner", COMBAT_ENEMY, rect(COMBAT_ENEMY), halo=tint)
         self._draw_sprite(renderer, "player", COMBAT_PLAYER, rect(COMBAT_PLAYER))
+        marker = marker_kind(state, 0)
+        if marker:
+            for pos in [pos for key, pos in SPRITES.items() if key in enemies] + [COMBAT_ENEMY]:
+                self.game_renderer._draw_state_marker(renderer, marker, rect(pos))
 
         # The data fragment's rainbow box, as in the game
         if "storyfragment" in self.selected_variants:
@@ -390,8 +404,7 @@ class GraphicsPreviewMenu(BaseInputHandler):
         self._draw_arrows(renderer, [rect(pos) for pos in COMBAT_ARROWS], state_color)
         cursor = self._get_variant_texture("targeting")
         if cursor:
-            live = self.selected_variants["targeting"] == LIVE
-            self._copy_tinted(renderer, cursor, rect(COMBAT_TARGET), Colors.RED if live else None)
+            self._copy_tinted(renderer, cursor, rect(COMBAT_TARGET))
 
     def _terrain_texture(self, x: int, y: int):
         """Terrain at a preview tile. The live set joins walls and blind spots to
@@ -410,13 +423,13 @@ class GraphicsPreviewMenu(BaseInputHandler):
         return self._get_variant_texture("floor")
 
     def _draw_sprite(self, renderer, entity_key: str, pos, rect, tint=None, halo=None):
-        """A sprite over its halo. tint colours a white sprite and its halo; halo
-        colours only the halo (an enemy's alert state)."""
+        """A sprite over its halo. tint colours a white sprite; halo colours its
+        halo (an enemy's alert state, the pale one of pickups)."""
         texture = self._get_variant_texture(entity_key, pos)
         if not texture:
             return
         glow = self._get_variant_glow(entity_key, white=tint is not None or halo is not None)
-        self.game_renderer._draw_glow_texture(renderer, glow, rect, *pos, tint or halo)
+        self.game_renderer._draw_glow_texture(renderer, glow, rect, *pos, halo or tint)
         self._copy_tinted(renderer, texture, rect, tint)
 
     @staticmethod
@@ -437,12 +450,11 @@ class GraphicsPreviewMenu(BaseInputHandler):
         # The live arrow points right and is turned to face the move.
         angle = 180 if self.selected_variants["movementprediction"] == LIVE else 0
         for step, rect in enumerate(rects):
-            brightness = arrow_brightness(step, arrows["fade"])
             self._copy_tinted(
                 renderer,
                 texture,
-                arrow_rect(rect, arrows["scale"]),
-                tuple(int(c * brightness) for c in color),
+                arrow_rect(rect, arrow_step(step, arrows["scale"])),
+                arrow_color(color, step, arrows),
                 angle,
             )
 
@@ -454,6 +466,8 @@ class GraphicsPreviewMenu(BaseInputHandler):
         if entity_key not in self.selected_variants:
             return None
         if self.selected_variants[entity_key] == LIVE:
+            if self.settings.reduced_motion:
+                return self.tile_manager.get_tile(LIVE_NAMES[entity_key])
             return self.tile_manager.get_animated_tile(LIVE_NAMES[entity_key], time.time(), *pos)
         filename = self.variant_file(entity_key)
         if filename not in self.texture_cache:

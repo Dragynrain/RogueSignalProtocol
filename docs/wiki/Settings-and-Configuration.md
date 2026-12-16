@@ -101,6 +101,18 @@ Complete reference for all settings and configuration options in Rogue Signal Pr
 - **Note:** Only affects Graphics mode, no effect in Glyph mode
 - **Performance:** Disable for better FPS on slower systems
 
+### Reduced Motion
+- **Options:** On | Off
+- **Default:** Off
+- **Description:** Stops pulsing halos, idle animation and the pulsing trace frame, and turns off explosions
+- **Note:** Only affects Graphics mode
+
+### High-Vis Cones
+- **Options:** On | Off
+- **Default:** Off
+- **Description:** Draws enemy vision cones with stronger fills and thicker outlines
+- **Note:** Only affects Graphics mode
+
 ---
 
 ## UI Settings
@@ -313,6 +325,8 @@ When `user_settings.json` doesn't exist, defaults are:
   "music_volume": 0.6,
   "graphics_mode": "graphics",
   "show_particle_effects": true,
+  "reduced_motion": false,
+  "high_contrast_cones": false,
   "ui_color": "cyan",
   "show_achievement_popups": true,
   "dialogue_preferences": {},

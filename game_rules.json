@@ -28,8 +28,6 @@
   "rendering": {
     "status_bar_height": 1,
     "vision_bracket_size": 4,
-    "status_outline_thickness": 2,
-    "enemy_outline_thickness": 1,
     "min_tile_width": 8,
     "min_tile_height": 8,
     "fallback_tile_width": 10,
@@ -218,10 +216,9 @@
   },
   "color_effects": {
     "_comment": "Settings for programmatic color modifications",
-    "enemy_vision_alpha": 0.12,
     "enemy_vision_darken_factor": 0.15,
     "damage_tint_factor": 0.6,
-    "_vision_comment": "enemy_vision_alpha: Graphics mode tile transparency (0.0-1.0). enemy_vision_darken_factor: Glyph mode color darkening (0.0-1.0)"
+    "_vision_comment": "Graphics mode cones are set in graphics_tiles.json (overlays.vision_cones). enemy_vision_darken_factor: Glyph mode color darkening (0.0-1.0)"
   },
   "colors": {
     "_comment": "Consolidated cyberspace color palette - duplicates removed, themed names applied",
@@ -237,9 +234,9 @@
         0
       ],
       "crimson_red": [
-        220,
-        20,
-        60
+        255,
+        80,
+        100
       ],
       "matrix_green": [
         50,
@@ -370,9 +367,9 @@
     },
     "message_log": {
       "critical": [
-        220,
-        20,
-        60
+        255,
+        80,
+        100
       ],
       "error": [
         255,
@@ -400,9 +397,9 @@
         200
       ],
       "system_purple": [
-        138,
-        43,
-        226
+        175,
+        110,
+        255
       ],
       "neon_pink": [
         255,
@@ -505,9 +502,9 @@
     },
     "graphics_tint": {
       "explored": [
-        80,
-        80,
-        100
+        150,
+        150,
+        170
       ],
       "dimmed": [
         179,
@@ -533,6 +530,11 @@
         20,
         20,
         30
+      ],
+      "selected_item": [
+        55,
+        20,
+        90
       ],
       "menu_highlight": [
         40,
@@ -590,9 +592,9 @@
         200
       ],
       "hint": [
-        100,
-        100,
-        100
+        150,
+        150,
+        150
       ]
     },
     "damage_tints": {
@@ -606,19 +608,6 @@
         255,
         80,
         80
-      ]
-    },
-    "damage_tints_graphics": {
-      "_comment": "Subtle health-based tinting for graphics mode sprites",
-      "hp_50_to_99": [
-        255,
-        220,
-        220
-      ],
-      "hp_below_50": [
-        255,
-        180,
-        180
       ]
     },
     "path_colors": {

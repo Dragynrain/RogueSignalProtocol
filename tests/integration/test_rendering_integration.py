@@ -18,8 +18,6 @@ from rsp.rendering.graphics import GraphicsMapRenderer
 from tests.fixtures.simple_fixtures import create_test_map, enemy, player
 
 
-
-
 def _tile_config():
     """The glow and overlay sections of the real graphics_tiles.json."""
     import json
@@ -218,18 +216,6 @@ class TestGraphicsRendererIntegration(unittest.TestCase):
         # If we got here, the test passed
         self.assertTrue(True)
 
-    def test_expand_rect_increases_bounds_correctly(self):
-        """Test that _expand_rect expands rectangle bounds correctly."""
-        rect = (10, 10, 20, 20)
-        offset = 5
-
-        expanded = self.renderer._expand_rect(rect, offset)
-
-        # Should expand by offset in all directions
-        self.assertEqual(expanded[0], 10 - offset)  # x
-        self.assertEqual(expanded[1], 10 - offset)  # y
-        self.assertEqual(expanded[2], 20 + 2 * offset)  # width
-        self.assertEqual(expanded[3], 20 + 2 * offset)  # height
 
     def test_get_pulse_intensity_returns_valid_range(self):
         """Test that _get_pulse_intensity returns values in valid range."""
@@ -239,17 +225,6 @@ class TestGraphicsRendererIntegration(unittest.TestCase):
         self.assertGreaterEqual(intensity, 0.0)
         self.assertLessEqual(intensity, 1.0)
 
-    def test_get_status_outline_color_returns_rgb_tuple(self):
-        """Test that _get_status_outline_color returns valid RGB tuple."""
-        # Use a status type that exists in game_rules.json status_effects
-        color = self.renderer._get_status_outline_color("virus")
-
-        # Should return 3-tuple of ints
-        self.assertEqual(len(color), 3)
-        for component in color:
-            self.assertIsInstance(component, int)
-            self.assertGreaterEqual(component, 0)
-            self.assertLessEqual(component, 255)
 
 
 class TestGlyphsRendererIntegration(unittest.TestCase):

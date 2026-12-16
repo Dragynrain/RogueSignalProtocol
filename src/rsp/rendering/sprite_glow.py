@@ -71,9 +71,10 @@ def glow_pixels(
 
 
 def glow_pulse(t: float, x: int, y: int, hz: float, low: float) -> float:
-    """Brightness of a glow at time t (seconds) for map position (x, y): a slow
-    sine between low and 1.0, its phase set by the position so neighbours
-    breathe out of step. hz 0 turns the pulse off (always 1.0)."""
+    """Brightness of a glow at time t (seconds): a slow sine between low and 1.0.
+    x, y set the phase, so neighbours breathe out of step: the map position for
+    a fixed sprite, but an id for one that moves, or it would jump each step. hz 0 turns the pulse off (always 1.0).
+    """
     if hz <= 0:
         return 1.0
     phase = ((x * 374761393 + y * 668265263) & 0xFFFF) / 0x10000
@@ -88,9 +89,9 @@ def glow_dest(tile_rect: tuple[int, int, int, int], margin: int) -> tuple[int, i
 
 
 def frame_index(t: float, count: int, fps: float, x: int, y: int) -> int:
-    """Which of count idle frames to show at time t (seconds) for a sprite at map
-    position (x, y): fps frames a second, its phase set by the position so two
-    animated sprites do not move in step."""
+    """Which of count idle frames to show at time t (seconds), at fps frames a
+    second. x, y set the phase as in glow_pulse, so two animated sprites do not
+    move in step."""
     if count <= 1:
         return 0
     phase = ((x * 374761393 + y * 668265263) & 0xFFFF) / 0x10000
