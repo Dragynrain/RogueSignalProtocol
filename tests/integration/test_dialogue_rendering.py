@@ -206,9 +206,8 @@ class TestTransparencyHandling:
         opaque_pixels = np.sum(console.rgba["bg"][:, :, 3] == 255)
         transparent_pixels = np.sum(console.rgba["bg"][:, :, 3] == 0)
 
-        # Dialogue box should be ~720 pixels (60 width x 12 height)
-        # Most of console should still be transparent
-        assert opaque_pixels > 500, "Should have opaque dialogue box"
+        # 50 wide, and as tall as its one line of text needs (7 rows)
+        assert opaque_pixels == 50 * 7, "Only the dialogue box should be opaque"
         assert transparent_pixels > 3000, "Most of console should remain transparent"
 
     def test_transparency_survives_multiple_renders(self):
@@ -280,7 +279,7 @@ class TestCoordinateCorrectness:
         # Calculate expected box position using CoordinateHelpers
         # Note: Dialogue width is 50 (updated from 70 for better UX)
         box_width = 50
-        box_height = 14
+        box_height = 7  # One line of text in a 6 row frame
         expected_x, expected_y = CoordinateHelpers.center_box(box_width, box_height, 80, 50)
 
         console.rgba["bg"][:, :, 3] = 0

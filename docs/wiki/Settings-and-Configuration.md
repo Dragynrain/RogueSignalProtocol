@@ -252,9 +252,11 @@ See **[Ascension System](Ascension-System)** for the full modifier list.
 ## Advanced Settings
 
 ### UI Scale
-- **Range:** 0.5 - 2.0
-- **Default:** 1.0
-- **Description:** Scale UI elements (useful for high-DPI displays)
+- **Options:** Auto | Compact | Normal
+- **Default:** Auto (Compact on Steam Deck, Normal elsewhere)
+- **Description:** Size of the map tiles in graphics mode: 64 px for Normal, 48 px for Compact
+- **On 4K displays:** Tiles are doubled, so you see the same part of the map as at 1080p. Pick Compact to see more of it.
+- **Takes effect:** After a restart
 
 ### Music Boost
 - **Range:** 0.5 - 2.0
@@ -335,7 +337,7 @@ When `user_settings.json` doesn't exist, defaults are:
   "gamepad_threshold": 0.5,
   "gamepad_direction_locking": true,
   "gamepad_swap_sticks": false,
-  "ui_scale": 1.0,
+  "ui_scale": "auto",
   "music_boost": 1.0,
   "custom_keyboard_bindings": {},
   "custom_gamepad_bindings": {}

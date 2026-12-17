@@ -24,6 +24,7 @@ import tcod.sdl
 from rsp.core.errors import GameErrorHandler
 from rsp.entities.base import Colors
 from rsp.rendering.dimensions import TileDimensionCalculator
+from rsp.rendering.player_ring import ring_pixels
 from rsp.rendering.sprite_glow import WHITE, frame_index, glow_color, glow_pixels
 from rsp.rendering.state_markers import marker_cell, marker_pixels, pip_cell, pip_pixels
 from rsp.rendering.terrain_tiles import (
@@ -253,10 +254,14 @@ class TileManager:
         return texture
 
     def _is_compact_size(self) -> bool:
-        """True when tiles are drawn at the compact size, so *_compact files apply."""
+        """True when tiles are drawn at the compact size or a whole multiple of it
+        (TileDimensionCalculator.pixel_scale), so *_compact files apply."""
         from rsp.core.config import GameConfig
 
-        return self.tile_width == GameConfig.TILE_SIZE_COMPACT()
+        return (
+            self.tile_width % GameConfig.TILE_SIZE_COMPACT() == 0
+            and self.tile_width % GameConfig.TILE_SIZE_NORMAL() != 0
+        )
 
     def _file_for(self, entry: dict, key: str = "file") -> str:
         """The entry's file for the current tile size: key_compact in compact mode if given."""
@@ -354,6 +359,13 @@ class TileManager:
             color = ColorManager.get_enemy_state_color(kind)
             self.texture_cache[cache_key] = self._upload(marker_pixels(kind, cell, color))
         return self.texture_cache[cache_key]
+
+    def get_player_ring(self) -> tcod.sdl.render.Texture | None:
+        """The ring under the player (player_ring.py), built once and cached."""
+        if "player_ring" not in self.texture_cache:
+            cfg = self.tile_mappings["overlays"]["player_ring"]
+            self.texture_cache["player_ring"] = self._upload(ring_pixels(self.tile_width, cfg))
+        return self.texture_cache["player_ring"]
 
     def get_code_pips(self, color_name: str) -> tcod.sdl.render.Texture | None:
         """Pips for a code hack colour (state_markers.py), built once and cached."""
@@ -593,7 +605,7 @@ class TileManager:
 
             # Color extraction thresholds (tuned for typical game sprites)
             ALPHA_MIN = 200  # Skip semi-transparent pixels (0-255 scale)
-            BRIGHTNESS_MIN = 100  # Skip near-black (R+G+B sum, max 765)
+            BRIGHTNESS_MIN = 200  # Skip the dark outline (R+G+B sum, max 765)
             SATURATION_MIN = 30  # Skip grays (max-min channel difference)
             EDGE_MARGIN = 0.1  # Avoid edge artifacts (10% border)
 
@@ -607,7 +619,7 @@ class TileManager:
 
                 # Get pixel color (RGBA)
                 pixel = pixels[y, x]
-                r, g, b, a = pixel
+                r, g, b, a = (int(c) for c in pixel)  # plain ints: uint8 sums wrap round
 
                 # Skip transparent/semi-transparent pixels
                 if a < ALPHA_MIN:
@@ -629,7 +641,7 @@ class TileManager:
                     continue
 
                 # Good color found!
-                color = (int(r), int(g), int(b))
+                color = (r, g, b)
                 if color not in colors:  # Avoid duplicates
                     colors.append(color)
 

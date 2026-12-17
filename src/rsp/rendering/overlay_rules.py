@@ -112,6 +112,24 @@ def arrow_color(color: Color, step: int, cfg: dict) -> Color:
     return tuple(int((c + (255 - c) * light) * fade) for c in color)
 
 
+def path_dots(start: Rect, end: Rect, size: float) -> list[Rect]:
+    """Two square dots between the centres of two tiles, size a fraction of the
+    tile width. They join the arrows of a path, which would otherwise be easy to
+    give to the wrong enemy where paths cross."""
+    side = max(2, round(start[2] * size))
+    ax, ay = start[0] + start[2] / 2, start[1] + start[3] / 2
+    bx, by = end[0] + end[2] / 2, end[1] + end[3] / 2
+    return [
+        (
+            round(ax + (bx - ax) * share - side / 2),
+            round(ay + (by - ay) * share - side / 2),
+            side,
+            side,
+        )
+        for share in (0.42, 0.58)
+    ]
+
+
 def health_bar_rects(tile_rect: Rect, share: float, height: float) -> tuple[Rect, Rect]:
     """(back, fill) of a damaged enemy's health bar along the bottom of its tile.
     height is a fraction of the tile; the fill is share of the width inside a

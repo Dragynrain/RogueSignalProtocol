@@ -16,16 +16,16 @@ The game UI is divided into distinct regions, each serving specific purposes. Un
 
 ## Top Status Bar
 
-Located at the very top of the screen, showing critical real-time stats.
+Located at the very top of the screen, showing critical real-time stats. Behind each stat is a bar that fills with its share of the maximum.
 
 ### CPU (Health)
 **Format:** `CPU: [current]/[max]`
 **Example:** `CPU: 75/100`
 
 **Color Coding:**
-- **Green:** CPU above 70% (healthy)
-- **Yellow:** CPU 40-70% (caution)
-- **Red:** CPU below 40% (danger)
+- **Green:** CPU 60 or more (healthy)
+- **Yellow:** CPU 30-59 (caution)
+- **Red:** CPU below 30 (danger)
 
 **What It Means:**
 - Your digital consciousness integrity
@@ -45,10 +45,9 @@ Located at the very top of the screen, showing critical real-time stats.
 **Example:** `Heat: 45/100°C`
 
 **Color Coding:**
-- **Cyan/Blue:** Heat below 50°C (safe)
-- **Yellow:** Heat 50-80°C (warm)
-- **Orange:** Heat 80-95°C (hot)
-- **Red:** Heat 95-100°C (critical)
+- **Green:** Heat up to 60°C (safe)
+- **Yellow:** Heat 61-80°C (warm)
+- **Red:** Heat above 80°C (critical)
 
 **What It Means:**
 - Generated when using exploits
@@ -59,7 +58,7 @@ Located at the very top of the screen, showing critical real-time stats.
 
 **Monitoring:**
 - Stay below 80°C for safety margin
-- Use cooling nodes or Reduce Heat code hacks when orange/red
+- Use cooling nodes or Reduce Heat code hacks when yellow/red
 - Plan exploit usage around heat budget
 
 ---
@@ -69,9 +68,9 @@ Located at the very top of the screen, showing critical real-time stats.
 **Example:** `Trace: 42%`
 
 **Color Coding:**
-- **Green:** Trace below 30% (safe)
-- **Yellow:** Trace 30-60% (elevated)
-- **Red:** Trace above 60% (dangerous)
+- **Green:** Trace up to 50% (safe)
+- **Yellow:** Trace 51-75% (elevated)
+- **Red:** Trace above 75% (dangerous)
 
 **What It Means:**
 - Your detection signature/threat level
@@ -169,6 +168,22 @@ Virus (7)
 
 ---
 
+### Mode Line
+While you aim an exploit or use look mode, the bottom line names the mode and lists the keys that work in it.
+
+---
+
+## Info Panel
+
+Top right. With nothing hovered it shows the level, the turn, how many hostiles are left, and whether you are hidden:
+- **Undetected:** no enemy is looking for you
+- **? Searching:** how many enemies are investigating
+- **! Hunting you:** how many enemies are hostile
+
+Hover a tile, or use look mode, to see what is there.
+
+---
+
 ## Message Log
 
 Scrolling text log of recent game events, displayed in lower portion of screen.
@@ -236,6 +251,8 @@ Scrolling text log of recent game events, displayed in lower portion of screen.
 - Newest messages at bottom
 - Automatically scrolls
 - Limited history (last ~20 messages visible)
+- A message repeated in a row is shown once with a count, such as `(x3)`
+- Wrapped lines are indented
 
 **Reading:**
 - Messages appear in real-time
@@ -259,6 +276,7 @@ Scrolling text log of recent game events, displayed in lower portion of screen.
 - Your character
 - Center of viewport (typically)
 - White/cyan color
+- In graphics mode: a cyan gem standing in a white ring. Nothing else has a ring.
 
 **Enemies (S/P/B/F/H/V/I/A):**
 - **Yellow:** Unaware
@@ -289,6 +307,11 @@ Scrolling text log of recent game events, displayed in lower portion of screen.
 - Arrows showing next 3 planned moves
 - `→ → ↑` = move right, right, up
 - Invalidates when blocked or state changes
+- In graphics mode, dots join the arrows to their enemy
+
+**Hit Feedback (graphics mode):**
+- A number rises from anyone who loses CPU, and from you when you gain it
+- The map's edge flashes red when you are hit (not with Reduced Motion)
 
 **Enemy Vision (with Threat Scan):**
 - Shaded overlay showing detection ranges

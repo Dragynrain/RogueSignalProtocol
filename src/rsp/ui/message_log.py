@@ -10,6 +10,7 @@ Handles rendering of the scrolling system message log with:
 Extracted from game_rendering_ui.py to improve modularity.
 """
 
+from itertools import groupby
 
 import tcod
 
@@ -42,12 +43,11 @@ class MessageLogRenderer:
 
         Draws border, header, and scrolling messages.
         Now starts at y=11 (after info panel) instead of y=3.
-        Hides messages when in look mode to avoid overlap with inspection panel.
         Stops at PANEL_Y to make room for bottom panel.
 
         Args:
             console: TCOD console to render to
-            game: GameEngine with message_log and look_mode state
+            game: GameEngine with message_log
         """
         # Get UI color from settings
         ui_color = self.settings.get_ui_color_rgb() if self.settings else Colors.CYAN
@@ -94,9 +94,7 @@ class MessageLogRenderer:
             for y in range(log_start_y + 1, GameConfig.PANEL_Y()):
                 render_char_safe(console, x, y, " ", fg=Colors.UI_TEXT, bg=Colors.LOG_BG)
 
-        # Process and display messages (skip if in look mode - inspection panel will use this area)
-        if not game.look_mode:
-            self._render_log_messages(console, game)
+        self._render_log_messages(console, game)
 
     def _render_log_messages(self, console: tcod.console.Console, game):
         """
@@ -135,7 +133,9 @@ class MessageLogRenderer:
         """
         Wrap long messages across multiple lines for display.
 
-        Uses word-based wrapping to keep messages readable.
+        Uses word-based wrapping to keep messages readable. The lines after a
+        message's first are indented, so it is clear where the next one starts,
+        and a message repeated in a row is shown once with a count.
         Handles both Message objects and (text, color) tuples for flexibility.
 
         Args:
@@ -147,12 +147,13 @@ class MessageLogRenderer:
         wrapped_lines = []
         max_msg_width = GameConfig.LOG_WIDTH - 2
 
-        for message in messages:
-            # Handle both Message objects and tuple formats
-            if hasattr(message, "text") and hasattr(message, "color"):
-                text, color = message.text, message.color
-            else:
-                text, color = message
+        # Handle both Message objects and tuple formats
+        entries = [(m.text, m.color) if hasattr(m, "text") else tuple(m) for m in messages]
+
+        for (text, color), repeats in groupby(entries):
+            count = sum(1 for _ in repeats)
+            if count > 1:
+                text = f"{text} (x{count})"
             if len(text) <= max_msg_width:
                 wrapped_lines.append((text, color))
             else:
@@ -167,7 +168,7 @@ class MessageLogRenderer:
                     else:
                         if current_line:
                             wrapped_lines.append((current_line, color))
-                        current_line = word
+                        current_line = " " + word
 
                 if current_line:
                     wrapped_lines.append((current_line, color))

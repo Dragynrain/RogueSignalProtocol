@@ -103,8 +103,8 @@ class EntityInspector:
 
         status_text = "; ".join(status_effects) if status_effects else "None"
 
-        details = f"CPU: {player.cpu}/{player.max_cpu} | Heat: {player.heat}/{player.max_heat}\n"
-        details += f"RAM: {player.ram_total} | Trace: {player.trace_level}%\n"
+        details = f"CPU: {player.cpu}/{player.max_cpu}\nHeat: {player.heat}/{player.max_heat}\n"
+        details += f"RAM: {player.ram_total}\nTrace: {int(player.trace_level)}%\n"
         details += f"Status: {status_text}"
 
         return {
@@ -140,8 +140,8 @@ class EntityInspector:
             state_text = "Hostile"
 
         # Build details
-        details = f"State: {state_text} | CPU: {enemy.cpu}/{enemy.max_cpu}\n"
-        details += f"Vision: {enemy_type.vision} | Damage: {enemy_type.damage}\n"
+        details = f"State: {state_text}\nCPU: {enemy.cpu}/{enemy.max_cpu}\n"
+        details += f"Vision: {enemy_type.vision}\nDamage: {enemy_type.damage}\n"
 
         if enemy.disabled_turns > 0:
             details += f"Disabled for {enemy.disabled_turns} turns\n"
@@ -159,7 +159,7 @@ class EntityInspector:
             EnemyMovement.VIRUS: "Unpredictable",
         }.get(enemy_type.movement, "Unknown")
 
-        details += f"Behavior: {movement_desc}"
+        details += movement_desc
 
         # Add damage preview if in targeting mode with equipped exploits
         if game and game.targeting_mode and game.targeting_exploit:

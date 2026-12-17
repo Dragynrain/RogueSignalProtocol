@@ -233,10 +233,11 @@
     }
   },
   "overlays": {
-    "_comment": "Graphics-mode overlays (overlay_rules.py). trace_vignette: a red frame round the map view from start trace (0-100) up, max_alpha at 100, pulsing between pulse_low and full at pulse_hz; width is a fraction of the tile width. arrows: movement-prediction arrows; scale (of the tile) and fade (brightness) by step ahead, lighten mixes the state colour with white.",
+    "_comment": "Graphics-mode overlays (overlay_rules.py). trace_vignette: a red frame round the map view from start trace (0-100) up, max_alpha at 100, pulsing between pulse_low and full at pulse_hz; width is a fraction of the tile width; hit_alpha is its strength when the player is hit. arrows: movement-prediction arrows; scale (of the tile) and fade (brightness) by step ahead, lighten mixes the state colour with white; dot is the size of the dots that join them.",
     "trace_vignette": {
       "start": 75,
       "max_alpha": 120,
+      "hit_alpha": 210,
       "pulse_hz": 0.8,
       "pulse_low": 0.6,
       "width": 0.4
@@ -294,21 +295,42 @@
     "code_pips": {
       "scale": 0.36
     },
+    "_comment_player_ring": "The white ring under the player (player_ring.py), the one mark that always means you: nothing else may use a ring. width and line are fractions of the tile and cells; flatness is height over width; height is how far down the tile its centre sits.",
+    "player_ring": {
+      "color": [
+        255,
+        255,
+        255
+      ],
+      "outline_color": [
+        4,
+        6,
+        24
+      ],
+      "cell": 2,
+      "width": 1.36,
+      "flatness": 0.42,
+      "line": 2.5,
+      "height": 0.78,
+      "pulse_hz": 0.5,
+      "pulse_low": 0.8
+    },
     "health_bar": {
       "height": 0.08
     },
     "arrows": {
       "scale": [
-        0.6,
-        0.5,
-        0.4
+        0.8,
+        0.68,
+        0.56
       ],
       "fade": [
         1.0,
-        0.85,
-        0.72
+        0.88,
+        0.76
       ],
-      "lighten": 0.35
+      "lighten": 0.5,
+      "dot": 0.07
     }
   },
   "moods": {

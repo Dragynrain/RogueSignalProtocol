@@ -196,7 +196,7 @@ class TestArrowWiring:
                 "pulse_low": 0.6,
                 "width": 0.25,
             },
-            "arrows": {"scale": [0.5], "fade": [1.0, 0.6, 0.35], "lighten": 0},
+            "arrows": {"scale": [0.5], "fade": [1.0, 0.6, 0.35], "lighten": 0, "dot": 0.1},
         }
         enemy = engine.enemies[0]
         free = [

@@ -372,6 +372,8 @@ class GraphicsPreviewMenu(BaseInputHandler):
             lambda pos: not _is_wall(*pos),
         )
 
+        self.game_renderer._draw_player_ring(renderer, rect(COMBAT_PLAYER))
+
         for key, pos in SPRITES.items():
             if key in enemies:
                 self._draw_sprite(renderer, key, pos, rect(pos), halo=tint)

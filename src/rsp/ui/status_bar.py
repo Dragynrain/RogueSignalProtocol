@@ -19,6 +19,21 @@ from rsp.ui.common import render_char_safe
 from rsp.utils.color_thresholds import ColorThresholdManager
 from rsp.utils.unicode import GameGlyphs
 
+# The empty part of a meter, a little lighter than the panel
+METER_TRACK = (24, 30, 44)
+
+
+def meter_cells(share: float, width: int) -> int:
+    """How many of a meter's cells are lit: none when empty, at least one when not."""
+    if share <= 0:
+        return 0
+    return min(width, max(1, round(share * width)))
+
+
+def meter_color(color: tuple[int, int, int]) -> tuple[int, int, int]:
+    """The lit part of a meter: the text's colour, dark enough to read the text on."""
+    return tuple(round(c * 0.2 + b * 0.8) for c, b in zip(color, Colors.UI_BG, strict=True))
+
 
 class StatusBarRenderer:
     """
@@ -66,7 +81,8 @@ class StatusBarRenderer:
         """
         Render the top status bar with player resources.
 
-        Displays CPU, heat, trace, and RAM with color-coded values.
+        Displays CPU, heat, trace, and RAM with color-coded values, each over a
+        bar that fills with its share of the maximum.
         Stays within game area width (help text is in log panel).
 
         Args:
@@ -100,18 +116,30 @@ class StatusBarRenderer:
         ]
 
         colors = [cpu_color, heat_color, trace_color, ram_color]
+        player = game.player
+        shares = [
+            player.cpu / max(1, player.max_cpu),
+            player.heat / max(1, player.max_heat),
+            player.trace_level / GameConfig.MAX_TRACE_LEVEL,
+            player.ram_used / max(1, player.ram_total),
+        ]
 
         # Add ascension indicator if above A0
         if hasattr(game, "ascension_level") and game.ascension_level > 0:
             status_parts.append(f"A{game.ascension_level}")
             colors.append(Colors.CYAN)
+            shares.append(None)  # Not a meter
 
         # Render status text on row 0
         x_pos = 1
-        for part, color in zip(status_parts, colors):
+        for part, color, share in zip(status_parts, colors, shares, strict=True):
             # Keep status bar in game area only
             if x_pos + len(part) <= GameConfig.GAME_AREA_WIDTH():
-                render_char_safe(console, x_pos, 0, part, fg=color, bg=Colors.UI_BG)
+                track = Colors.UI_BG if share is None else METER_TRACK
+                render_char_safe(console, x_pos, 0, part, fg=color, bg=track)
+                lit = part[: meter_cells(share or 0, len(part))]
+                if lit:
+                    render_char_safe(console, x_pos, 0, lit, fg=color, bg=meter_color(color))
                 x_pos += len(part) + 2
 
         # Prologue mode: Show visibility status (CONCEALED/EXPOSED/TOO CLOSE!)
@@ -191,6 +219,13 @@ class StatusBarRenderer:
         # Temporary conditions/effects (1 line)
         self._render_temporary_conditions(console, game)
 
+        # While aiming or looking around: the mode and the keys that work in it
+        hint = self._get_mode_hint(game)
+        if hint:
+            render_char_safe(
+                console, 1, GameConfig.SCREEN_HEIGHT - 1, hint, fg=Colors.WHITE, bg=Colors.UI_ACCENT
+            )
+
         # Render "Inv" button in bottom right corner for mouse users with hover highlighting
         inv_button_text = "[Inv]"
         inv_button_x = GameConfig.SCREEN_WIDTH - len(inv_button_text) - 1
@@ -211,6 +246,18 @@ class StatusBarRenderer:
         render_char_safe(
             console, inv_button_x, inv_button_y, inv_button_text, fg=Colors.YELLOW, bg=inv_bg
         )
+
+    @staticmethod
+    def _get_mode_hint(game) -> str:
+        """Hint line for targeting or look mode, empty in normal play."""
+        from rsp.ui.help_hints import get_look_mode_hint, get_targeting_hint
+
+        if game.targeting_mode and game.targeting_exploit in GameData.EXPLOITS:
+            name = GameData.EXPLOITS[game.targeting_exploit].name
+            return get_targeting_hint(name, game.get_input_mapper())
+        if game.look_mode:
+            return get_look_mode_hint(game.get_input_mapper())
+        return ""
 
     def _render_equipped_exploits_panel(self, console: tcod.console.Console, game):
         """
@@ -382,7 +429,7 @@ class StatusBarRenderer:
                         game, "exploit_efficiency", Colors.ELECTRIC_PURPLE
                     )
                 elif effect_name == "virus_turns":
-                    color = Colors.DARK_GREEN  # Virus effect
+                    color = Colors.VIRUS  # Same green as the player's halo
                 else:
                     color = Colors.WHITE  # Default color for other effects
 

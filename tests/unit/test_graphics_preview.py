@@ -65,6 +65,14 @@ class TestLiveSpritesFirst:
 
 
 class TestDrawnByTheGameRules:
+    def test_player_stands_in_its_ring_at_the_preview_size(self):
+        menu, tm, ctx, draws = _menu()
+        ring = tm.get_player_ring()
+        menu._render_preview_map(Mock())
+        (dest,) = [d for tex, d, *_ in draws if tex is ring]
+        tile = menu.preview_tile_size()
+        assert tile < dest[2] < 2 * tile and dest[3] < tile
+
     def test_no_boxes_or_brackets_round_enemies(self):
         menu, tm, ctx, _ = _menu()
         menu.selected_variants.pop("storyfragment")  # the data fragment keeps its rainbow box
