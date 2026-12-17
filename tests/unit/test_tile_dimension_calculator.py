@@ -14,14 +14,11 @@ from rsp.rendering.dimensions import TileDimensionCalculator
 class TestTileDimensionCalculatorGraphicsMode:
     """Test tile dimension calculations in graphics mode."""
 
-    def test_graphics_mode_always_returns_64x64(self):
-        """Graphics mode always returns fixed 64x64 regardless of window size."""
-        # Test various resolutions - all should return (64, 64)
+    def test_graphics_mode_is_64x64_below_4k(self):
+        """Graphics mode keeps 64x64 tiles until a window is big enough to double them."""
         resolutions = [
             (1920, 1080),  # 1080p
             (1280, 720),  # 720p
-            (3840, 2160),  # 4K
-            (7680, 4320),  # 8K
             (800, 600),  # Small window
             (2560, 1080),  # Ultrawide
         ]
@@ -31,20 +28,16 @@ class TestTileDimensionCalculatorGraphicsMode:
             assert result == (
                 64,
                 64,
-            ), f"Graphics mode should always return (64, 64) for {width}x{height}"
+            ), f"Graphics mode should return (64, 64) for {width}x{height}"
 
     def test_graphics_mode_direct_calculation(self):
         """Direct call to _calc_graphics_mode returns 64x64."""
         result = TileDimensionCalculator._calc_graphics_mode(1920, 1080)
         assert result == (64, 64)
 
-    def test_graphics_mode_ignores_window_size(self):
-        """Graphics mode calculation doesn't depend on window dimensions."""
-        # These should all return the same result
-        result1 = TileDimensionCalculator._calc_graphics_mode(100, 100)
-        result2 = TileDimensionCalculator._calc_graphics_mode(8000, 8000)
-
-        assert result1 == result2 == (64, 64)
+    def test_graphics_mode_never_shrinks_below_64x64(self):
+        """A tiny window keeps the native tile size."""
+        assert TileDimensionCalculator._calc_graphics_mode(100, 100) == (64, 64)
 
 
 class TestTileDimensionCalculatorGlyphMode:
@@ -287,14 +280,14 @@ class TestTileDimensionScaling:
         assert result_doubled[0] >= result_base[0] * 1.9
         assert result_doubled[1] >= result_base[1] * 1.9
 
-    def test_graphics_mode_unaffected_by_resolution_scaling(self):
-        """Graphics mode tiles don't scale with resolution."""
+    def test_graphics_mode_scales_in_whole_steps(self):
+        """Pixel art is only drawn at whole multiples of its size."""
         result_1x = TileDimensionCalculator.calculate_from_window((1280, 720), "graphics")
         result_2x = TileDimensionCalculator.calculate_from_window((2560, 1440), "graphics")
         result_4x = TileDimensionCalculator.calculate_from_window((5120, 2880), "graphics")
 
-        # All should be fixed at 64x64
-        assert result_1x == result_2x == result_4x == (64, 64)
+        assert result_1x == result_2x == (64, 64)
+        assert result_4x == (192, 192)
 
 
 class TestTileDimensionConsistency:

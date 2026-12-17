@@ -24,9 +24,9 @@ ones in use, see section 7 of ART_PLAN.md.)
   orbiting ring), red for aggressive (Hunter: a wireframe star or arrowhead;
   Virus: a spiky cluster; Inhibitor: crossed rings around a core; Admin Avatar:
   a large gem with a gold shard crown).
-- **The player** is a wide cyan diamond of light with a white core and a short
+- **The player** is a wide cut gem of cyan light with a white core and a short
   pixel trail: the only cyan figure on the map, and bolder than any other
-  non-boss figure.
+  non-boss figure. It stands in a white ring.
 - **Pickups come in two families**, in their glyph-mode resource colours
   (`game_rules.json`: cooling teal, CPU red, RAM cornflower blue, ghost violet,
   gateway gold). Nodes share one flat rhombus platform of light with their symbol
@@ -51,9 +51,18 @@ ones in use, see section 7 of ART_PLAN.md.)
 - **Walls are drawn by rule**, never generated: generated wall textures kept
   growing figures and icons.
 
+- **The player's ring** (`player_ring.py`, `overlays.player_ring`) is a white ring
+  on the floor under the player. It always means "you", so it never changes
+  colour and nothing else may have a ring.
+- **The player tile is drawn by `scripts/draw_player_sprite.py`** in this repo, not
+  by the art workspace. Run it again after installing a rebuilt set, or the old
+  narrow player comes back.
+
 ## 3. Rendering
 
-64 px tiles drawn at 1:1, and a separate 48 px set for compact mode. Flat cel
+64 px tiles drawn at 1:1, and a separate 48 px set for compact mode. Large windows draw both
+at whole multiples (2x at 4K; `TileDimensionCalculator.pixel_scale`), never at a
+fraction, so pixels stay even. Flat cel
 shading in two or three tones, light from the top left, a 1 px dark navy
 outline. (The robot set added a 1 px lit rim in the behaviour colour; the
 abstract constructs glow on their own and take no rim.) In the game each
@@ -68,8 +77,9 @@ disabled, none when unaware; `state_markers.py`) is the first. Vision cones and
 targeting zones are drawn under the sprites, stronger the more urgent the
 state, with an edge where they meet open floor (`overlays`). Pickups share one
 pale halo (`pickup_tint`), so red or orange ones are not read as enemies; code
-hacks add one to six pips per colour. Damage shows as a white bar, never as a
-tint on the sprite. The Reduced Motion setting stills halos, idle frames and the
+hacks add one to six pips per colour. Damage shows as a white bar and a rising
+number (`hit_feedback.py`), never as a tint on the sprite. Movement arrows are joined
+by dots, so a path can be told from one that crosses it. The Reduced Motion setting stills halos, idle frames and the
 trace frame, and High-Vis Cones uses `vision_cones_high_contrast`.
 The player and the Admin have four idle frames (`*_f0..3.png`), drawn
 by rule from the finished tile in the art workspace (`idle_frames.py`). Each

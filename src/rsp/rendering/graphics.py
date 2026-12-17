@@ -14,6 +14,7 @@ from rsp.core.config import GameConfig
 from rsp.core.data import GameData
 from rsp.entities.base import Colors, EnemyState, Position, TargetingMode
 from rsp.rendering.base import MapRendererBase, can_render_at_position
+from rsp.rendering.hit_feedback import HitFeedback, number_cells
 from rsp.rendering.overlay_rules import (
     arrow_color,
     arrow_rect,
@@ -23,10 +24,12 @@ from rsp.rendering.overlay_rules import (
     health_bar_rects,
     merge_vision_cones,
     open_sides,
+    path_dots,
     trace_vignette_alpha,
     vignette_bands,
     vision_rank,
 )
+from rsp.rendering.player_ring import ring_alpha, ring_rect, ring_size
 from rsp.rendering.sprite_glow import glow_dest, glow_pulse
 from rsp.rendering.state_markers import marker_kind, marker_rect, pip_rect
 from rsp.rendering.terrain_tiles import blind_join_key, wall_join_key
@@ -42,6 +45,11 @@ CONE_STATES = ("unaware", "alert", "hostile")
 
 class GraphicsMapRenderer(MapRendererBase):
     """Renders the game map using SDL sprites/textures."""
+
+    def __init__(self, tile_manager=None, context=None, settings=None):
+        """See MapRendererBase; also keeps the hit numbers between frames."""
+        super().__init__(tile_manager=tile_manager, context=context, settings=settings)
+        self.hit_feedback = HitFeedback()
 
     def _setting(self, name: str) -> bool:
         """Whether a yes/no player setting is on."""
@@ -145,6 +153,9 @@ class GraphicsMapRenderer(MapRendererBase):
             logging.warning("render_sprites_layer called but graphics mode not available")
             return
 
+        # A window resized or moved to another display may need bigger tiles
+        self.tile_manager.check_and_handle_resize()
+
         renderer = self.context.sdl_renderer
         camera_offset = self._calculate_camera_offset(game.player, game)
         vision_range = game.player.get_vision_range()
@@ -234,6 +245,9 @@ class GraphicsMapRenderer(MapRendererBase):
 
         # LAYER 1C: Targeting range and blast area, also under every sprite
         self._render_targeting_zones(game, camera_offset)
+
+        # LAYER 1D: The ring that marks the player, on the floor under every figure
+        self._render_player_ring(game, camera_offset)
 
         # LAYER 2A: Render item sprites with tinting for tintable items
         # Code hacks
@@ -538,6 +552,25 @@ class GraphicsMapRenderer(MapRendererBase):
         for kind, tile_rect in markers:
             self._draw_state_marker(renderer, kind, tile_rect)
 
+    def _render_player_ring(self, game, camera_offset: Position):
+        """Draw the white ring (player_ring.py) under the player."""
+        player = game.player
+        if not self._is_in_viewport(player.x, player.y, camera_offset):
+            return
+        tile_rect = self._get_tile_rect(*self._world_to_console(player.x, player.y, camera_offset))
+        self._draw_player_ring(self.context.sdl_renderer, tile_rect)
+
+    def _draw_player_ring(self, renderer, tile_rect):
+        """Draw the ring round a tile, in scale with a tile drawn at another size."""
+        texture = self.tile_manager.get_player_ring()
+        if texture is None:
+            return
+        cfg = self.tile_manager.tile_mappings["overlays"]["player_ring"]
+        full = self.tile_manager.tile_width
+        size = tuple(round(s * tile_rect[2] / full) for s in ring_size(full, cfg))
+        texture.alpha_mod = ring_alpha(time.time(), cfg, self._setting("reduced_motion"))
+        renderer.copy(texture, dest=ring_rect(tile_rect, size, cfg))
+
     def _draw_health_bar(self, tile_rect, share: float):
         """A damaged enemy's CPU left, as a white bar along its tile's bottom. The
         sprite keeps its colour: a red tint made yellow enemies look orange."""
@@ -580,14 +613,48 @@ class GraphicsMapRenderer(MapRendererBase):
         # Render enemy movement prediction sprites
         self._render_movement_prediction(game, camera_offset, vision_range)
 
-        # Red frame round the map view as trace climbs
-        self._render_trace_vignette(game)
+        # Red frame round the map view as trace climbs, or when the player is hit
+        now = time.time()
+        self.hit_feedback.observe(game, now)
+        self._render_trace_vignette(game, self.hit_feedback.player_flash(now))
 
         # Render targeting cursor for look mode or targeting mode
         self._render_targeting_cursor(game, camera_offset)
 
         # Render mouse hover highlight (if not in special modes)
         self._render_hover_highlight(game, camera_offset)
+
+        # CPU lost or gained, over everything else on the map
+        self._render_hit_numbers(camera_offset, now)
+
+    def _render_hit_numbers(self, camera_offset: Position, now: float):
+        """Draw the numbers of hit_feedback.py, rising from their tile and fading
+        near the end. With Reduced Motion they stay in place."""
+        still = self._setting("reduced_motion")
+        stacked = {}
+        rects = []
+        for hit in self.hit_feedback.active(now):
+            if not self._is_in_viewport(hit.x, hit.y, camera_offset):
+                continue
+            x, y, w, h = self._get_tile_rect(*self._world_to_console(hit.x, hit.y, camera_offset))
+            cell = max(2, h // 16)
+            row = stacked.get((hit.x, hit.y), 0)
+            stacked[(hit.x, hit.y)] = row + 1
+            rise = 0 if still else round(h * 0.6 * hit.progress)
+            cells, width = number_cells(hit.text)
+            left = x + (w - width * cell) // 2
+            top = y - 5 * cell - rise - row * 7 * cell  # just above the tile
+            alpha = min(1.0, (1 - hit.progress) * 3)
+            squares = [(left + cx * cell, top + cy * cell) for cx, cy in cells]
+            # A dark outline first, so the number reads on any floor or cone
+            edge = max(1, cell // 2)
+            size = cell + 2 * edge
+            rects += [
+                ((sx - edge, sy - edge, size, size), Colors.BLACK, alpha) for sx, sy in squares
+            ]
+            rects += [((sx, sy, cell, cell), hit.color, alpha) for sx, sy in squares]
+        if rects:
+            self._fill_rects(rects)
 
     def _map_view_rect(self) -> tuple[int, int, int, int] | None:
         """Pixel rect of the visible map view: from the first map row down to the
@@ -601,14 +668,17 @@ class GraphicsMapRenderer(MapRendererBase):
         bottom = window_height * GameConfig.PANEL_Y() // GameConfig.SCREEN_HEIGHT
         return (0, top, right, bottom - top)
 
-    def _render_trace_vignette(self, game):
+    def _render_trace_vignette(self, game, hit_flash: float = 0.0):
         """A pulsing red frame round the map view once trace passes the configured
         start (overlay_rules.trace_vignette_alpha), so a high trace reads as urgent
-        without tinting the map itself."""
+        without tinting the map itself. hit_flash (0 to 1) lights the same frame
+        for a moment when the player is hit, unless Reduced Motion is on."""
         cfg = self.tile_manager.tile_mappings["overlays"]["trace_vignette"]
         if self._setting("reduced_motion"):
             cfg = {**cfg, "pulse_low": 1.0}  # steady, at full strength
         alpha = trace_vignette_alpha(game.player.trace_level, time.time(), cfg)
+        if not self._setting("reduced_motion"):
+            alpha = max(alpha, round(cfg["hit_alpha"] * hit_flash))
         if alpha <= 0:
             return
         rect = self._map_view_rect()
@@ -678,6 +748,7 @@ class GraphicsMapRenderer(MapRendererBase):
             viewport_height=viewport_height,
             viewport_pixel_width=screen_pixel_width,
             viewport_pixel_height=screen_pixel_height,
+            origin_y=self._grid_to_pixel(0, GameConfig.STATUS_BAR_HEIGHT())[1],
         )
 
     def _draw_outline_box(
@@ -1028,6 +1099,25 @@ class GraphicsMapRenderer(MapRendererBase):
                     tiles.append((world_x, world_y))
         return tiles
 
+    def _draw_path_dots(self, enemy, next_positions, camera_offset: Position):
+        """Dots from the enemy through its next moves (overlay_rules.path_dots)."""
+        arrows = self.tile_manager.tile_mappings["overlays"]["arrows"]
+        state_color = self._get_vision_overlay_color(enemy.state)
+        dots = []
+        previous = enemy.position
+        for step, point in enumerate(next_positions):
+            if self._is_in_viewport(previous.x, previous.y, camera_offset) and (
+                self._is_in_viewport(point.x, point.y, camera_offset)
+            ):
+                start, end = (
+                    self._get_tile_rect(*self._world_to_console(p.x, p.y, camera_offset))
+                    for p in (previous, point)
+                )
+                color = arrow_color(state_color, step, arrows)
+                dots += [(dot, color, 0.9) for dot in path_dots(start, end, arrows["dot"])]
+            previous = point
+        self._fill_rects(dots)
+
     def _render_movement_prediction(self, game, camera_offset: Position, vision_range: int):
         """Render next 3 predicted moves for all moving enemies using directional arrow sprites."""
         renderer = self.context.sdl_renderer
@@ -1045,6 +1135,7 @@ class GraphicsMapRenderer(MapRendererBase):
 
                 # Use enemy's current position as the "from" position for the first arrow
                 prev_pos = enemy.position
+                self._draw_path_dots(enemy, next_positions, camera_offset)
 
                 for i, point in enumerate(next_positions):
                     # Skip rendering arrow if there's a character (player or enemy) at this position

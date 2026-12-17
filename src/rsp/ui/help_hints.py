@@ -359,6 +359,35 @@ def get_menu_help_compact(context: InputContext, mapper: InputMapper | None = No
 
 
 # ============================================================================
+# IN-GAME MODE HINTS (one line under the exploits)
+# ============================================================================
+
+
+def _get_cursor_hint(device: InputDeviceType | None = None) -> str:
+    """Keys that move a cursor on the map, for the current device."""
+    device = device or get_last_device()
+    if device == InputDeviceType.GAMEPAD:
+        return "Stick"
+    return "\u2191\u2193\u2190\u2192"
+
+
+def get_targeting_hint(exploit_name: str, mapper: InputMapper | None = None) -> str:
+    """Hint line while aiming an exploit."""
+    confirm = get_confirm_hint_for_device(InputContext.TARGETING, mapper=mapper)
+    cancel = get_cancel_hint_for_device(InputContext.TARGETING, mapper=mapper)
+    return (
+        f" TARGETING {exploit_name}  Move: {_get_cursor_hint()}  "
+        f"Fire: {confirm}  Cancel: {cancel} "
+    )
+
+
+def get_look_mode_hint(mapper: InputMapper | None = None) -> str:
+    """Hint line in look mode."""
+    cancel = get_cancel_hint_for_device(InputContext.LOOK_MODE, mapper=mapper)
+    return f" LOOK MODE  Move: {_get_cursor_hint()}  Exit: {cancel} "
+
+
+# ============================================================================
 # ACHIEVEMENT POPUP HINTS
 # ============================================================================
 

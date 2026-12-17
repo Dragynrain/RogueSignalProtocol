@@ -17,6 +17,26 @@ from rsp.entities.base import Colors
 # Fallback color when no colors are provided
 FALLBACK_WHITE = Colors.PURE_WHITE
 
+# Particle sizes are given for a tile this wide
+SIZE_TILE = 64
+
+# A shockwave is a ring of this many square blocks
+SHOCKWAVE_BLOCKS = 40
+
+
+@dataclass
+class Shockwave:
+    """A ring that opens from a destroyed enemy's tile, with a flash at its start."""
+
+    x: float
+    y: float
+    color: tuple[int, int, int]
+    birth_time: float
+
+    def progress(self, current_time: float) -> float:
+        """0 at birth, 1 or more when it is over."""
+        return (current_time - self.birth_time) / GameConfig.SHOCKWAVE_SECONDS()
+
 
 @dataclass
 class Particle:
@@ -26,13 +46,13 @@ class Particle:
     x: float
     y: float
 
-    # Velocity in pixels per second
+    # Velocity in tiles per second
     velocity_x: float
     velocity_y: float
 
     # Visual properties
     color: tuple[int, int, int]  # RGB
-    size: int  # Pixel size (3-5 pixels)
+    size: int  # Pixels on a SIZE_TILE px tile; grows with the tiles
 
     # Lifetime tracking
     birth_time: float
@@ -65,9 +85,11 @@ class ParticleSystem:
     def __init__(self):
         """Initialize the particle system."""
         self.particles: list[Particle] = []
+        self.shockwaves: list[Shockwave] = []
 
         # Physics constants from config
         self.gravity = GameConfig.PARTICLE_GRAVITY()
+        self.drag = GameConfig.PARTICLE_DRAG()
         self.update_count = 0
         self.last_update_time = 0
 
@@ -96,6 +118,11 @@ class ParticleSystem:
             # Caller should always provide colors - this indicates a bug
             logging.error("create_death_explosion called with empty colors list")
             colors = [FALLBACK_WHITE]
+
+        # The ring takes the enemy's brightest colour
+        self.shockwaves.append(
+            Shockwave(float(world_x), float(world_y), max(colors, key=sum), current_time)
+        )
 
         for _ in range(particle_count):
             # Random angle for radial burst
@@ -172,9 +199,15 @@ class ParticleSystem:
 
         # Remove dead particles
         self.particles = [p for p in self.particles if p.is_alive(current_time)]
+        self.shockwaves = [s for s in self.shockwaves if s.progress(current_time) < 1]
+        slowdown = math.exp(-self.drag * max(0.0, delta_time))
 
         # Update living particles
         for particle in self.particles:
+            # The burst opens fast and then hangs
+            particle.velocity_x *= slowdown
+            particle.velocity_y *= slowdown
+
             # Apply gravity to vertical velocity
             particle.velocity_y += self.gravity * delta_time
 
@@ -193,9 +226,12 @@ class ParticleSystem:
         viewport_height: int,
         viewport_pixel_width: int,
         viewport_pixel_height: int,
+        origin_y: int = 0,
     ) -> None:
         """
-        Render all particles using SDL primitives.
+        Render all shockwaves and particles using SDL primitives.
+
+        A particle at world position (x, y) is drawn round the centre of that tile.
 
         Args:
             sdl_renderer: SDL renderer object
@@ -207,8 +243,18 @@ class ParticleSystem:
             viewport_height: Viewport height in tiles
             viewport_pixel_width: Viewport width in pixels
             viewport_pixel_height: Viewport height in pixels
+            origin_y: Pixel row where the first map row starts (below the status bar)
         """
         current_time = time.time()
+        self._render_shockwaves(
+            sdl_renderer,
+            lambda x, y: (
+                round((x - camera_offset_x + 0.5) * tile_width),
+                round((y - camera_offset_y + 0.5) * tile_height) + origin_y,
+            ),
+            tile_width,
+            current_time,
+        )
 
         # Calculate viewport boundaries in world coordinates
         viewport_left = camera_offset_x
@@ -230,12 +276,14 @@ class ParticleSystem:
                 continue
 
             # Convert world coordinates to screen pixels
-            screen_x = int((particle.x - camera_offset_x) * tile_width)
-            screen_y = int((particle.y - camera_offset_y) * tile_height)
+            size = max(1, round(particle.size * tile_width / SIZE_TILE))
+            screen_x = round((particle.x - camera_offset_x + 0.5) * tile_width - size / 2)
+            screen_y = round((particle.y - camera_offset_y + 0.5) * tile_height - size / 2)
+            screen_y += origin_y
 
             # Clamp to viewport boundaries (particles stop at edges)
-            screen_x = max(0, min(viewport_pixel_width - particle.size, screen_x))
-            screen_y = max(0, min(viewport_pixel_height - particle.size, screen_y))
+            screen_x = max(0, min(viewport_pixel_width - size, screen_x))
+            screen_y = max(0, min(viewport_pixel_height - size, screen_y))
 
             # Get current alpha for fade-out effect
             alpha = particle.get_alpha(current_time)
@@ -254,7 +302,7 @@ class ParticleSystem:
 
             # Draw particle as filled rectangle
             # SDL fill_rect takes a tuple: (x, y, width, height)
-            particle_rect = (screen_x, screen_y, particle.size, particle.size)
+            particle_rect = (screen_x, screen_y, size, size)
             sdl_renderer.fill_rect(particle_rect)
 
             # Restore original blend mode
@@ -267,9 +315,40 @@ class ParticleSystem:
                 f"Particle render: {particles_rendered} rendered, {particles_culled} culled"
             )
 
+    def _render_shockwaves(self, sdl_renderer, to_pixels, tile_width: int, current_time: float):
+        """Draw each shockwave: a white flash on the tile that shrinks at once, and
+        a ring of blocks that opens and fades."""
+        waves = [(s, s.progress(current_time)) for s in self.shockwaves]
+        waves = [(s, p) for s, p in waves if 0 <= p < 1]
+        if not waves:
+            return
+        from tcod.sdl.render import BlendMode
+
+        original_blend = sdl_renderer.draw_blend_mode
+        sdl_renderer.draw_blend_mode = BlendMode.BLEND
+        block = max(2, tile_width // 8)
+        for wave, progress in waves:
+            cx, cy = to_pixels(wave.x, wave.y)
+            if progress < 0.35:
+                half = round(tile_width * 0.75 * (1 - progress / 0.35))
+                sdl_renderer.draw_color = (*FALLBACK_WHITE, 230)
+                sdl_renderer.fill_rect((cx - half, cy - half // 2, 2 * half, half))
+                sdl_renderer.fill_rect((cx - half // 2, cy - half, half, 2 * half))
+            # Fast at first, then easing out
+            opened = 1 - (1 - progress) ** 2
+            radius = opened * GameConfig.SHOCKWAVE_RADIUS() * tile_width
+            sdl_renderer.draw_color = (*wave.color, round(255 * (1 - progress)))
+            for i in range(SHOCKWAVE_BLOCKS):
+                angle = 2 * math.pi * i / SHOCKWAVE_BLOCKS
+                x = round(cx + math.cos(angle) * radius - block / 2)
+                y = round(cy + math.sin(angle) * radius - block / 2)
+                sdl_renderer.fill_rect((x, y, block, block))
+        sdl_renderer.draw_blend_mode = original_blend
+
     def clear(self) -> None:
-        """Clear all particles (useful for game state transitions)."""
+        """Clear all effects (useful for game state transitions)."""
         self.particles.clear()
+        self.shockwaves.clear()
 
     def get_particle_count(self) -> int:
         """Get the current number of active particles."""

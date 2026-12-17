@@ -178,7 +178,9 @@ class GameRenderer:
             # Get input mapper for dynamic button hints
             input_mapper = game.get_input_mapper()
 
-            game.dialogue_state.show(create_death_dialogue(input_mapper))
+            game.dialogue_state.show(
+                create_death_dialogue(input_mapper, game.death_handler.death_event)
+            )
             game.pending_death_dialogue = False
             # Note: Death sounds are played once in PlayerDeathHandler, not here
 
@@ -368,12 +370,18 @@ class GameRenderer:
             # Render dialogue overlays and achievement popups
             self._render_dialogue_and_popups(console, game)
 
+            # LAYER 4: Particle effects go over everything, UI included, but under
+            # an open dialogue, whose text they would cover
+            dialogue_open = game.dialogue_state.is_active()
+            if dialogue_open:
+                self.graphics_renderer.render_particles_layer(game)
+
             # Convert console to texture and overlay on top of sprites
             console_texture = self.context.console_render.render(console)
             self.context.sdl_renderer.copy(console_texture)
 
-            # LAYER 4: Render particle effects over EVERYTHING (including UI)
-            self.graphics_renderer.render_particles_layer(game)
+            if not dialogue_open:
+                self.graphics_renderer.render_particles_layer(game)
 
             # Present final frame
             self.context.sdl_renderer.present()

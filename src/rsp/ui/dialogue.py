@@ -36,7 +36,7 @@ from rsp.utils.story import StoryFragmentManager
 # ============================================================================
 
 # Dialogue box dimensions
-DIALOGUE_BOX_HEIGHT = 14  # Height to accommodate wrapped text
+DIALOGUE_FRAME_ROWS = 6  # Border, title and gap above the text; gap, options and border below
 
 # Story progression tiers (fragment count thresholds)
 STORY_TIER_BEGINNER = 4  # 0-4 fragments
@@ -274,7 +274,21 @@ class UnifiedRenderer:
         # Use 50 characters for dialogue boxes - centered and readable without being too wide
         # Messages will wrap nicely within this width
         box_width = min(50, console.width - 4)  # Leave 2 char margin
-        box_height = DIALOGUE_BOX_HEIGHT  # Increased height to accommodate wrapped text
+
+        # Format message with format_data
+        def _format_message():
+            return dialogue.message.format(**dialogue.format_data)
+
+        formatted_message = GameErrorHandler.handle_safe_operation(
+            _format_message,
+            "dialogue_format",
+            dialogue.message,  # fallback to unformatted message
+            "Failed to format dialogue message",
+        )
+
+        # As tall as the wrapped text needs
+        text_rows = tcod.console.get_height_rect(box_width - 4, formatted_message)
+        box_height = min(console.height, text_rows + DIALOGUE_FRAME_ROWS)
 
         # Center the box
         box_x, box_y = CoordinateHelpers.center_box(
@@ -300,17 +314,6 @@ class UnifiedRenderer:
         # Render title (centered, ensure x doesn't go negative if title is too long)
         title_x = max(box_x + 1, box_x + (box_width - len(dialogue.title)) // 2)
         render_char_safe(console, title_x, box_y + 1, dialogue.title, fg=title_color, bg=bg_color)
-
-        # Format message with format_data
-        def _format_message():
-            return dialogue.message.format(**dialogue.format_data)
-
-        formatted_message = GameErrorHandler.handle_safe_operation(
-            _format_message,
-            "dialogue_format",
-            dialogue.message,  # fallback to unformatted message
-            "Failed to format dialogue message",
-        )
 
         # Render message (word-wrapped using TCOD's built-in wrapping)
         message_y = box_y + 3
@@ -531,12 +534,31 @@ def create_gateway_dialogue(current_level: int = 1, input_mapper=None) -> Dialog
         )
 
 
-def create_death_dialogue(input_mapper=None) -> DialogueBox:
+DEATH_CAUSES = {
+    "virus": "Virus",
+    "overheat": "Overheating",
+    "self_damage": "Your own exploit",
+    "combat": "Combat",
+}
+
+
+def _death_summary(event) -> str:
+    """What ended the run, where and when, from a DeathEvent."""
+    if event.source:
+        name = str(event.source).replace("_", " ")
+        killer = name if name[:1].isupper() else name.title()
+    else:
+        killer = DEATH_CAUSES.get(event.cause, event.cause.replace("_", " ").capitalize())
+    return f"Deleted by: {killer}\nLevel {event.level}, turn {event.turn}"
+
+
+def create_death_dialogue(input_mapper=None, event=None) -> DialogueBox:
     """
     Create death message dialogue with randomized story-contextual messages.
 
     Args:
         input_mapper: Optional InputMapper for dynamic button hints
+        event: Optional DeathEvent, for a line on what ended the run
 
     Returns:
         DialogueBox for death message
@@ -549,6 +571,10 @@ def create_death_dialogue(input_mapper=None) -> DialogueBox:
         if death_messages
         else "Your consciousness failed to escape the network and has been purged from existence. Other subjects will try again..."
     )
+    if event is not None:
+        # Doubled braces: the dialogue formats its message
+        summary = _death_summary(event).replace("{", "{{").replace("}", "}}")
+        message = f"{message}\n\n{summary}"
 
     return DialogueBox(
         title="CONSCIOUSNESS PURGED",

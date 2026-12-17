@@ -680,12 +680,36 @@ class GameConfig:
             return cls.TILE_SIZE_COMPACT()
         return cls.TILE_SIZE_NORMAL()
 
+    @classmethod
+    def TILE_SCALE_WINDOW(cls):
+        """Window (width, height) in pixels per whole step of tile scale."""
+        cls._ensure_loaded()
+        return cls._get_required("rendering.tile_scale_window")
+
     # Particle system configuration
     @classmethod
     def PARTICLE_GRAVITY(cls):
         """Get particle gravity from config."""
         cls._ensure_loaded()
         return cls._get_required("particles.gravity")
+
+    @classmethod
+    def PARTICLE_DRAG(cls):
+        """Get particle drag (exponential, per second) from config."""
+        cls._ensure_loaded()
+        return cls._get_required("particles.drag")
+
+    @classmethod
+    def SHOCKWAVE_SECONDS(cls):
+        """Get how long a death shockwave lasts from config."""
+        cls._ensure_loaded()
+        return cls._get_required("particles.shockwave_seconds")
+
+    @classmethod
+    def SHOCKWAVE_RADIUS(cls):
+        """Get a death shockwave's final radius in tiles from config."""
+        cls._ensure_loaded()
+        return cls._get_required("particles.shockwave_radius")
 
     @classmethod
     def PARTICLE_COUNT_DEFAULT(cls):

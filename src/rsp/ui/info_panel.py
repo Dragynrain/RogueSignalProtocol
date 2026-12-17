@@ -21,7 +21,7 @@ import tcod
 from rsp.core.config import GameConfig
 from rsp.core.data import GameData
 from rsp.core.errors import GameErrorHandler
-from rsp.entities.base import Colors
+from rsp.entities.base import Colors, EnemyState
 from rsp.ui.common import render_char_safe
 from rsp.ui.screen_utils import ScreenRenderingUtils
 from rsp.utils.unicode import GameGlyphs
@@ -388,8 +388,13 @@ class InfoProvider:
             detail_lines = entity_info["details"].split("\n")
             for detail_line in detail_lines:
                 wrapped_details = ScreenRenderingUtils.wrap_text(detail_line, 22)
+                color = Colors.WHITE
+                if detail_line.startswith("State:"):
+                    color = entity_info["color"]
+                    if color == Colors.ENEMY_HOSTILE:
+                        color = Colors.RED  # The map's red is too dark for text
                 for line in wrapped_details:
-                    lines.append({"text": line, "color": Colors.WHITE})
+                    lines.append({"text": line, "color": color})
 
         return {"title": entity_info["name"], "lines": lines, "color": entity_info["color"]}
 
@@ -443,6 +448,17 @@ class InfoProvider:
         return {"title": "INFO PANEL", "lines": lines, "color": Colors.GREEN}
 
     @staticmethod
+    def _awareness_line(enemies) -> dict[str, Any]:
+        """Are you hidden? One line, with the same ! and ? as the enemy badges."""
+        hunting = sum(1 for e in enemies if e.state == EnemyState.HOSTILE)
+        searching = sum(1 for e in enemies if e.state == EnemyState.ALERT)
+        if hunting:
+            return {"text": f"! Hunting you: {hunting}", "color": Colors.RED}
+        if searching:
+            return {"text": f"? Searching: {searching}", "color": Colors.ENEMY_ALERT}
+        return {"text": "Undetected", "color": Colors.GREEN}
+
+    @staticmethod
     def get_default_info(game) -> dict[str, Any]:
         """
         Get default info to display when nothing is hovered.
@@ -450,8 +466,8 @@ class InfoProvider:
         Shows:
         - Network level with name
         - Turn counter
-        - Trace level
         - Enemies remaining
+        - Whether any of them are hunting or searching for the player
         - Current streak (if any)
 
         Args:
@@ -493,10 +509,7 @@ class InfoProvider:
         if hasattr(game, "enemy_manager") and hasattr(game.enemy_manager, "enemies"):
             enemy_count = len(game.enemy_manager.enemies)
             lines.append({"text": f"Hostiles: {enemy_count}", "color": Colors.ORANGE})
-
-        # Add blank line before streaks
-        if lines:
-            lines.append({"text": "", "color": Colors.WHITE})
+            lines.append(InfoProvider._awareness_line(game.enemy_manager.enemies))
 
         # Current streak (if any)
         try:
@@ -599,7 +612,14 @@ class InfoPanelRenderer:
 
         # Render border with UI color
         InfoPanelRenderer._render_border(
-            console, panel_x, 0, panel_width, panel_height, info["title"], ui_color
+            console,
+            panel_x,
+            0,
+            panel_width,
+            panel_height,
+            info["title"],
+            ui_color,
+            joins_status_bar=game.settings.graphics_mode != "glyph",
         )
         if grown:
             InfoPanelRenderer._render_bottom_border(
@@ -654,6 +674,7 @@ class InfoPanelRenderer:
         height: int,
         title: str,
         ui_color=None,
+        joins_status_bar: bool = True,
     ):
         """
         Render bordered box with title for info panel.
@@ -690,7 +711,8 @@ class InfoPanelRenderer:
         # Side borders (no bottom border - SYSTEM LOG line serves as separator)
         for row_y in range(1, height):
             # Left side: check for T-intersection with status bar at row 1
-            if y + row_y == 1:
+            # (glyph mode draws the map there, so there is nothing to join)
+            if y + row_y == 1 and joins_status_bar:
                 # T-piece where status bar horizontal meets info panel left border (╣ points left)
                 # Lines from: LEFT (status bar), UP (border), DOWN (border)
                 render_char_safe(

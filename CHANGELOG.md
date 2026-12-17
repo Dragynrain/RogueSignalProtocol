@@ -2,6 +2,34 @@
 
 All notable changes to Rogue Signal Protocol will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- Numbers rise from whoever loses or gains CPU, and the map's edge flashes red when you are hit
+  (graphics mode).
+- CPU, heat, trace, and RAM each show a bar behind the text.
+- The info panel says whether you are undetected, searched for, or hunted.
+- Aiming an exploit and look mode show their keys on the bottom line.
+- The death screen says what deleted you, on which level and turn.
+
+### Changed
+- You stand out on the map: the player is a larger gem in a white ring that nothing else has.
+- Map tiles double in size on 4K displays. They used to stay at 64 pixels, half the intended size.
+  UI Scale: Compact shows more of the map.
+- Movement arrows are larger, and dots join them to their enemy.
+- Destroyed enemies burst where they stood, with a shockwave.
+- The log indents wrapped lines, shows repeated messages once with a count, and stays visible in
+  look mode.
+- Dialogue boxes fit their text.
+
+### Fixed
+- Explosions started a row above the enemy, flew off the map before they could be seen, and were
+  drawn over open dialogues.
+- The brightest sprite colors were left out of explosions.
+- On large displays the status bar covered the top of the map.
+- Ascension modifiers were cut off, and locked levels looked ticked.
+- Help labels were not centered over their sprites.
+
 ## [1.0.1] - 2026-06-01
 
 ### Changed

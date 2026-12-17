@@ -15,8 +15,9 @@ from rsp.core.config import GameConfig, GameSettings
 from rsp.entities.base import Colors
 from rsp.input.actions import InputAction, InputContext
 from rsp.ui.common import render_char_safe
+from rsp.ui.help_hints import get_controls_hub_help
 from rsp.ui.menu_base import BaseMenu
-from rsp.ui.screen_utils import ScrollableListManager
+from rsp.ui.screen_utils import ScreenRenderingUtils, ScrollableListManager
 from rsp.utils.colors import ColorManager
 
 # Ascension level names for display
@@ -324,7 +325,7 @@ class AscensionMenu(BaseMenu):
                 prefix = "  "
 
             # Lock indicator
-            lock = "" if is_unlocked else "[X]"
+            lock = "" if is_unlocked else "locked"
 
             # Level text
             level_text = f"{prefix}A{level:2d} {lock}"
@@ -365,16 +366,17 @@ class AscensionMenu(BaseMenu):
             mod_list = modifiers.split(", ")
             y = details_y + 1
             for mod in mod_list:
-                if y < box["bottom"] - 4:  # Leave room for controls
-                    render_char_safe(
-                        console,
-                        details_x,
-                        y,
-                        f"- {mod[:max_width - 2]}",
-                        fg=Colors.CYAN,
-                        bg=Colors.BLACK,
-                    )
-                    y += 1
+                for i, line in enumerate(ScreenRenderingUtils.wrap_text(mod, max_width - 2)):
+                    if y < box["bottom"] - 4:  # Leave room for controls
+                        render_char_safe(
+                            console,
+                            details_x,
+                            y,
+                            f"{'- ' if i == 0 else '  '}{line}",
+                            fg=Colors.CYAN,
+                            bg=Colors.BLACK,
+                        )
+                        y += 1
 
     def _render_controls(self, console: tcod.console.Console, box: dict) -> None:
         """Render control hints."""
@@ -383,11 +385,8 @@ class AscensionMenu(BaseMenu):
         if self.view_only:
             # View-only mode: only show close controls
             controls = "N/Esc: Close" if not box["use_background_layout"] else "B: Close"
-        elif box["use_background_layout"]:
-            controls = "D-pad:Nav Enter:Select"
         else:
-            # Shortened to fit within 50-char box (was overlapping frame)
-            controls = "Arrows:Nav | Enter:Select | Esc:Back"
+            controls = get_controls_hub_help(box["use_background_layout"])
 
         render_char_safe(
             console,

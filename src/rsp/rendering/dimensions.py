@@ -50,18 +50,27 @@ class TileDimensionCalculator:
         - Normal: 64x64 tiles (default, best for desktop monitors)
         - Compact: 48x48 tiles (better for handhelds like Steam Deck)
 
-        Sprites are scaled from 512x512 to the target tile size.
+        Both are multiplied by pixel_scale, so a 4K display shows the same
+        part of the map as a 1080p one instead of half-size sprites.
 
         Args:
-            window_width: Window width in pixels (unused, kept for API compatibility)
-            window_height: Window height in pixels (unused, kept for API compatibility)
+            window_width: Window width in pixels
+            window_height: Window height in pixels
             ui_scale: "compact" or "normal"
 
         Returns:
-            Tuple of (tile_width, tile_height) based on ui_scale
+            Tuple of (tile_width, tile_height) based on ui_scale and the window
         """
         tile_size = GameConfig.get_tile_size_for_scale(ui_scale)
+        tile_size *= TileDimensionCalculator.pixel_scale(window_width, window_height)
         return (tile_size, tile_size)
+
+    @staticmethod
+    def pixel_scale(window_width: int, window_height: int) -> int:
+        """Whole-number tile scale for a window, at least 1. Whole steps only:
+        pixel art scaled by a fraction gets uneven pixels."""
+        base_width, base_height = GameConfig.TILE_SCALE_WINDOW()
+        return max(1, min(window_width // base_width, window_height // base_height))
 
     @staticmethod
     def _calc_glyph_mode(window_width: int, window_height: int) -> tuple[int, int]:

@@ -84,46 +84,30 @@ class GraphicalHelpMenu(BaseInputHandler):
         heading = "MAP SYMBOLS:"
         text_lines.append((utils.center_x(heading), y, heading, Colors.CYAN))
 
-        # Row 1 labels (2 lines down from heading, sprites 2 lines after that)
-        # Sprite columns at x=21, 40, 59 (middle column centered at screen center)
-        row1_label_y = y + 2
-        text_lines.append((18, row1_label_y, "Player", Colors.WHITE))
-        text_lines.append((19, row1_label_y + 1, "(you)", Colors.LIGHT_GRAY))
-
-        text_lines.append((38, row1_label_y, "Floor", Colors.LIGHT_GRAY))
-        text_lines.append((36, row1_label_y + 1, "Walkable", Colors.LIGHT_GRAY))
-
-        text_lines.append((57, row1_label_y, "Wall", Colors.WHITE))
-        text_lines.append((55, row1_label_y + 1, "Blocking", Colors.LIGHT_GRAY))
-
-        # Row 2 labels (8 lines down from row 1 labels)
-        row2_label_y = row1_label_y + 8
-        text_lines.append((16, row2_label_y, "Blind Spot", Colors.ELECTRIC_PURPLE))
-        text_lines.append((16, row2_label_y + 1, "Hide & +10!", Colors.YELLOW))
-
-        text_lines.append((37, row2_label_y, "Gateway", Colors.CYAN))
-        text_lines.append((38, row2_label_y + 1, "Exit", Colors.LIGHT_GRAY))
-
-        text_lines.append((53, row2_label_y, "Data Fragment", Colors.CYAN))
-        text_lines.append((57, row2_label_y + 1, "Story", Colors.LIGHT_GRAY))
-
-        # Build sprites with calculated y positions (sprites are 2 lines below their labels)
-        # Centered layout: left=21, middle=40 (screen center), right=59
-        row1_sprite_y = row1_label_y + 2
-        row2_sprite_y = row2_label_y + 2
-        sprites = [
-            # Row 1: Player, Floor, Wall
-            ("player", 21, row1_sprite_y, 1.0),
-            ("floor", 40, row1_sprite_y, 1.0),
-            ("wall", 59, row1_sprite_y, 1.0),
-            # Row 2: Blind Spot, Gateway, Story Fragment
-            ("blind_spot", 21, row2_sprite_y, 1.0),
-            ("gateway", 40, row2_sprite_y, 1.0),
-            ("story_fragment", 59, row2_sprite_y, 1.0),
+        # Two rows of three symbols. Each label and its sprite share a centre column.
+        rows = [
+            [
+                ("player", "Player", Colors.WHITE, "(you)", Colors.LIGHT_GRAY),
+                ("floor", "Floor", Colors.LIGHT_GRAY, "Walkable", Colors.LIGHT_GRAY),
+                ("wall", "Wall", Colors.WHITE, "Blocking", Colors.LIGHT_GRAY),
+            ],
+            [
+                ("blind_spot", "Blind Spot", Colors.ELECTRIC_PURPLE, "Hide & +10!", Colors.YELLOW),
+                ("gateway", "Gateway", Colors.CYAN, "Exit", Colors.LIGHT_GRAY),
+                ("story_fragment", "Data Fragment", Colors.CYAN, "Story", Colors.LIGHT_GRAY),
+            ],
         ]
+        sprites = []
+        for label_y, row in zip((y + 2, y + 8), rows, strict=True):
+            for column, (sprite, name, color, note, note_color) in zip(
+                (21, 40, 59), row, strict=True
+            ):
+                text_lines.append((column - len(name) // 2, label_y, name, color))
+                text_lines.append((column - len(note) // 2, label_y + 1, note, note_color))
+                sprites.append((sprite, column, label_y + 2, 1.0))
 
         # Continue with OBJECTIVE & MECHANICS after map symbols
-        y = row2_label_y + 5  # Space after map symbols section (extra blank line)
+        y += 15  # Leaves a blank line under the sprites
         heading = "OBJECTIVE & MECHANICS:"
         text_lines.append((utils.center_x(heading), y, heading, Colors.CYAN))
 
@@ -183,6 +167,7 @@ class GraphicalHelpMenu(BaseInputHandler):
         return {
             "title": "MAP, OBJECTIVE, & CONTROLS",
             "sprites": sprites,
+            "sprites_centered": True,
             "text_lines": text_lines,
         }
 
@@ -213,13 +198,13 @@ class GraphicalHelpMenu(BaseInputHandler):
         sprites = [
             # LEFT COLUMN - Power-ups
             ("codehack", left_sprite_x, 8, 1.0),
-            ("exploit", left_sprite_x, 13, 1.0),
-            ("cpu_node", left_sprite_x, 18, 1.0),
-            ("cooling_node", left_sprite_x, 23, 1.0),
-            ("ghost_node", left_sprite_x, 28, 1.0),
-            ("cpu_upgrade", left_sprite_x, 33, 1.0),
-            ("ram_upgrade", left_sprite_x, 38, 1.0),
-            ("cooling_upgrade", left_sprite_x, 43, 1.0),
+            ("exploit", left_sprite_x, 12, 1.0),
+            ("cpu_node", left_sprite_x, 16, 1.0),
+            ("cooling_node", left_sprite_x, 20, 1.0),
+            ("ghost_node", left_sprite_x, 24, 1.0),
+            ("cpu_upgrade", left_sprite_x, 31, 1.0),
+            ("ram_upgrade", left_sprite_x, 35, 1.0),
+            ("cooling_upgrade", left_sprite_x, 39, 1.0),
         ]
 
         # RIGHT COLUMN - Enemy sprites (more spacing between enemies)
@@ -237,30 +222,30 @@ class GraphicalHelpMenu(BaseInputHandler):
         text_lines.append((left_text_x, 8, "Code Patch", Colors.ELECTRIC_PURPLE))
         text_lines.append((left_text_x, 9, "Random stat bonus", Colors.LIGHT_GRAY))
 
-        text_lines.append((left_text_x, 13, "Exploit", self.NEON_PINK))
-        text_lines.append((left_text_x, 14, "Combat/utility tool", Colors.LIGHT_GRAY))
+        text_lines.append((left_text_x, 12, "Exploit", self.NEON_PINK))
+        text_lines.append((left_text_x, 13, "Combat/utility tool", Colors.LIGHT_GRAY))
 
         # Nodes
-        text_lines.append((left_text_x, 18, "CPU Node", Colors.RED))
-        text_lines.append((left_text_x, 19, "+20 HP restore", Colors.LIGHT_GRAY))
+        text_lines.append((left_text_x, 16, "CPU Node", Colors.RED))
+        text_lines.append((left_text_x, 17, "+20 HP restore", Colors.LIGHT_GRAY))
 
-        text_lines.append((left_text_x, 23, "Cooling Node", Colors.CYAN))
-        text_lines.append((left_text_x, 24, "-20 heat", Colors.LIGHT_GRAY))
+        text_lines.append((left_text_x, 20, "Cooling Node", Colors.CYAN))
+        text_lines.append((left_text_x, 21, "-20 heat", Colors.LIGHT_GRAY))
 
-        text_lines.append((left_text_x, 28, "Ghost Node", Colors.ELECTRIC_PURPLE))
-        text_lines.append((left_text_x, 29, "-20% trace (blind spot)", Colors.LIGHT_GRAY))
+        text_lines.append((left_text_x, 24, "Ghost Node", Colors.ELECTRIC_PURPLE))
+        text_lines.append((left_text_x, 25, "-20% trace (blind spot)", Colors.LIGHT_GRAY))
 
         # Upgrades
-        text_lines.append((left_text_x, 31, "PERMANENT UPGRADES:", Colors.CYAN))
+        text_lines.append((left_text_x, 29, "PERMANENT UPGRADES:", Colors.CYAN))
 
-        text_lines.append((left_text_x, 33, "CPU Upgrade", Colors.ELECTRIC_BLUE))
-        text_lines.append((left_text_x, 34, "+20 max CPU", Colors.YELLOW))
+        text_lines.append((left_text_x, 31, "CPU Upgrade", Colors.ELECTRIC_BLUE))
+        text_lines.append((left_text_x, 32, "+20 max CPU", Colors.YELLOW))
 
-        text_lines.append((left_text_x, 38, "RAM Upgrade", Colors.ELECTRIC_BLUE))
-        text_lines.append((left_text_x, 39, "+4 RAM", Colors.YELLOW))
+        text_lines.append((left_text_x, 35, "RAM Upgrade", Colors.ELECTRIC_BLUE))
+        text_lines.append((left_text_x, 36, "+4 RAM", Colors.YELLOW))
 
-        text_lines.append((left_text_x, 43, "Cooling Upgrade", Colors.ELECTRIC_BLUE))
-        text_lines.append((left_text_x, 44, "+20 heat tolerance", Colors.YELLOW))
+        text_lines.append((left_text_x, 39, "Cooling Upgrade", Colors.ELECTRIC_BLUE))
+        text_lines.append((left_text_x, 40, "+20 heat tolerance", Colors.YELLOW))
 
         # RIGHT COLUMN - Enemies
         text_lines.append((right_text_x, 6, "ENEMIES:", Colors.CYAN))
@@ -300,7 +285,7 @@ class GraphicalHelpMenu(BaseInputHandler):
             ("!     Hostile, hunting you", self.ENEMY_HOSTILE),
             ("||    Disabled for now", disabled),
             ("White bar: CPU left", white),
-            ("(shown once damaged)", gray),
+            ("Number: CPU lost, gained", white),
             None,
             ("VISION CONES:", Colors.CYAN),
             ("Tiles an enemy can see", white),
@@ -314,8 +299,9 @@ class GraphicalHelpMenu(BaseInputHandler):
             ("Biggest arrow is next", gray),
         ]
         right = [
-            ("YOUR HALO:", Colors.CYAN),
-            ("Cyan: normal", Colors.CYAN),
+            ("YOU:", Colors.CYAN),
+            ("White ring: always you", white),
+            ("Cyan glow: normal", Colors.CYAN),
             ("Red: CPU, heat or trace", Colors.RED),
             ("  is critical", Colors.RED),
             ("Blue: invisible", Colors.INVISIBLE),
@@ -329,6 +315,7 @@ class GraphicalHelpMenu(BaseInputHandler):
             None,
             ("THE MAP:", Colors.CYAN),
             ("Red frame: trace over 75%", Colors.RED),
+            ("Red flash: you were hit", Colors.RED),
             ("Dim rooms: remembered", gray),
             ("Black: not explored yet", gray),
         ]
@@ -438,10 +425,6 @@ class GraphicalHelpMenu(BaseInputHandler):
 
         # Start with title
         y = 4
-        title = "GAMEPAD CONTROLS"
-        text_lines.append((utils.center_x(title), y, title, Colors.YELLOW))
-        y += 2
-
         # Note about customization
         note = "(Customizable in Controls)"
         text_lines.append((utils.center_x(note), y, note, Colors.LIGHT_GRAY))
@@ -552,6 +535,8 @@ class GraphicalHelpMenu(BaseInputHandler):
 
             if page.get("sprites_left_of_text"):
                 pixel_x = max(0, pixel_x - scaled_width - SPRITE_TEXT_GAP)
+            elif page.get("sprites_centered"):
+                pixel_x = max(0, pixel_x - scaled_width // 2)
 
             dest_rect = (pixel_x, pixel_y, scaled_width, scaled_height)
             renderer.copy(texture, dest=dest_rect)

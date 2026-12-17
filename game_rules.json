@@ -33,7 +33,9 @@
     "fallback_tile_width": 10,
     "fallback_tile_height": 16,
     "tile_size_normal": 64,
-    "tile_size_compact": 48
+    "tile_size_compact": 48,
+    "_comment_tile_scale": "Tiles are drawn 2x, 3x... once the window is that many times this wide and high.",
+    "tile_scale_window": [1700, 960]
   },
   "gameplay": {
     "default_player_ram": 8,
@@ -874,15 +876,19 @@
     "Starting Corporate Network infiltration..."
   ],
   "particles": {
-    "gravity": 300.0,
+    "_comment": "Speeds in tiles per second, sizes in pixels on a 64 px tile, times in seconds. drag is the share of speed lost per second (exponential), so the burst opens fast and then hangs.",
+    "gravity": 5.0,
+    "drag": 4.0,
     "default_particle_count": 80,
-    "velocity_min": 20,
-    "velocity_max": 70,
-    "upward_bias": 25,
-    "size_min": 10,
-    "size_max": 18,
-    "lifetime_min": 2.5,
-    "lifetime_max": 4.0,
+    "velocity_min": 3,
+    "velocity_max": 18,
+    "upward_bias": 2,
+    "size_min": 6,
+    "size_max": 14,
+    "lifetime_min": 0.5,
+    "lifetime_max": 1.3,
+    "shockwave_seconds": 0.45,
+    "shockwave_radius": 2.2,
     "color_variation": 40,
     "sprite_color_count": 10
   },

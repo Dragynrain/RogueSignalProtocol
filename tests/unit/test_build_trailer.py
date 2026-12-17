@@ -12,13 +12,16 @@ import pytest
 
 from scripts.build_trailer import (
     EditConfig,
+    _render_overlay_png,
     cta_layout,
     build_edit_decisions,
     build_timeline,
     ffmpeg_clip_args,
+    intro_filtergraph,
     music_filtergraph,
     time_before_label,
     timeline_durations,
+    with_intro,
 )
 
 
@@ -218,3 +221,44 @@ def test_cta_layout_without_art_centers_the_text():
     assert layout["art"] is None
     left, right = layout["text"]
     assert left == pytest.approx(1920 - right)
+
+
+# --- intro footage ----------------------------------------------------------
+
+
+def test_intro_shifts_the_music_ramp_and_the_length():
+    # 10s intro overlapping the cut by 0.8s: everything after it moves by 9.2s.
+    assert with_intro(20.0, 12.0, intro_seconds=10.0, transition=0.8) == (29.2, 21.2)
+    assert with_intro(20.0, None, intro_seconds=10.0, transition=0.8) == (29.2, None)
+
+
+def test_without_an_intro_nothing_moves():
+    assert with_intro(20.0, 12.0, intro_seconds=0.0, transition=0.8) == (20.0, 12.0)
+
+
+def test_intro_filtergraph_starts_the_transition_before_the_intro_ends():
+    fg = intro_filtergraph(intro_seconds=10.0, transition=0.8, fps=30)
+    assert "transition=pixelize:duration=0.8:offset=9.200" in fg
+    assert fg.endswith("[vout]")
+
+
+# --- captions ---------------------------------------------------------------
+
+CAPTIONS = [
+    "A coffee break cyberspace stealth roguelike",
+    "Raise too much trace and the Admin hunts you.",
+    "Permadeath. Die once and the save is gone.",
+]
+
+
+@pytest.mark.parametrize("text", CAPTIONS)
+def test_captions_fit_one_line_below_the_map(tmp_path, text):
+    """Two-line captions covered the bottom third of the map."""
+    from PIL import Image
+
+    out = tmp_path / "caption.png"
+    _render_overlay_png(text, out)
+    alpha = Image.open(out).getchannel("A")
+    left, top, right, bottom = alpha.getbbox()
+    assert (left, right, bottom) == (0, 1920, 1080)
+    assert top >= 1080 * 45 // 50  # the bottom panel starts at row 45 of 50

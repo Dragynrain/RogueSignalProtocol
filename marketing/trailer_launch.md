@@ -4,6 +4,24 @@ Everything needed to put `marketing/trailer_final.mp4` (35s, 1080p30) out into t
 
 The trailer opens with about 13 seconds of AI-generated video before the gameplay. That matters for two things below: YouTube's synthetic content checkbox, and which communities to skip.
 
+## 0. The December 2026 re-cut
+
+`trailer_final.mp4` was re-cut for the new graphics. Same length, opening, music and end card; all gameplay is new. The video on YouTube (`qHE5JH8n0I8`) is still the October one, and YouTube cannot swap the file of an existing video, so this needs a new upload:
+
+1. Upload with the fields below.
+2. Replace the old link in `docs/PRESSKIT.md`, `marketing/presskit/presskit.html`, and this file.
+3. Run `python scripts/build_presskit.py --youtube <new URL>` and attach the new zip to the latest GitHub release.
+4. Change the trailer link on the itch page, and upload the new screenshots from `docs/images/screenshots/` there.
+5. Set the old video to Unlisted, with the new link in its description.
+
+To cut it again:
+
+```
+python scripts/capture_trailer_footage.py --out marketing/capture
+python scripts/build_trailer.py marketing/capture --out marketing/trailer_final.mp4 --music music/level1_stealth.ogg --ramp-music music/level3_core.ogg --intro marketing/cinematic/cinematic_open_v1_1080p30.mp4
+python scripts/capture_screenshots.py
+```
+
 ---
 
 ## 1. YouTube
