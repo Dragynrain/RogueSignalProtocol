@@ -11,12 +11,12 @@ jobs:
     runs-on: windows-latest
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         lfs: true
 
     - name: Set up Python
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v7
       with:
         python-version: '3.12'
 
@@ -42,17 +42,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         lfs: true
 
     - name: Set up Python
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v7
       with:
         python-version: '3.12'
 
     - name: Install system dependencies
       run: |
+        # The runner image lists Microsoft's apt repo, which we do not use. When it
+        # is down, apt-get update fails and takes the whole job with it.
+        sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
         sudo apt-get update
         sudo apt-get install -y libsdl2-dev libsdl2-ttf-dev libsdl2-mixer-dev xvfb
 
@@ -79,17 +82,20 @@ jobs:
     needs: test-linux
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         lfs: true
 
     - name: Set up Python
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v7
       with:
         python-version: '3.12'
 
     - name: Install system dependencies
       run: |
+        # The runner image lists Microsoft's apt repo, which we do not use. When it
+        # is down, apt-get update fails and takes the whole job with it.
+        sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
         sudo apt-get update
         sudo apt-get install -y libsdl2-dev libsdl2-ttf-dev libsdl2-mixer-dev
 
@@ -192,7 +198,7 @@ jobs:
         echo "Binary smoke test passed - no immediate crash."
 
     - name: Upload Linux build artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: RogueSignalProtocol-Linux
         path: dist/
