@@ -22,7 +22,9 @@ tests stay headless.
 
 Run:
     .venv/Scripts/python.exe scripts/build_trailer.py marketing/capture \
-        --out marketing/trailer.mp4 --music music/level1_stealth.ogg
+        --out marketing/trailer_final.mp4 --music music/level1_stealth.ogg \
+        --ramp-music music/level3_core.ogg \
+        --intro marketing/cinematic/cinematic_open_v1_1080p30.mp4
 """
 
 import argparse
@@ -55,6 +57,7 @@ class EditConfig:
     ramp_label: str = "loud"  # beat where music crosses into the tension track
     crossfade: float = 2.0
     cta_seconds: float = 3.6
+    intro_transition: float = 0.8  # overlap between the intro and the first beat
 
 
 def _window_for(cfg: EditConfig, event_type: str) -> tuple:
@@ -143,6 +146,48 @@ def time_before_label(timeline: list[dict], label: str, cfg: EditConfig):
     return None
 
 
+def with_intro(total: float, ramp_at, intro_seconds: float, transition: float):
+    """(total length, music ramp time) once an intro that overlaps the cut by
+    `transition` seconds goes in front. No intro: unchanged."""
+    if not intro_seconds:
+        return total, ramp_at
+    shift = intro_seconds - transition
+    return round(total + shift, 3), None if ramp_at is None else round(ramp_at + shift, 3)
+
+
+def intro_filtergraph(intro_seconds: float, transition: float, fps: int) -> str:
+    """Video filtergraph that dissolves the intro (input 0) into the gameplay cut
+    (input 1) through big pixels, ending in [vout]."""
+    same = f"fps={fps},scale=1920:1080,setsar=1,format=yuv420p,settb=AVTB"
+    offset = intro_seconds - transition
+    return (
+        f"[0:v]{same}[a];[1:v]{same}[b];"
+        f"[a][b]xfade=transition=pixelize:duration={transition}:offset={offset:.3f}[vout]"
+    )
+
+
+def _video_seconds(path: Path) -> float:
+    """Length of a video's picture stream."""
+    out = subprocess.run(
+        [
+            shutil.which("ffprobe") or "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=duration",
+            "-of",
+            "csv=p=0",
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return float(out.stdout.strip())
+
+
 def ffmpeg_clip_args(
     frames_dir, start_frame: int, end_frame: int, fps: int, out_path, ffmpeg: str = "ffmpeg"
 ) -> list[str]:
@@ -162,6 +207,8 @@ def ffmpeg_clip_args(
         str(num_frames),
         "-c:v",
         "libx264",
+        "-crf",
+        "16",
         "-pix_fmt",
         "yuv420p",
         "-vf",
@@ -286,7 +333,9 @@ def _render_cta_png(cta: dict, out_path: Path, size=(1920, 1080)) -> None:
     if title:
         title_px = 96
         lines = _wrap_to_width(draw, title, font(title_px), col_w)
-        while title_px > 40 and any(draw.textlength(ln, font=font(title_px)) > col_w for ln in lines):
+        while title_px > 40 and any(
+            draw.textlength(ln, font=font(title_px)) > col_w for ln in lines
+        ):
             title_px -= 4
             lines = _wrap_to_width(draw, title, font(title_px), col_w)
         for i, ln in enumerate(lines):
@@ -349,7 +398,8 @@ def _wrap_to_width(draw, text, font, max_w):
 OVERLAY_TEXT = (255, 255, 255, 255)
 OVERLAY_STROKE = (0, 0, 0, 255)
 OVERLAY_ACCENT = (255, 196, 0, 255)  # amber
-OVERLAY_BAND = (4, 6, 10, 225)
+OVERLAY_BAND = (4, 6, 10, 235)
+CAPTION_HEIGHT = 106  # fits the game's bottom panel, 5 of 50 rows at 1080p
 
 
 def _render_overlay_png(text: str, out_path: Path, size=(1920, 1080)) -> None:
@@ -361,31 +411,24 @@ def _render_overlay_png(text: str, out_path: Path, size=(1920, 1080)) -> None:
     img = Image.new("RGBA", size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
 
-    side_margin = 120
+    side_margin = 60
     max_w = size[0] - side_margin * 2
 
+    # One line if it can be: the strip then covers only the panel under the map.
+    font = ImageFont.load_default()
     font_size = 54
-    while font_size >= 30:
-        try:
-            font = ImageFont.truetype(str(CARD_FONT), font_size)
-        except Exception:
-            font = ImageFont.load_default()
+    for font_size in range(54, 35, -2):
+        font = ImageFont.truetype(str(CARD_FONT), font_size)
+        if draw.textlength(text, font=font) <= max_w:
             break
-        lines = _wrap_to_width(draw, text, font, max_w)
-        if all(draw.textlength(ln, font=font) <= max_w for ln in lines):
-            break
-        font_size -= 4
-    else:
-        lines = _wrap_to_width(draw, text, font, max_w)
+    lines = _wrap_to_width(draw, text, font, max_w)
 
-    pad = 30
     line_h = int(font_size * 1.28)
-    text_h = line_h * len(lines)
-    band_h = text_h + pad * 2
-    band_top = size[1] - band_h - 56  # sit the strip a little off the bottom
+    pad = max(12, (CAPTION_HEIGHT - line_h) // 2) if len(lines) == 1 else 24
+    band_top = size[1] - (line_h * len(lines) + pad * 2)
 
     # Full-width dark strip + a bright accent line along its top edge.
-    draw.rectangle([0, band_top, size[0], band_top + band_h], fill=OVERLAY_BAND)
+    draw.rectangle([0, band_top, size[0], size[1]], fill=OVERLAY_BAND)
     draw.rectangle([0, band_top, size[0], band_top + 5], fill=OVERLAY_ACCENT)
 
     y = band_top + pad
@@ -413,7 +456,9 @@ def _run(args: list[str]) -> None:
 LOUDNORM = "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000"
 
 
-def music_filtergraph(total_dur: float, ramp_at: float | None = None, crossfade: float = 2.0) -> str:
+def music_filtergraph(
+    total_dur: float, ramp_at: float | None = None, crossfade: float = 2.0
+) -> str:
     """Audio filtergraph for the music bed, ending in [aout].
 
     Input 1 is the opening track. With `ramp_at`, input 2 (the tension track)
@@ -465,6 +510,7 @@ def assemble(
     cfg: EditConfig,
     ramp_music: Path | None = None,
     cta: dict | None = None,
+    intro: Path | None = None,
 ) -> None:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
@@ -510,6 +556,8 @@ def assemble(
                         vf,
                         "-c:v",
                         "libx264",
+                        "-crf",
+                        "16",
                         "-pix_fmt",
                         "yuv420p",
                         str(part),
@@ -533,6 +581,8 @@ def assemble(
                         str(item.get("seconds", cfg.card_seconds)),
                         "-c:v",
                         "libx264",
+                        "-crf",
+                        "16",
                         "-pix_fmt",
                         "yuv420p",
                         str(part),
@@ -581,6 +631,8 @@ def assemble(
                             fg,
                             "-c:v",
                             "libx264",
+                            "-crf",
+                            "16",
                             "-pix_fmt",
                             "yuv420p",
                             str(part),
@@ -618,6 +670,40 @@ def assemble(
             ]
         )
 
+        intro_seconds = 0.0
+        if intro:
+            if not intro.exists():
+                sys.exit(f"Intro video not found: {intro}")
+            intro_seconds = _video_seconds(intro)
+            joined = work / "joined.mp4" if music else out_path
+            gameplay = work / "gameplay.mp4"
+            shutil.move(silent_cut, gameplay)
+            _run(
+                [
+                    ffmpeg,
+                    "-y",
+                    "-i",
+                    str(intro),
+                    "-i",
+                    str(gameplay),
+                    "-filter_complex",
+                    intro_filtergraph(intro_seconds, cfg.intro_transition, fps),
+                    "-map",
+                    "[vout]",
+                    "-c:v",
+                    "libx264",
+                    "-crf",
+                    "16",
+                    "-preset",
+                    "slow",
+                    "-pix_fmt",
+                    "yuv420p",
+                    str(joined),
+                ]
+            )
+            silent_cut = joined
+            print(f"  intro: {intro.name} ({intro_seconds:.1f}s)")
+
         if music:
             if not music.exists():
                 sys.exit(f"Music file not found: {music}")
@@ -627,6 +713,7 @@ def assemble(
                 if ramp_music and ramp_music.exists()
                 else None
             )
+            total_dur, ramp_at = with_intro(total_dur, ramp_at, intro_seconds, cfg.intro_transition)
             if ramp_at is not None:
                 _mux_music(
                     ffmpeg,
@@ -661,6 +748,9 @@ def main():
         default="graphics/main_menu/main_menu_01.png",
         help="Background art for the closing card",
     )
+    parser.add_argument(
+        "--intro", default=None, help="Video to open with, dissolving into the first beat"
+    )
     parser.add_argument("--no-cta", action="store_true", help="Skip the closing card")
     args = parser.parse_args()
 
@@ -684,6 +774,7 @@ def main():
         EditConfig(),
         Path(args.ramp_music) if args.ramp_music else None,
         cta,
+        Path(args.intro) if args.intro else None,
     )
 
 

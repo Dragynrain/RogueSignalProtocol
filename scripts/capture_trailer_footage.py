@@ -7,11 +7,15 @@ engine) exactly as the normal launch path does, attaches a FrameRecorder, then
 plays a curated run while every frame is captured through the real render
 pipeline.
 
-The run is genuine gameplay, not staged particle bursts: the player moves
-through the level (vision cones + enemy movement-prediction arrows render),
-slips into a blind spot while a patrol advances along its predicted path, then
-earns its kills by bump-attacking enemies and firing a real exploit, before
-trace rises, the Admin Avatar spawns and pursues, and the run ends.
+Every turn, hit and death goes through the real game rules. What is staged is
+where each beat happens: the driver picks a room in a generated level that fills
+the view (TrailerDriver.take_position) and spawns the enemies the beat is about.
+The stealth beats are on the Corporate Network, the exploit on the Government
+System, and the Admin Avatar and the death on the Military Backbone.
+
+The game runs on a clock that advances one frame per captured frame
+(FrameClock), so pulses, numbers and explosions play at their real speed
+however long a frame takes to save.
 
 Each narrative beat is marked as a segment (with its full-screen text card) so
 scripts/build_trailer.py can cut per beat and interleave the cards instead of
@@ -24,7 +28,7 @@ Output (default marketing/capture, override with --out):
 Run (graphics mode is required for sprites/particles):
     .venv/Scripts/python.exe scripts/capture_trailer_footage.py --frames 900
 
-A game window opens, plays itself, and closes. No interaction required.
+The window stays hidden; pass --show to watch. No interaction required.
 """
 
 import argparse
@@ -56,8 +60,42 @@ FPS = 30
 FRAME_DT = 1.0 / FPS
 # Minimum beat length: long enough to read its caption (~3s).
 BEAT_FRAMES = 90
-# A seed whose map keeps the stealth beats clean (no enemy notices the player).
-DEFAULT_SEED = 5
+# A seed whose maps fill the view and whose stealth beats go unnoticed.
+DEFAULT_SEED = 2
+
+
+class TakeSpoiledError(Exception):
+    """This seed's run cannot be used as footage."""
+
+
+class FrameClock:
+    """Stands in for time.time(): moves only when a frame is captured."""
+
+    def __init__(self):
+        self.now = time.time()
+
+    def install(self):
+        time.time = lambda: self.now
+
+    def tick(self):
+        self.now += FRAME_DT
+
+
+def open_window(settings, size=(1920, 1080), show=False):
+    """The game's own window set-up, at a fixed size and hidden unless asked."""
+    real_new = tcod.context.new
+
+    def new(**kwargs):
+        kwargs["width"], kwargs["height"] = size
+        kwargs["sdl_window_flags"] = 0 if show else 8  # SDL_WINDOW_HIDDEN
+        kwargs["vsync"] = False
+        return real_new(**kwargs)
+
+    tcod.context.new = new
+    try:
+        return initialize_tcod_context(settings)
+    finally:
+        tcod.context.new = real_new
 
 
 def _sign(n):
@@ -68,13 +106,14 @@ def _sign(n):
 class TrailerDriver:
     """Plays scripted-but-genuine gameplay beats, rendering every frame."""
 
-    def __init__(self, game, renderer, console, context, recorder, frame_budget):
+    def __init__(self, game, renderer, console, context, recorder, frame_budget, clock):
         self.game = game
         self.renderer = renderer
         self.console = console
         self.context = context
         self.recorder = recorder
         self.frame_budget = frame_budget
+        self.clock = clock
         self.frames_rendered = 0
         self._beat_start = 0
 
@@ -107,6 +146,7 @@ class TrailerDriver:
             ps = getattr(self.game, "particle_system", None)
             if ps is not None:
                 ps.update(FRAME_DT)
+            self.clock.tick()
             self.renderer.render_game(self.console, self.game, self.context)
             self.frames_rendered += 1
             for _ in tcod.event.get():
@@ -176,6 +216,69 @@ class TrailerDriver:
         except Exception as e:
             logging.warning("[DRIVER] spawn %s failed: %s", enemy_type, e)
             return None
+
+    # --- staging ----------------------------------------------------------
+
+    def enter_network(self, level):
+        """Go on to the given network the way the game does."""
+        while self.game.level < level:
+            if self.game.game_over:
+                # The game never changes level after a death: waiting would hang
+                raise TakeSpoiledError(f"the run ended before level {level}; try another --seed")
+            self.game.next_level()
+            if self.game.dialogue_state.is_active():
+                self.game.dialogue_state.close()
+
+    def take_position(self, in_blind_spot=False, clear=9):
+        """Stand where the most floor and cover is in view, away from the map's
+        edge so the room fills the frame. Enemies closer than `clear` tiles are
+        removed: the beat brings its own."""
+        game_map, player = self.game.game_map, self.game.player
+        vision = player.get_vision_range()
+        best, best_score = None, -1.0
+        for x in range(11, game_map.width - 11):
+            for y in range(8, game_map.height - 7):
+                here = Position(x, y)
+                if game_map.is_wall(here) or game_map.is_blind_spot(here) != in_blind_spot:
+                    continue
+                fov = game_map._compute_fov_cached(x, y, vision)
+                floor = blind = 0
+                for tx in range(x - 9, x + 10):
+                    for ty in range(y - 6, y + 7):
+                        spot = Position(tx, ty)
+                        if not game_map.is_valid_position(spot) or not fov[ty, tx]:
+                            continue
+                        floor += 1
+                        blind += game_map.is_blind_spot(spot)
+                score = floor + min(blind, floor * 0.3)
+                if score > best_score:
+                    best, best_score = here, score
+        player.position = best
+        for enemy in list(self.game.enemies):
+            if enemy.position.grid_distance_to(best) < clear:
+                self.game.enemy_manager.remove_enemy(enemy)
+
+    def cast(self, enemy_type, min_r, max_r, blind=False, away_from=None):
+        """Spawn an enemy the beat is about, in the player's view, and more than
+        four tiles from away_from if given."""
+        spots = [
+            (x, y)
+            for x in range(self.game.player.x - max_r, self.game.player.x + max_r + 1)
+            for y in range(self.game.player.y - max_r, self.game.player.y + max_r + 1)
+            if max(abs(x - self.game.player.x), abs(y - self.game.player.y)) >= min_r
+            # The view is wider than it is tall
+            and abs(y - self.game.player.y) <= 5
+            and self.walkable(x, y)
+            and not self._occupied(x, y)
+            and self.game.game_map.is_blind_spot(Position(x, y)) == blind
+            and self._player_sees(x, y)
+            and (away_from is None or Position(x, y).grid_distance_to(away_from) > 4)
+        ]
+        # Spread out: as far as possible from the enemies already in view
+        near = [e.position for e in self.game.enemies]
+        random.shuffle(spots)
+        spots.sort(key=lambda s: -min((Position(*s).grid_distance_to(p) for p in near), default=99))
+        return self.spawn(*spots[0], enemy_type) if spots else None
 
     def step_player_toward(self, tx, ty, hold=8):
         """One real player move toward a target (a turn is processed)."""
@@ -354,37 +457,30 @@ class TrailerDriver:
             self._pin_trace_zero()
 
     def phase_infiltrate(self):
-        """Phase 1: slip into the network. A patrol is in view but too far to
+        """Phase 1: slip into the network. Patrols are in view but too far to
         spot the player; the HUD stays calm. Opens with the tagline."""
-        self._begin_beat(
-            "infiltrate", "A coffee break cyberspace stealth roguelike"
-        )
-        self._pin_trace_zero()
-        # In view (so its arrows show from the first frame) but beyond its
+        self.take_position()
+        # In view (so their arrows show from the first frame) but beyond their
         # 4-tile vision.
-        spot = self.find_floor(6, 8, blind=False, in_view=True) or self.find_floor(
-            5, 8, blind=False, in_view=True
-        )
-        if spot:
-            self.spawn(spot[0], spot[1], "patrol")
+        for enemy_type in ("patrol", "patrol", "scanner"):
+            self.cast(enemy_type, 6, 9)
+        self._begin_beat("infiltrate", "A coffee break cyberspace stealth roguelike")
+        self._pin_trace_zero()
         self.render_frames(12)
         self._sneak_ahead(BEAT_FRAMES)
         self._report_stealth("infiltrate")
 
     def phase_read(self):
-        """Phase 2: a patrol shows its next-3-moves arrows; the player reads
-        them and routes around, still undetected."""
+        """Phase 2: patrols close by show their next-3-moves arrows. The player
+        waits and reads them, stepping aside only when one would see them."""
         self._begin_beat("read", "See their next moves. Plan around them.")
         self._pin_trace_zero()
-        if self._visible_enemy() is None:
-            spot = self.find_floor(5, 7, blind=False, in_view=True)
-            if spot:
-                self.spawn(spot[0], spot[1], "patrol")
-        # Let the patrol advance a turn so its arrows visibly move, then
-        # route around it.
-        self.advance_turns(1, hold=10)
-        self._pin_trace_zero()
-        self._sneak_ahead(BEAT_FRAMES + 15)
+        for _ in range(2):
+            self.cast("patrol", 5, 7)
+        while self.budget_left() and self._beat_frames() < BEAT_FRAMES + 15:
+            # Its own tile is the goal: sneak_toward only leaves it if it is seen
+            self.sneak_toward(*self._player_pos(), hold=10)
+            self._pin_trace_zero()
         self._report_stealth("read")
 
     def phase_strike(self):
@@ -412,41 +508,62 @@ class TrailerDriver:
         self._sneak_ahead(BEAT_FRAMES)
 
     def phase_spend(self):
-        """Phase 4: fire a real exploit - heat and RAM tick up."""
+        """Phase 4: aim a Logic Bomb from a blind spot and take out a group of
+        bots. The blind spot's +10 damage is what makes it a kill."""
+        self.enter_network(2)
+        self.take_position(in_blind_spot=True)
+        player = self.game.player
+        player.inventory_manager.equipped_exploits = ["logic_bomb", "system_hop", "threat_scan"]
+        self.game.selected_exploit_index = 0
+        target = self._blast_centre()
+        for dx, dy in ((0, 0), (1, 1), (-1, 1), (1, -1), (-1, -1)):
+            self.spawn(target.x + dx, target.y + dy, "bot")
+        self.cast("firewall", 7, 9)
         self._begin_beat("spend", "Exploits cost heat and RAM.")
         self._pin_trace_zero()
-        try:
-            self.game.player.inventory_manager.equipped_exploits = [
-                "code_injection",
-                *self.game.player.inventory_manager.equipped_exploits,
-            ]
-        except Exception as e:
-            logging.warning("[DRIVER] equip failed: %s", e)
-        targets = []
-        for off in [(3, 0), (3, 1), (4, -1)]:
-            d0 = abs(off[0]) + abs(off[1])
-            spot = self.find_floor(d0, d0 + 1, blind=False)
-            if spot:
-                e = self.spawn(spot[0], spot[1], "bot")
-                if e:
-                    targets.append(e)
-        self.render_frames(16)  # captioned pause, then the detonation
-        if targets:
-            try:
-                self.game.exploit_system.execute_exploit(
-                    "code_injection", Position(targets[0].x, targets[0].y)
-                )
-            except Exception as e:
-                logging.warning("[DRIVER] exploit failed: %s", e)
+        self.render_frames(14)
+        # Aim the way a player does: the cursor walks out to the target.
+        self.game.exploit_system.use_exploit("logic_bomb")
+        while self.game.cursor_position != target:
+            cursor = self.game.cursor_position
+            self.game._move_cursor(_sign(target.x - cursor.x), _sign(target.y - cursor.y))
+            self.render_frames(5)
+        self.render_frames(10)
+        self.game.exploit_system.execute_exploit("logic_bomb", target)
+        self.game.targeting_mode, self.game.targeting_exploit = False, None
         self.render_frames(32)
         while self.budget_left() and self._beat_frames() < BEAT_FRAMES:
             self.advance_turns(1, hold=9)
             self._pin_trace_zero()
 
+    def _blast_centre(self):
+        """A tile in Logic Bomb range with the most open floor around it, far
+        enough away that the blast (radius 2) misses the player."""
+        player = self.game.player
+
+        def open_floor(x, y):
+            return sum(
+                self.walkable(x + dx, y + dy) and self._player_sees(x + dx, y + dy)
+                for dx in (-1, 0, 1)
+                for dy in (-1, 0, 1)
+            )
+
+        spots = [
+            (player.x + dx, player.y + dy)
+            for dx in range(-4, 5)
+            for dy in range(-4, 5)
+            if max(abs(dx), abs(dy)) >= 3 and self.walkable(player.x + dx, player.y + dy)
+        ]
+        return Position(*max(spots, key=lambda s: open_floor(*s)))
+
     def phase_loud(self):
         """Phase 5: it goes loud. Trace climbs, nearby enemies lock on, the
         Admin Avatar spawns and hunts."""
-        self._begin_beat("loud", "Draw too much heat and the Admin hunts you.")
+        self.enter_network(3)
+        self.take_position()
+        for enemy_type in ("hunter", "patrol", "bot", "scanner"):
+            self.cast(enemy_type, 4, 8)
+        self._begin_beat("loud", "Raise too much trace and the Admin hunts you.")
         chasers = [
             e for e in self.game.enemies if self.game.player.can_see_enemy(e, self.game.game_map)
         ][:3]
@@ -506,6 +623,8 @@ class TrailerDriver:
         ):
             try:
                 phase()
+            except TakeSpoiledError:
+                raise
             except Exception as e:
                 logging.warning("[DRIVER] phase %s failed: %s", phase.__name__, e)
 
@@ -520,6 +639,7 @@ def main():
         default=150.0,
         help="Wall-clock seconds before the watchdog force-finalizes",
     )
+    parser.add_argument("--show", action="store_true", help="Show the game window")
     parser.add_argument(
         "--seed",
         type=int,
@@ -546,14 +666,7 @@ def main():
     settings = GameSettings()
     settings.graphics_mode = "graphics"
 
-    context = initialize_tcod_context(settings)
-    win = getattr(context, "sdl_window", None)
-    if win is not None:
-        try:
-            win.restore()
-            win.size = (1920, 1080)
-        except Exception as e:
-            logging.warning("[DRIVER] could not force 1080p window: %s", e)
+    context = open_window(settings, show=args.show)
 
     console = tcod.console.Console(GameConfig.SCREEN_WIDTH, GameConfig.SCREEN_HEIGHT)
 
@@ -583,8 +696,11 @@ def main():
     game.frame_recorder = recorder
     recorder.install()
 
+    clock = FrameClock()
+    clock.install()
+
     print(f"[DRIVER] Capturing up to {args.frames} frames -> {out_dir}", flush=True)
-    start = time.time()
+    start = time.perf_counter()
 
     # Safety net: if any beat wedges, always write whatever we captured and
     # force-exit (SDL/tcod can otherwise keep the process alive after close()).
@@ -600,7 +716,11 @@ def main():
     threading.Thread(target=watchdog, daemon=True).start()
 
     try:
-        TrailerDriver(game, renderer, console, context, recorder, args.frames).run()
+        TrailerDriver(game, renderer, console, context, recorder, args.frames, clock).run()
+    except TakeSpoiledError as e:
+        print(f"[DRIVER] Take spoiled: {e}", flush=True)
+        recorder.finalize()
+        os._exit(1)
     finally:
         recorder.finalize()
         try:
@@ -609,7 +729,7 @@ def main():
             pass
 
     print(
-        f"[DRIVER] Seed {args.seed}. Done: {recorder.frame_count} frames in {time.time() - start:.1f}s -> {out_dir}",
+        f"[DRIVER] Seed {args.seed}. Done: {recorder.frame_count} frames in {time.perf_counter() - start:.1f}s -> {out_dir}",
         flush=True,
     )
     shutil.rmtree(sandbox, ignore_errors=True)
