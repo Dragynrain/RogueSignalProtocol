@@ -1,218 +1,93 @@
 # Development Guide
 
-Guide for developers, contributors, and modders.
+A short overview for developers, contributors and modders. The full guide is
+[README_DEV.md on GitHub](https://github.com/Dragynrain/RogueSignalProtocol/blob/main/docs/README_DEV.md).
 
-## Development Setup
+## Setup
 
-### Requirements
-- Python 3.10+
-- Git
+You need Python 3.12 (the version CI uses) and Git.
 
-### Initial Setup
-
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/Dragynrain/RogueSignalProtocol.git
-   cd RogueSignalProtocol
-   ```
-
-2. **Set up virtual environment**
-   ```bash
-   python -m venv .venv
-   .venv\Scripts\activate  # Windows
-   source .venv/bin/activate  # Linux/Mac
-   ```
-
-3. **Install dependencies**
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-4. **Run the game**
-   ```bash
-   python RogueSignalProtocol.py
-   ```
-
-## Testing
-
-### Running Tests
 ```bash
-# Full test suite
-pytest tests/
+git clone https://github.com/Dragynrain/RogueSignalProtocol.git
+cd RogueSignalProtocol
+python -m venv .venv
+.venv\Scripts\activate          # Windows
+source .venv/bin/activate       # Linux
+pip install -r requirements.txt
+python RogueSignalProtocol.py
+```
 
-# Quick sanity check
-pytest tests/ -q --tb=no | tail -20
+## Running Tests
+
+```bash
+# Full suite (parallel, with coverage, settings in pytest.ini)
+python -m pytest
+
+# One module
+python -m pytest tests/unit/test_<module>.py -v --no-cov
 
 # Re-run last failures
-pytest tests/ --lf
-
-# Single module
-pytest tests/unit/test_<module>.py -v
+python -m pytest --lf --tb=short --no-cov
 ```
 
-### Pre-commit Hook
-Tests run automatically before every commit via `.git/hooks/pre-commit`. The hook blocks commits if tests fail.
-
-To bypass (emergencies only):
-```bash
-git commit --no-verify
-```
-
-### Testing Guidelines
-- Update tests with code changes
-- Prefer integration tests over mocks
-- See `.claude/TESTING_GUIDE.md` for complete guidelines
+The repository does not ship a pre-commit hook, so run the tests yourself before
+you push. CI runs the full suite on Windows and Linux for every pull request.
 
 ## Building
 
-### Build Commands
 ```bash
-# Debug build (with debug_mode.flag)
-build\build.bat alpha
-
-# Production build
-build\build.bat release
+build\build.bat            # release build (default)
+build\build.bat alpha      # alpha or beta build with DEBUG logging
+./build/build-linux.sh     # Linux
 ```
 
-### Build Requirements
-- 7zip installed at `C:\Program Files\7-Zip\7z.exe`
-- Uses `Python -m PyInstaller` for reliability
+The Windows build needs 7-Zip at `C:\Program Files\7-Zip\7z.exe`. Details are in
+[build/BUILD_GUIDE.md](https://github.com/Dragynrain/RogueSignalProtocol/blob/main/build/BUILD_GUIDE.md).
 
-See `.claude/BUILD_REFERENCE.md` for complete build documentation.
+## Code Layout
 
-## Code Architecture
+- **RogueSignalProtocol.py** - Entry point
+- **src/rsp/core/loop.py** - Main loop
+- **src/rsp/core/engine.py** - Turns and game state
+- **src/rsp/level/generator.py** - Level generation
+- **src/rsp/entities/** - Player and enemies
+- **src/rsp/combat/** - Exploits and turn processing
+- **src/rsp/input/** - Keyboard, mouse and gamepad
+- **src/rsp/rendering/** - Graphics and glyph rendering
+- **src/rsp/systems/audio.py** - Sound and music (miniaudio)
 
-### Key Modules
-- **RogueSignalProtocol.py** - Main entry point
-- **src/rsp/core/engine.py** - Core game loop and state management
-- **src/rsp/level/map.py** - Map generation and terrain
-- **src/rsp/entities/** - Player, enemies, items
-- **src/rsp/input/** - Input handling and controls
-- **src/rsp/rendering/** - Rendering system
-- **src/rsp/entities/enemies.py** - Enemy AI and behaviors
+## Configuration Files
 
-### Configuration Files
-All game data is loaded from JSON:
+All game data is loaded from JSON. The game will not start if a required file is missing.
+
 - **game_content.json** - Enemies, exploits, upgrades, networks
 - **game_rules.json** - Balance values, colors, gameplay constants
-- **narrative_content.json** - Story fragments and narrative
-- **user_settings.json** - User preferences (only file with defaults)
-
-### Important Guidelines
-- Keep files under ~20,000 tokens
-- One purpose per module
-- No over-engineering or new frameworks
-- Always check array bounds before access
-- See `.claude/CLAUDE.md` for complete code guidelines
-
-## Coordinate Systems
-
-The game uses three distinct coordinate systems:
-1. **Console chars** (80x50) - Text/UI
-2. **Game viewport** (55x44 glyph / ~27x21 graphics) - In-game tiles
-3. **SDL pixels** - Sprite rendering
-
-See `.claude/TCOD_GUIDE.md` and `.claude/RENDERING_ARCHITECTURE.md` for details.
-
-## TCOD Specifics
-
-### Critical Rule
-TCOD functions use `(x, y)` but arrays use `[y, x]`!
-
-Always use `CoordinateHelpers` for array access and `UnifiedRenderer` for UI rendering.
-
-See `.claude/TCOD_GUIDE.md` for complete reference.
+- **narrative_content.json** - Story fragments
+- **graphics_tiles.json** - Sprite mappings
+- **default_bindings.json** - Default controls
+- **user_settings.json** - User preferences (the only file with built-in defaults)
 
 ## Modding
 
-### JSON Configuration
-All game content is data-driven and moddable via JSON files:
-
-#### game_content.json
-Define custom:
-- Enemy types with stats and behaviors
-- Exploits with effects and costs
-- Upgrades and pickups
-- Network configurations and difficulty
-
-#### game_rules.json
-Modify:
-- Balance values
-- Colors and visual themes
-- UI layout and sizing
-- Gameplay constants
-
-### Adding Custom Content
-
-**New Enemy Type:**
-```json
-"custom_enemy": {
-  "symbol": "C",
-  "cpu": 60,
-  "vision": 5,
-  "movement": "PATROL",
-  "name": "Custom Enemy",
-  "damage": 20,
-  "description": "Your custom enemy description"
-}
-```
-
-**New Exploit:**
-```json
-"custom_exploit": {
-  "name": "Custom Exploit",
-  "ram": 2,
-  "heat": 25,
-  "range": 4,
-  "category": "combat",
-  "damage": 30,
-  "targeting": "SINGLE",
-  "effect_radius": 0,
-  "effect_duration": 0,
-  "description": "Your exploit description",
-  "help_summary": "Short summary"
-}
-```
+Stats for enemies and exploits can be changed in `game_content.json` without
+touching code. New exploits and new enemy behaviors need code. See the
+modding section of
+[README_DEV.md](https://github.com/Dragynrain/RogueSignalProtocol/blob/main/docs/README_DEV.md)
+for the field reference and steps, and the [Enemy Database](Enemy-Database) and
+[Exploit Database](Exploit-Database) for current values.
 
 ## Contributing
 
-### Workflow
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Run tests: `pytest tests/`
-5. Submit pull request
+See [CONTRIBUTING.md](https://github.com/Dragynrain/RogueSignalProtocol/blob/main/CONTRIBUTING.md).
 
-### Code Guidelines
-- Follow existing code style
-- Add tests for new features
-- Update documentation
-- Keep commits focused and atomic
-
-### Communication
 - **Discord:** https://discord.gg/5fykUtECqz
 - **GitHub Issues:** https://github.com/Dragynrain/RogueSignalProtocol/issues
 - **Email:** roguesignalprotocol@gmail.com
 
-## Asset Creation
-
-### Graphics
-- Sprites: 64x64 PNG with transparency
-- Font: KreativeSquare TrueType
-- Target: Windows console + TCOD graphics
-
-### Audio
-- Music: OGG format
-- SFX: WAV format
-- Managed via pygame.mixer
-
 ## License
 
-MIT License - Free and Open Source Software
-
-See LICENSE file for full details.
+MIT License. See the LICENSE file in the repository.
 
 ---
 
 **Author:** Adam Forster ([@Dragynrain](https://github.com/Dragynrain))
-**Email:** roguesignalprotocol@gmail.com

@@ -1320,7 +1320,7 @@ def main():
                                     if game.show_achievements:
                                         # Achievements: Vertical scrolling (up/down)
                                         if dy != 0:
-                                            # Get achievements menu from renderer (same as game_input.py)
+                                            # Get achievements menu from renderer
                                             achievements_menu = None
                                             if input_handler.renderer and hasattr(
                                                 input_handler.renderer, "ui_renderer"

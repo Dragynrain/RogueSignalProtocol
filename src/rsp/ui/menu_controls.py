@@ -7,7 +7,6 @@ Provides settings configuration for:
 - Gamepad bindings (full remapping)
 - Gamepad settings (deadzone, threshold, direction locking)
 
-Phase 4 & 5 implementation of PLAN_GAMEPAD.md.
 """
 
 import logging

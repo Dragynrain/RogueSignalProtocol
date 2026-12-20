@@ -379,7 +379,7 @@ jobs:
         echo "Copying logo..."
         cp logo.png dist/
 
-        # Copy Flatpak/desktop integration files for Flathub builds
+        # Copy desktop integration files (.desktop entry and AppStream metainfo)
         echo "Copying desktop integration files..."
         cp packaging/linux/info.aforster.roguesignalprotocol.desktop dist/
         cp packaging/linux/info.aforster.roguesignalprotocol.metainfo.xml dist/

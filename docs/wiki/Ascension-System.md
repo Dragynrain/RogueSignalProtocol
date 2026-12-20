@@ -4,38 +4,40 @@ Post-game difficulty scaling for experienced players.
 
 ## Overview
 
-Ascension is unlocked after completing the game. Each Ascension level adds a new modifier that stacks on top of all previous ones. At Ascension 20, you're dealing with all 20 modifiers at once.
+Ascension unlocks when you win a run. Each win at your highest unlocked Ascension level unlocks the next one, up to Ascension 20. Winning at a lower level does not unlock anything new. Each level adds one modifier on top of all previous ones, so at Ascension 20 all 20 modifiers are active.
 
-**Access:** Press **N** during gameplay to view and adjust your Ascension level.
+**Choosing a level:** Once Ascension 1 is unlocked, the main menu shows an **Ascension (A#)** option where you pick the level for your next run. After a win that unlocks a new level, the game moves you up to it automatically.
 
-**Persistence:** Your Ascension level is saved and persists across runs.
+**Viewing during a run:** Press **N** in-game to see your current Ascension level and its active modifiers. You can't change the level mid-run.
+
+**Persistence:** Your unlocked and selected Ascension levels are saved and carry over between runs.
 
 ## Ascension Modifiers
 
-Each level adds one new modifier. All previous modifiers remain active.
+Each level adds one new modifier. All previous modifiers stay active. Names match the in-game Ascension menu.
 
-| Level | Modifier | Effect |
-|-------|----------|--------|
-| 1 | Scanner Vision | Scanners gain +1 vision range |
-| 2 | Enemy Durability | All enemies gain +10 HP |
-| 3 | Trace Amplification | Trace gain multiplied by 2x |
-| 4 | Enemy Damage | Enemy damage multiplied by 1.2x |
-| 5 | Enemy Awareness | All enemies gain +1 vision range |
-| 6 | Reduced Cover | 1 fewer blind spot per floor |
-| 7 | Hostile Trace | +20% trace gain from hostile actions |
-| 8 | Heat Persistence | Heat reduction capped at 1 per turn |
-| 9 | Reinforcements | +5 enemies per floor |
-| 10 | Tunnel Vision | Player vision capped at 12 |
-| 11 | Code Scarcity | 2 fewer data codes per floor (minimum 3) |
-| 12 | Elite Spawns | Nastier enemy spawn weights |
-| 13 | Node Rationing | Reduced node capacity per floor |
-| 14 | RAM Shortage | Start with only 6 RAM |
-| 15 | Alert Propagation | Alerts spread to range 10 |
-| 16 | Cramped Quarters | Smaller rooms, fewer hiding spots |
-| 17 | Melee Penalty | Melee attacks generate +5 heat |
-| 18 | Upgrade Drought | 1 fewer upgrade per floor |
-| 19 | Node Shortage | 1 fewer data node per floor |
-| 20 | Fragile Cover | Blind spots become single-use |
+| Level | Name | Effect |
+|-------|------|--------|
+| 1 | Enhanced Monitoring | Scanners get +1 vision range |
+| 2 | Hardened Processes | All enemies get +10 CPU |
+| 3 | Residual Signatures | Passive (background) trace gain is doubled |
+| 4 | Aggressive Protocols | Enemies deal 20% more damage |
+| 5 | Wide-Spectrum Sensors | All enemies get +1 vision range |
+| 6 | Shrinking Shadows | Blind spot coverage drops by 1 percentage point per floor (minimum 1%) |
+| 7 | Trace Persistence | Each trace increase from enemy detection or a hostile enemy watching you gets a flat +0.2 |
+| 8 | Thermal Decay | Passive heat cooling is fixed at 1 per turn |
+| 9 | Crowded Networks | +5 enemies per floor |
+| 10 | Signal Fog | Player vision range drops from 15 to 12 |
+| 11 | Data Drought | 2 fewer data codes per floor (minimum 3) |
+| 12 | Threat Escalation | Spawn weights shift toward tougher enemies: every type except Scanner becomes more common |
+| 13 | Node Degradation | Each restoration node can only restore a limited total amount before it runs dry (100-200 on floor 1, 75-150 on floor 2, 50-100 on floor 3) |
+| 14 | Memory Constraints | Starting RAM drops from 8 to 6 |
+| 15 | Network Cascade | Alert chain range rises from 6 to 10 |
+| 16 | Exposed Topology | More open layouts: rooms are larger (size 5-10 instead of 3-7) |
+| 17 | Thermal Signature | Melee attacks (bump attacks and range-1 exploits) cost +5 heat |
+| 18 | Streamlined Systems | 1 fewer permanent upgrade per floor |
+| 19 | Node Scarcity | 1 fewer cooling, CPU and ghost node per floor (one of each) |
+| 20 | Decaying Shadows | A blind spot disappears once you step off it |
 
 ## Difficulty Curve
 
@@ -49,7 +51,7 @@ Resources start shrinking. Trace management becomes critical. Combat gets riskie
 Every resource is scarce. Stealth is no longer optional. Mistakes compound quickly.
 
 ### Extreme Ascension (16-20)
-The map itself works against you. Level 20 removes the safety of blind spots entirely - they disappear after one use.
+The map itself works against you. At Ascension 20 a blind spot vanishes as soon as you leave it, so you can hide in each one only once.
 
 ## Achievements
 

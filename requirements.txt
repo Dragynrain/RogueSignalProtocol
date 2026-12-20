@@ -25,8 +25,7 @@ pluggy==1.6.0
 psutil==7.1.0
 py-cpuinfo==9.0.0
 pycparser==2.22
-# pygame removed: audio backend migrated to miniaudio (self-contained, builds from source
-# for Flathub). See PLAN_FLATHUB.md.
+# pygame removed: audio backend migrated to miniaudio (self-contained, no external native deps).
 Pygments==2.19.2
 pyinstaller==6.15.0
 pyinstaller-hooks-contrib==2025.8

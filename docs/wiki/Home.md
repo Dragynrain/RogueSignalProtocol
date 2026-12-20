@@ -1,12 +1,12 @@
 # Rogue Signal Protocol Wiki
 
-Welcome to the Rogue Signal Protocol wiki! This is your comprehensive guide to gameplay, mechanics, and development.
+This wiki covers gameplay, mechanics, settings, and development for Rogue Signal Protocol.
 
 ## About the Game
 
 Rogue Signal Protocol is a coffee break stealth-focused cyberspace roguelike where you exfiltrate from corporate networks as a digital ghost. Complete runs in 10-15 minutes as you navigate procedurally generated levels, avoid sophisticated AI security systems, and discover the dark secrets hidden in the corporate data vaults.
 
-**Current Version:** 1.0.0
+**Current Version:** 1.0.1
 
 ## Screenshots
 
@@ -16,28 +16,28 @@ Rogue Signal Protocol is a coffee break stealth-focused cyberspace roguelike whe
 
 ## Quick Links
 
-### 🎮 Getting Started
+### Getting Started
 - **[Screenshots](Screenshots)** - See the game in action
 - **[Gameplay Mechanics](Gameplay-Mechanics)** - Core systems, rules, and mechanics
-- **[Keybindings](Keybindings)** - Complete keyboard and mouse control reference
+- **[Keybindings](Keybindings)** - Keyboard, mouse, and gamepad controls
 - **[UI and HUD Guide](UI-and-HUD-Guide)** - Understanding the interface and status displays
 - **[Look and Inspection System](Look-and-Inspection-System)** - How to examine entities and terrain
 
-### ⚔️ Combat & Abilities
+### Combat & Abilities
 - **[Exploit Database](Exploit-Database)** - Complete list of exploits and abilities
 - **[Enemy Database](Enemy-Database)** - All enemy types, stats, and behaviors
 - **[Status Effects Reference](Status-Effects-Reference)** - All buffs, debuffs, and temporary conditions
 
-### 📦 Items & Progression
+### Items & Progression
 - **[Code Hacks System](Code-Hacks-System)** - Randomized beneficial pickups explained
-- **[Network Configuration](Network-Configuration)** - Level progression and difficulty
+- **[Network Configuration](Network-Configuration)** - Levels, enemy counts, and resources
 - **[Ascension System](Ascension-System)** - Post-game difficulty scaling (20 levels)
 - **[Achievement Guide](Achievement-Guide)** - All 47 achievements and how to unlock them
 
-### ⚙️ Configuration
+### Configuration
 - **[Settings and Configuration](Settings-and-Configuration)** - All settings and customization options
 
-### 🔧 For Developers
+### For Developers
 - **[Development Guide](Development)** - Contributing, building, and modding
 
 ## Key Features

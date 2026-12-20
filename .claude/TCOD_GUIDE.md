@@ -1,248 +1,81 @@
 # TCOD Project-Specific Patterns
 
-**For generic python-tcod knowledge:** Invoke the `tcod` skill.
-**This doc covers:** Project-specific TCOD patterns, CoordinateHelpers, and rendering architecture.
+For generic python-tcod API questions, invoke the `tcod` skill. This doc covers how this project uses tcod.
 
----
+## Array indexing: [y, x] vs (x, y)
 
-## Critical: Array Indexing
-
-**TCOD console arrays use `[y, x]` indexing, opposite from function parameters!**
+Console arrays are indexed `[y, x]`; console methods take `(x, y)`.
 
 ```python
-# Console creation
 console = tcod.console.Console(80, 50)
-
-# Array shape: (50, 80, 4) = (height, width, channels)
-console.rgba["bg"][y, x, channel]  # [y, x] order!
-
-# But function calls use (x, y):
-console.print(x=10, y=5, "text")  # (x, y) order!
+console.rgba["bg"][y, x]          # shape (50, 80), [y, x] order
+console.print(10, 5, "text")       # (x, y) order
+console.print(x=10, y=5, text="text", fg=(255, 255, 255))
 ```
 
-**Always use CoordinateHelpers** to avoid confusion - it handles the ordering internally.
+Prefer `CoordinateHelpers` (below) over raw array access; it takes `(x, y)` and indexes `[y, x]` internally.
 
----
+## Pathfinding: (y, x) and the start position
 
-## Critical: Pathfinding Returns Include Starting Position
-
-**TCOD's `Pathfinder.path_to()` includes the starting position as the first element!**
+`tcod.path.Pathfinder` uses `(y, x)` for roots, goals and results, and `path_to()` **includes the start position at `path[0]`**.
 
 ```python
-# Common mistake:
+graph = tcod.path.SimpleGraph(cost=cost_map, cardinal=2, diagonal=3)
 pathfinder = tcod.path.Pathfinder(graph)
-pathfinder.add_root((player_x, player_y))
-path = pathfinder.path_to((target_x, target_y))
+pathfinder.add_root((start.y, start.x))
+path = pathfinder.path_to((goal.y, goal.x))
 
-next_x, next_y = path[0]  # BUG: This is the starting position!
-dx = next_x - player_x    # dx = 0, dy = 0 → no movement!
-dy = next_y - player_y
-```
-
-**Correct approach (this codebase):**
-
-```python
-# Use (y, x) order for TCOD pathfinding!
-pathfinder.add_root((player_y, player_x))
-path = pathfinder.path_to((target_y, target_x))
-
-# Check path length - path[0] is starting position
 if len(path) > 1:
-    # Skip starting position (path[0]) - use path[1] for first move
-    next_y, next_x = path[1]  # Remember: TCOD returns (y, x)
-    dx = next_x - player_x
-    dy = next_y - player_y
+    next_y, next_x = path[1]   # path[0] is the start - skip it
+    dx, dy = next_x - start.x, next_y - start.y
 ```
 
-**Why this happens:** `path_to()` returns the full path including start → step1 → step2 → ... → goal. Many pathfinding libraries only return the steps (excluding start), but TCOD includes it.
+Passing `(x, y)` paths across a transposed map (through walls). Using `path[0]` gives `dx = dy = 0`, so entities never move. Real implementation: `PathfindingHelper` in `src/rsp/level/pathfinding.py` (returns the path only when `len(path) > 1`).
 
-**This codebase's approach:** Instead of filtering, we check `len(path) > 1` and access `path[1]` directly. See `rsp.level.pathfinding` for the actual implementation.
+## Coordinate systems
 
-**Symptom if you get this wrong:** Movement fails silently - entities stay at starting position forever, trying to "move" with dx=0, dy=0.
+1. Console characters - 80x50, text and UI
+2. Viewport grid - see `.claude/RENDERING_ARCHITECTURE.md` (graphics-mode size depends on window size and tile scale)
+3. SDL pixels - sprite rects
 
----
+## Mouse
 
-## Critical: Pathfinding Uses (y, x) Coordinates
+Never use `context.convert_event()`. See `.claude/MOUSE_COORDINATE_HANDLING.md`.
 
-**TCOD's pathfinding functions use (y, x) order, NOT (x, y)!**
+## Console transparency (graphics mode)
 
-```python
-# WRONG - will path through walls!
-pathfinder.add_root((player_x, player_y))  # X
-path = pathfinder.path_to((target_x, target_y))  # X
+The console is drawn as a texture over SDL sprites, so its alpha channel decides what shows through. Do not rely on `console.print()` or `console.draw_rect()` to restore alpha; set it explicitly.
 
-# CORRECT - swap to (y, x)
-pathfinder.add_root((player_y, player_x))  # OK
-path = pathfinder.path_to((target_y, target_x))  # OK
+**Dialogues:** use `UnifiedRenderer.render(console, dialogue, dialogue_state, mouse_tile_x, mouse_tile_y)` from `src/rsp/ui/dialogue.py`; it handles alpha (see the call in `src/rsp/rendering/core.py`).
 
-# Path output is also (y, x), need to swap back
-next_y, next_x = path[1]  # OK (skip starting position at path[0])
-dx = next_x - player_x
-dy = next_y - player_y
-```
+**Other UI:**
 
-**Why:** TCOD's pathfinding matches numpy array indexing [y, x], unlike most function calls which use (x, y).
-
-**Symptom if you get this wrong:** Pathfinder returns paths through walls! It treats X as Y and Y as X, so it's navigating a transposed/rotated map.
-
----
-
-## Three Coordinate Systems
-
-**DO NOT MIX THESE!**
-
-1. **Console Character Coordinates** (80x50 grid)
-   - Text rendering, UI layout
-   - Range: X: 0-79, Y: 0-49
-   - Example: `console.print(x=10, y=5, "text")`
-
-2. **Game Viewport Coordinates** (27x21 in graphics mode)
-   - In-game map tile positions
-   - Scaled based on viewport to fit window
-   - TileManager calculates pixel dimensions (e.g., 65x54 per tile)
-
-3. **SDL Pixel Coordinates** (window resolution, e.g., 2560x1351)
-   - Direct SDL sprite rendering
-   - Full window pixel space
-   - Must align with console texture
-
----
-
-## Mouse Coordinate Conversion
-
-### Why We Can't Use `context.convert_event()`
-
-**This game uses `tcod.render.SDLConsoleRender`** for multi-layer compositing:
-- Layer 1: High-resolution sprite textures (backgrounds, gameplay sprites)
-- Layer 2: Console texture with transparency (UI overlays)
-- Final: `sdl_renderer.present()` (NOT `context.present()`)
-
-**Problem:** `context.convert_event()` requires `context.present()` to update coordinate state. We can't use `context.present()` because it clears SDL sprite layers before rendering.
-
-### Manual Conversion (Required)
-
-**For console-based UI** (menus, dialogues, inventory):
-```python
-# In event loops (rsp.core.loop)
-for event in tcod.event.wait():
-    if hasattr(event, 'position') and event.position:
-        window_w, window_h = context.sdl_window.size
-        tile_x, tile_y = CoordinateHelpers.pixel_to_char_coords(
-            event.position.x, event.position.y, window_w, window_h
-        )
-```
-
-**For gameplay in graphics mode:**
-```python
-# Graphics mode: Use sprite grid conversion
-tile_x, tile_y = CoordinateHelpers.pixel_to_sprite_grid(
-    event.position.x, event.position.y,
-    tile_manager.tile_width,
-    tile_manager.tile_height
-)
-
-# Then convert to world coordinates with camera offset
-world_x = tile_x + camera_x
-world_y = tile_y + camera_y - status_bar_height
-```
-
----
-
-## Console Transparency (Graphics Mode)
-
-### The Problem
-
-In graphics mode, console is rendered as texture on top of SDL sprites. TCOD's `console.print()` and `console.draw_rect()` **DO NOT SET ALPHA**!
-
-If alpha was previously 0 (transparent), rendering text with `bg=Colors.BLACK` will still be transparent.
-
-### Solution: Use UnifiedRenderer
-
-**99% of dialogue rendering should use UnifiedRenderer:**
-```python
-from rsp.ui.dialogue import UnifiedRenderer
-
-if dialogue_state.is_active():
-    dialogue = dialogue_state.get_active()
-    UnifiedRenderer.render(console, dialogue)  # Handles alpha automatically
-```
-
-**Benefits:**
-- Handles alpha channel automatically
-- Uses CoordinateHelpers internally
-- Works with all dialogue types
-
-### Manual Transparency (Advanced)
-
-Only use if UnifiedRenderer can't handle your use case:
 ```python
 from rsp.rendering.coordinates import CoordinateHelpers
 
-# 1. Make console transparent
-CoordinateHelpers.set_alpha_region(console, x=0, y=0,
-                                    width=console.width, height=console.height,
-                                    alpha=0)
-
-# 2. Render UI elements
-console.print(x=10, y=5, string="Status", fg=(255,255,255), bg=(0,0,0))
-
-# 3. Set UI area back to opaque
+CoordinateHelpers.set_alpha_region(console, x=0, y=0, width=console.width, height=console.height, alpha=0)
+console.print(10, 5, "Status", fg=(255, 255, 255), bg=(0, 0, 0))
 CoordinateHelpers.set_alpha_region(console, x=9, y=4, width=20, height=3, alpha=255)
 ```
 
----
-
-## CoordinateHelpers Reference
-
-### Core Functions
+## CoordinateHelpers (`src/rsp/rendering/coordinates.py`)
 
 ```python
 from rsp.rendering.coordinates import CoordinateHelpers
 
-# Set alpha for a region (handles [y, x] ordering)
-CoordinateHelpers.set_alpha_region(
-    console, x=10, y=5, width=30, height=15, alpha=255
-)
+# Top-left corner for a centered box: (box_width, box_height, console_width, console_height)
+x, y = CoordinateHelpers.center_box(40, 20, 80, 50)   # -> (20, 15)
 
-# Convert pixel coords to console character coords
-tile_x, tile_y = CoordinateHelpers.pixel_to_char_coords(
-    pixel_x, pixel_y, window_w, window_h
-)
+# Fit a rect inside bounds -> (x, y, width, height)
+CoordinateHelpers.clamp_bounds(x, y, width, height, max_width, max_height)
 
-# Convert pixel coords to sprite grid (graphics mode)
-tile_x, tile_y = CoordinateHelpers.pixel_to_sprite_grid(
-    pixel_x, pixel_y, tile_width, tile_height
-)
+# Alpha for a region, (x, y) order
+CoordinateHelpers.set_alpha_region(console, x=10, y=5, width=30, height=15, alpha=255)
 
-# Center a box on screen
-box_x, box_y = CoordinateHelpers.center_box(
-    console.width, console.height, box_width, box_height
-)
+# Pixel <-> console character
+CoordinateHelpers.pixel_to_char_coords(pixel_x, pixel_y, window_width, window_height)
+CoordinateHelpers.char_to_pixel_coords(console_x=10, console_y=5, window_width=1920, window_height=1080)
+
+# Pixel -> sprite grid (graphics mode)
+CoordinateHelpers.pixel_to_sprite_grid(pixel_x, pixel_y, sprite_tile_width, sprite_tile_height)
 ```
-
-### Why Use CoordinateHelpers?
-
-**Problem:** Direct array access mixes (x,y) and [y,x] indexing:
-```python
-# WRONG - Easy to mess up [y, x] vs (x, y)
-for y in range(height):
-    for x in range(width):
-        console.rgba["bg"][y, x, 3] = 255  # Must remember [y, x]!
-```
-
-**Solution:** CoordinateHelpers uses function params (x, y) consistently:
-```python
-# CORRECT - Always (x, y) order
-CoordinateHelpers.set_alpha_region(console, x=0, y=0,
-                                    width=width, height=height, alpha=255)
-```
-
----
-
-## Quick Reference
-
-**For TCOD API questions:** Invoke the `tcod` skill
-**For array access:** Use CoordinateHelpers
-**For mouse events:** Manual conversion (see above)
-**For transparency:** Use UnifiedRenderer or CoordinateHelpers
-**For multi-layer rendering:** See RENDERING_ARCHITECTURE.md

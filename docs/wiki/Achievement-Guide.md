@@ -4,13 +4,13 @@ Complete guide to all achievements in Rogue Signal Protocol.
 
 ## Overview
 
-There are **47 achievements** organized into 9 categories. Some achievements are **hidden** until unlocked to preserve surprise and challenge.
+There are **47 achievements**. This guide groups them into 9 sections. Some achievements are **hidden**: they show as "???" in the achievements screen until you unlock them.
 
 **Progress Tracking:**
-- Achievements unlock in real-time during gameplay
+- Many achievements unlock the moment you earn them; ones that need a finished level or a finished run are checked when the run ends
 - Progress persists across all runs (even after death)
-- View unlocked achievements by pressing **V** key in-game
-- Popup notifications appear when achievements unlock (can be toggled in settings)
+- View achievements by pressing **V** in-game
+- A popup appears in the middle of the screen when an achievement unlocks (see [Achievement Popups](#achievement-popups))
 
 ---
 
@@ -36,25 +36,25 @@ Early game achievements designed for new players. These unlock quickly and provi
 **Complete your first level**
 - **Unlock Condition:** Reach the gateway on any level
 - **Difficulty:** Easy
-- **Tips:** The gateway (>) appears once you explore enough of the level
+- **Tips:** The gateway (`>`) shows on the map once you have seen it
 
 #### Payload Deployed
 **Use your first exploit**
 - **Unlock Condition:** Activate any exploit
 - **Difficulty:** Automatic
-- **Tips:** Press number keys (1-4) to use equipped exploits
+- **Tips:** Press number keys (1-5) to use equipped exploits
 
 #### Hack Activated
 **Use your first code hack**
-- **Unlock Condition:** Pick up and use any code hack (!)
+- **Unlock Condition:** Use any code hack (`❀`) from your inventory
 - **Difficulty:** Automatic
-- **Tips:** Code hacks are color-coded - same color = same effect each run
+- **Tips:** Code hacks are color-coded - within one run, the same color always has the same effect
 
 #### System Restore
 **Use a restoration node**
-- **Unlock Condition:** Step on any Cooling, CPU, or Ghost node
+- **Unlock Condition:** Get a benefit from any Cooling, CPU, or Ghost node
 - **Difficulty:** Automatic
-- **Tips:** Nodes are marked with symbols on the map
+- **Tips:** A node only counts when it actually restores something, so stepping on a cooling node at 0 heat does nothing
 
 #### Kill Streak
 **Kill 5 enemies in one run**
@@ -76,7 +76,7 @@ Early game achievements designed for new players. These unlock quickly and provi
 
 #### Heat Spike
 **Reach 50+ heat in a run**
-- **Unlock Condition:** Let heat level exceed 50 at any point
+- **Unlock Condition:** Let heat reach 50 at any point
 - **Difficulty:** Easy
 - **Tips:** Use high-heat exploits like System Crash (35) or Logic Bomb (35)
 
@@ -92,22 +92,22 @@ Master the art of digital combat and enemy elimination.
 - **Difficulty:** Easy
 - **Tips:** Unavoidable in most runs - combat is often necessary
 
-#### 💀 Massacre
+#### Massacre
 **Kill 20+ enemies in one run**
 - **Unlock Condition:** Eliminate 20 or more enemies across all 3 levels in single run
 - **Difficulty:** Medium
 - **Tips:** Go loud on Corporate Network (19 enemies), continue aggressive play through Government System
 
-#### 💥 Overkill
+#### Overkill
 **Deal 50+ damage in a single hit**
-- **Unlock Condition:** One attack deals 50 or more damage
+- **Unlock Condition:** A single hit of 50 or more damage that kills its target
 - **Difficulty:** Medium-Hard
 - **Tips:**
-  - Buffer Overflow (40 damage) + Blind Spot Bonus (+10) = 50 damage!
-  - Ambush from blind spots for guaranteed unlock
-  - Works with any high-damage exploit + bonuses
+  - Buffer Overflow (40 damage) + shadow bonus (+10) = 50 damage
+  - The shadow bonus applies when you attack from a blind spot or while invisible
+  - Only killing blows count, so pick a target the hit will finish
 
-#### 🌀 Crowd Control
+#### Crowd Control
 **Hit 5+ enemies with one AOE exploit**
 - **Unlock Condition:** Single area-of-effect attack hits 5 or more enemies
 - **Difficulty:** Hard
@@ -119,11 +119,11 @@ Master the art of digital combat and enemy elimination.
 
 #### Efficient Killer
 **Average 1.5+ kills per turn for 5+ turns**
-- **Unlock Condition:** Maintain high kill rate over consecutive turns
+- **Unlock Condition:** Once you have killed enemies on at least 5 different turns, your total kills divided by the number of turns with kills must be 1.5 or more
 - **Difficulty:** Very Hard
 - **Tips:**
-  - Requires aggressive, optimized combat
-  - Use AOE exploits to hit multiple targets
+  - Only turns where you kill something count, so the turns don't need to be in a row
+  - Single kills drag the average down; aim for multi-kill turns with AOE exploits
   - Plan ahead to ensure enemies are always in range
   - Best attempted on Military Backbone with dense enemy spawns
 
@@ -133,7 +133,6 @@ Master the art of digital combat and enemy elimination.
 - **Difficulty:** Hard
 - **Tips:**
   - Corporate Network (19 enemies) is easiest
-  - Use Network Scan to find stragglers
   - Track enemy count in your head or note it
   - Combine with Massacre achievement attempt
 
@@ -143,54 +142,57 @@ Master the art of digital combat and enemy elimination.
 
 Demonstrate perfect infiltration without detection.
 
-#### 🔪 Silent Assassin
+"Detected" means an enemy noticed you: it went from Unaware (yellow) to Alert (orange).
+
+#### Silent Assassin
 **Kill 10 enemies without being detected**
-- **Unlock Condition:** Kill 10 enemies while they're Unaware (yellow)
+- **Unlock Condition:** Kill 10 Unaware (yellow) enemies in a row without any enemy detecting you in between
 - **Difficulty:** Medium
 - **Tips:**
+  - Being detected resets the streak to 0
   - Attack from blind spots to stay hidden longer
   - Use Traffic Masquerade (invisibility) to position for ambushes
-  - Killing alerts nearby enemies, so space out eliminations
-  - Track undetected kills in achievement progress
+  - The achievements screen shows your best streak this run
 
-#### 👻 Ghost Protocol
+#### Ghost Protocol
 **Complete a level without being detected**
-- **Unlock Condition:** Reach gateway without any enemy entering Alert (orange) or Hostile (red) state
+- **Unlock Condition:** Finish at least one level and never be detected during the run
 - **Difficulty:** Medium-Hard
 - **Tips:**
-  - Easiest on Corporate Network (fewest enemies, most blind spots)
+  - This is checked when the run ends, so being detected later in the run also cancels it
+  - Corporate Network has the most blind spot coverage of the three levels
   - Use System Hop to teleport past enemy vision cones
   - Traffic Masquerade allows walking past enemies
   - Can still kill enemies if done from blind spots without triggering detection
 
-#### 🌑 Blind Spot Master
+#### Blind Spot Master
 **Kill 5+ enemies from blind spots in one run**
-- **Unlock Condition:** Kill 5 enemies while standing in blind spots (.) or ghost nodes
+- **Unlock Condition:** Kill 5 enemies while standing in blind spots (`♠`) or on ghost nodes
 - **Difficulty:** Easy-Medium
 - **Tips:**
-  - Blind spots grant +10 damage bonus
+  - Attacks from blind spots get a +10 damage bonus
   - Use Threat Scan to see enemy vision ranges
   - Position in blind spots, wait for enemies to approach
   - Combine with Silent Assassin for double achievement progress
 
 #### Invisible Victory
 **Win the game without ever being detected**
-- **Unlock Condition:** Complete all 3 levels without enemies entering Alert or Hostile states
+- **Unlock Condition:** Complete all 3 levels without any enemy detecting you
 - **Difficulty:** Very Hard
 - **Tips:**
   - Ultimate stealth challenge requiring perfect play
   - Avoid all combat unless from blind spots with 100% safety
-  - Traffic Masquerade is essential for Level 3
+  - Traffic Masquerade is a big help on Level 3
   - System Hop for emergency escapes
   - Trace management critical - use Log Wiper and Ghost Nodes
-  - Practice Ghost Protocol on individual levels first
+  - Practice Ghost Protocol first
 
 #### Shadow Dancer
 **Spend 100+ turns in blind spots in a single run**
 - **Unlock Condition:** Accumulate 100 turns standing in blind spots across all 3 levels
 - **Difficulty:** Medium
 - **Tips:**
-  - Blind spots are marked with `.` symbol
+  - Blind spots are marked with the `♠` symbol
   - Ghost nodes also count as blind spots
   - Play slowly and methodically
   - Use blind spots for ambushes and waiting
@@ -210,29 +212,28 @@ Complete runs with speed and resource management mastery.
   - Minimize exploration - beeline to gateway
   - Skip optional combat and pickups
   - Use System Hop for rapid traversal
-  - Memorize efficient paths through level types
   - Practice individual level speedruns first
 
-#### 🔥 Heat Master
+#### Heat Master
 **Win while staying under 50 heat**
 - **Unlock Condition:** Complete game with max heat never exceeding 49
 - **Difficulty:** Hard
 - **Tips:**
   - Avoid heat-heavy exploits (System Crash 35, Denial of Service 35, Logic Bomb 35)
   - Use cooling nodes liberally (6 on Level 1, 4 on Level 2, 2 on Level 3)
-  - Let passive cooling work (2/turn, 3/turn with buff)
+  - Let passive cooling work (2/turn, 3/turn with Exploit Efficiency)
   - Prioritize stealth over combat
-  - Threat Scan (25) and Network Scan (20) are your friends
+  - Network Scan (20) is one of the cheapest exploits
 
-#### 📦 Resource Efficient
+#### Resource Efficient
 **Win without using any code hacks**
-- **Unlock Condition:** Complete all 3 levels without activating any code hack pickups (!)
+- **Unlock Condition:** Complete all 3 levels without using any code hack
 - **Difficulty:** Medium-Hard
 - **Tips:**
-  - Simply avoid picking up `!` symbols
+  - Picking up code hacks (`❀`) is fine; just never use them
   - Use cooling/CPU/ghost nodes instead for resources
-  - Collect permanent upgrades - they don't count against this
-  - Exploit pickups (&) are allowed
+  - Permanent upgrades don't count against this
+  - Exploit pickups (`⚠`) are allowed
   - More challenging than it sounds - those buffs are tempting!
 
 #### ??? **[HIDDEN]**
@@ -240,12 +241,12 @@ Complete runs with speed and resource management mastery.
 <summary>Click to reveal hidden achievement</summary>
 
 **Pure Skill** - Win without using exploits or code hacks
-- **Unlock Condition:** Complete game with 0 exploits equipped and 0 code hacks used
+- **Unlock Condition:** Complete game without ever using an exploit or a code hack
 - **Difficulty:** Extreme
 - **Tips:**
-  - Ultimate challenge - movement and positioning only
-  - Cannot equip any exploits (not even utility ones!)
-  - Must avoid all combat - 100% stealth required
+  - Ultimate challenge - movement, positioning and bump attacks only
+  - Equipping exploits is fine; activating one cancels it
+  - Expect to rely heavily on stealth
 
 </details>
 
@@ -255,7 +256,7 @@ Complete runs with speed and resource management mastery.
 - **Difficulty:** Very Hard
 - **Tips:**
   - Even stricter than Heat Master (50 heat limit)
-  - Use only low-heat exploits: Network Scan (20), Threat Scan (25)
+  - Use only low-heat exploits: Decoy Swarm (15), Network Scan (20), Code Injection (20), Log Wiper (20)
   - Avoid high-heat exploits entirely (System Crash, Logic Bomb, etc.)
   - Cooling nodes and Reduce Heat code hacks are essential
   - Pure stealth approach recommended
@@ -266,7 +267,7 @@ Complete runs with speed and resource management mastery.
 
 Special challenge conditions for advanced players.
 
-#### 🛡️ Untouchable
+#### Untouchable
 **Win without taking any damage**
 - **Unlock Condition:** Complete all 3 levels with 0 damage taken
 - **Difficulty:** Very Hard
@@ -274,25 +275,25 @@ Special challenge conditions for advanced players.
   - Avoid all enemy contact
   - Don't use System Crash (deals self-damage)
   - Avoid Logic Bomb friendly fire
-  - Pure stealth approach with occasional safe ambushes
+  - Virus damage and overheat damage count too
   - One mistake ends the run for this achievement
   - CPU restoration doesn't matter - just never take damage
 
-#### 🔍 No Trace
+#### No Trace
 **Win without trace level exceeding 50%**
-- **Unlock Condition:** Complete game with max trace never above 50%
+- **Unlock Condition:** Complete game with trace always below 50%
 - **Difficulty:** Hard
 - **Tips:**
-  - Use Ghost Nodes (-20% trace each) aggressively
+  - Use Ghost Nodes (-20% trace) aggressively
   - Log Wiper exploit (-30% trace) is essential
   - Avoid detection to minimize trace gain
-  - Trace increases 1% per 25 turns passively
-  - Reduces by 50% when advancing levels
-  - Prevents Admin Avatar spawn on Level 3
+  - Trace also rises on its own every 25 turns (1% on Level 1, 2% on Level 2, 3% on Level 3)
+  - Trace resets to 0 when you reach a new level
+  - Staying under 50% also means the Admin Avatar never spawns (it appears at 100% trace)
 
 #### Minimalist
 **Win with only 3 or fewer exploits equipped**
-- **Unlock Condition:** Complete game with max 3 exploits in equipped slots
+- **Unlock Condition:** Win having equipped no more than 3 different exploits during the run
 - **Difficulty:** Medium-Hard
 - **Tips:**
   - Choose versatile exploits: System Hop (escape), Code Injection (damage), Log Wiper (trace)
@@ -306,7 +307,7 @@ Special challenge conditions for advanced players.
 - **Unlock Condition:** Finish any single level with 5 or fewer kills
 - **Difficulty:** Medium
 - **Tips:**
-  - Easiest on Corporate Network (19 enemies, most blind spots)
+  - Easiest on Corporate Network (19 enemies, most blind spot coverage)
   - Use System Hop and Traffic Masquerade to avoid combat
   - Kill only when absolutely necessary for path clearing
   - Doesn't require full game completion - just one level
@@ -317,7 +318,7 @@ Special challenge conditions for advanced players.
 <summary>Click to reveal hidden achievement</summary>
 
 **The Floor is Lava** - Win without stepping on any restoration nodes
-- **Unlock Condition:** Complete game without using Cooling, CPU, or Ghost nodes
+- **Unlock Condition:** Complete game without getting a benefit from any Cooling, CPU, or Ghost node
 - **Difficulty:** Extreme
 - **Tips:**
   - Must rely entirely on code hacks and passive regeneration
@@ -331,70 +332,64 @@ Special challenge conditions for advanced players.
 
 Demonstrate comprehensive knowledge and usage of game systems.
 
-#### 💻 Master Hacker
-**Use all 13 exploits in one run**
-- **Unlock Condition:** Activate each of the 13 exploits at least once in single playthrough
+#### Master Hacker
+**Use all 12 exploits in one run**
+- **Unlock Condition:** Activate 12 different exploits at least once in a single playthrough
 - **Difficulty:** Hard
 - **Tips:**
-  - **All 13 Exploits:** System Hop, Traffic Masquerade, Decoy Swarm, Memory Leak, Buffer Overflow, Code Injection, Logic Bomb, Denial of Service, Threat Scan, Network Scan, Log Wiper, Antivirus, System Crash
-  - Requires significant RAM (32 total RAM = 8 base + 6 upgrades × 4)
-  - Collect all exploit pickups (4 on L1, 3 on L2, 2 on L3 = 9 total)
-  - Must have 3 exploits pre-unlocked or find them all
+  - **The exploits:** System Hop, Traffic Masquerade, Decoy Swarm, Memory Leak, Buffer Overflow, Code Injection, Logic Bomb, Denial of Service, Threat Scan, Network Scan, Log Wiper, Antivirus, System Crash
+  - Exploit pickups (`⚠`) are random and can repeat: 4 on Level 1, 3 on Level 2, 2 on Level 3
+  - Collect every exploit pickup you can
   - Swap exploits in/out to activate each one
-  - Track which you've used - game doesn't show progress during run
+  - The achievements screen shows your progress for the current run
 
-#### 📚 Code Collector
+#### Code Collector
 **Use all 6 code hack types in one run**
-- **Unlock Condition:** Activate all 6 code hack effect types in single playthrough
+- **Unlock Condition:** Use a code hack of each of the 6 colors in a single playthrough
 - **Difficulty:** Medium
 - **Tips:**
-  - **All 6 Types:** restore_cpu, reduce_heat, reduce_trace_level, speed_boost, enhanced_vision, exploit_efficiency
-  - Code hacks are color-randomized each run
-  - Same color = same effect throughout session
+  - **The 6 colors:** Crimson, Azure, Emerald, Golden, Violet, Silver
+  - Each color has a different effect, and the effects are reshuffled every run
+  - Each code hack's color is random, so you aren't guaranteed every color
   - 12 code hacks on Level 1, 10 on Level 2, 5 on Level 3 = 27 total
-  - Discovery tracking shows which types found
   - Easier than Master Hacker - plenty available
 
-#### 📖 Enemy Database
+#### Enemy Database
 **Encounter all enemy types in one run**
-- **Unlock Condition:** See all 8 enemy types during single playthrough
+- **Unlock Condition:** Kill 5 different enemy types in a single playthrough
 - **Difficulty:** Medium-Easy
 - **Tips:**
-  - **All 8 Enemy Types:** Scanner (S), Patrol (P), Bot (B), Firewall (F), Hunter (H), Virus (V), Inhibitor (I), Admin Avatar (A)
-  - Admin Avatar only spawns at high trace levels on Military Backbone
-  - To guarantee: Let trace exceed 70% on Level 3, spawn Admin Avatar, then escape
-  - Or play normally and hope for Admin Avatar spawn
-  - Other 7 types appear naturally across levels
-  - Just need to see them - doesn't require killing
+  - Only kills count; seeing an enemy type is not enough
+  - **Enemy types:** Scanner (S), Patrol (P), Bot (B), Firewall (F), Hunter (H), Virus (V), Inhibitor (I), Admin Avatar (A)
+  - Any 5 of them will do
+  - Spawns are random, so take kills on types you haven't killed yet when it's safe
 
-#### 🗺️ Explorer
+#### Explorer
 **Discover all special node types in one run**
-- **Unlock Condition:** Use each special node type at least once in single playthrough
+- **Unlock Condition:** In a single run, pick up a permanent upgrade, recover a story fragment, and reach a gateway
 - **Difficulty:** Easy-Medium
 - **Tips:**
-  - **All 3 Node Types:** Cooling Node (♢), CPU Recovery Node (♡), Ghost Node (♤)
-  - Abundant on Level 1 (6 of each), fewer on Levels 2-3
-  - Use Network Scan exploit to reveal all nodes instantly
-  - Must actually use them, not just see them
-  - Easy achievement - nodes essential for survival
+  - **Permanent upgrades:** CPU (`♥`), heat (`♦`) and RAM (`▣`)
+  - **Story fragments** (`♫`) only appear on Level 3, not every run, and only while you still have fragments left to find
+  - **Gateway** (`>`): completing any level counts
+  - The story fragment is the hard part; keep an eye out for `♫` on Level 3
 
 ---
 
-### 🏅 Lifetime Achievements (4 Achievements)
+### Lifetime Achievements (4 Achievements)
 
 Long-term progression across multiple playthroughs.
 
-#### 🎖️ Veteran
+#### Veteran
 **Complete 10 games**
 - **Unlock Condition:** Finish 10 complete playthroughs (win or lose)
 - **Difficulty:** Time-based
 - **Tips:**
   - Tracks both victories and deaths
   - Automatic with consistent play
-  - 10-15 minutes per run = ~2-3 hours total
   - Progress persists forever
 
-#### 🏆 Persistent
+#### Persistent
 **Win 5 games**
 - **Unlock Condition:** Complete successful exfiltrations on 5 separate runs
 - **Difficulty:** Medium (skill-based)
@@ -413,7 +408,6 @@ Long-term progression across multiple playthroughs.
 - **Difficulty:** Hard (time + skill)
 - **Tips:**
   - Long-term goal for dedicated players
-  - Appears after unlocking Persistent
 
 </details>
 
@@ -426,14 +420,14 @@ Long-term progression across multiple playthroughs.
   - Explore every tile, clear every enemy
   - Wait in safe spots to run up turn counter
   - Resource management critical over long run
-  - Typical win is 150-250 turns, so this requires deliberate pacing
+  - Watch your trace: it keeps rising over time, and the Admin Avatar spawns at 100%
   - Can win and get Survivor simultaneously
 
 ---
 
 ### Ascension Achievements (4 Achievements)
 
-Long-term progression for players mastering higher difficulties.
+Long-term progression for players mastering higher difficulties. See [Ascension System](Ascension-System).
 
 #### Sensor Sweep
 **Complete Ascension 5**
@@ -486,9 +480,9 @@ Special achievements for unique accomplishments and memorable moments.
 - **Unlock Condition:** Kill the Admin Avatar boss
 - **Difficulty:** Hard
 - **Tips:**
-  - Admin Avatar spawns on Level 3 at high trace (70%+)
+  - The Admin Avatar spawns on any level once your trace reaches 100%
   - 250 CPU with 50% damage resistance
-  - Deals 45 damage per hit
+  - Deals 45 damage per hit and sees through Traffic Masquerade
   - High-damage exploits required: Buffer Overflow, Code Injection
   - System Hop for kiting and repositioning
 
@@ -527,48 +521,48 @@ Special achievements for unique accomplishments and memorable moments.
 ### Efficient Unlocking Path
 
 **First Run (Tutorial Achievements):**
-1. System Failure → You'll die, and that's okay
-2. Payload Deployed → Use any exploit
-3. Hack Activated → Use any code hack
-4. System Restore → Use any restoration node
-5. Network Breach → Complete your first level
-6. Kill Streak → Kill 5 enemies
-7. First Blood → Already tracked with Kill Streak
+1. System Failure - You'll die, and that's okay
+2. Payload Deployed - Use any exploit
+3. Hack Activated - Use any code hack
+4. System Restore - Use any restoration node
+5. Network Breach - Complete your first level
+6. Kill Streak - Kill 5 enemies
+7. First Blood - Comes with your first kill
 
 **Early Runs (Learning the Game):**
-8. Body Count → Kill 10 enemies
-9. Heat Spike → Reach 50+ heat
-10. Rookie → Complete 3 games
-11. Victory Protocol → Win your first game
-12. Explorer → Use all 3 node types
-13. Enemy Database → See all enemy types
-14. Code Collector → Use all 6 code hack types
-15. Veteran → Complete 10 games (ongoing)
+8. Body Count - Kill 10 enemies
+9. Heat Spike - Reach 50+ heat
+10. Rookie - Complete 3 games
+11. Victory Protocol - Win your first game
+12. Explorer - Upgrade, story fragment and gateway in one run
+13. Enemy Database - Kill 5 different enemy types
+14. Code Collector - Use all 6 code hack colors
+15. Veteran - Complete 10 games (ongoing)
 
 **Intermediate Route (Skill Building):**
-16. Ghost Protocol → Complete one level undetected
-17. Pacifist → Complete level with ≤5 kills
-18. Blind Spot Master → 5 kills from blind spots
-19. Silent Assassin → 10 undetected kills
-20. Minimalist → Win with ≤3 exploits
+16. Ghost Protocol - Complete a level without being detected
+17. Pacifist - Complete a level with 5 or fewer kills
+18. Blind Spot Master - 5 kills from blind spots
+19. Silent Assassin - 10 undetected kills
+20. Minimalist - Win with 3 or fewer exploits
 
 **Advanced Route (Challenge Runs):**
-21. No Trace → Win without trace >50%
-22. Heat Master → Win without heat >50
-23. Untouchable → Win without taking damage
-24. Speedrunner → Win in <100 turns
-25. Resource Efficient → Win without code hacks
+21. No Trace - Win without trace reaching 50%
+22. Heat Master - Win while staying under 50 heat
+23. Untouchable - Win without taking damage
+24. Speedrunner - Win in under 100 turns
+25. Resource Efficient - Win without code hacks
 
 **Expert Route (Mastery):**
-26. Master Hacker → Use all 13 exploits
-27. Massacre → Kill 20+ enemies
-28. Invisible Victory → Win never detected
-29. Pure Skill → Win without exploits/code hacks (extreme)
+26. Master Hacker - Use 12 different exploits
+27. Massacre - Kill 20+ enemies
+28. Invisible Victory - Win never detected
+29. Pure Skill - Win without exploits/code hacks (extreme)
 
 **Lifetime Achievements (Ongoing):**
-30. Persistent → 5 wins
-31. Survivor → 500+ turn run
-32. Legendary → 20 wins
+30. Persistent - 5 wins
+31. Survivor - 500+ turn run
+32. Legendary - 20 wins
 
 ### Complementary Achievements
 
@@ -583,7 +577,6 @@ Some achievements work well together:
 
 Some achievements are mutually exclusive in single run:
 - **Speedrunner vs Survivor** - Can't be both fast and slow
-- **Massacre vs Pacifist** - Can't kill many and kill few
 - **Pure Skill vs Master Hacker** - Can't use all exploits and no exploits
 - **Resource Efficient vs Code Collector** - Can't use no code hacks and all code hacks
 
@@ -591,7 +584,7 @@ Some achievements are mutually exclusive in single run:
 
 ## Hidden Achievements
 
-Five achievements are hidden until unlocked. They don't show in the menu until earned, preserving the sense of discovery.
+Five achievements are hidden. Until you earn them, the achievements screen lists them as "???" with the text "Hidden achievement - unlock to reveal".
 
 <details>
 <summary>Click to reveal all hidden achievements</summary>
@@ -609,11 +602,11 @@ Five achievements are hidden until unlocked. They don't show in the menu until e
 ## Achievement Popups
 
 When achievements unlock:
-- Popup appears at top of screen
-- Shows achievement name, description, icon
-- Fades after 3 seconds
-- Can be toggled off in Settings menu
-- Doesn't pause gameplay
+- A popup appears in the center of the screen
+- Shows "ACHIEVEMENT UNLOCKED!", the achievement name and its description
+- Fades out after 3 seconds, or dismiss it early with Enter or a click
+- Several unlocks at once are shown one after another
+- To turn popups off, set `show_achievement_popups` to `false` in `user_settings.json` (there is no in-game toggle)
 
 ---
 
@@ -621,13 +614,14 @@ When achievements unlock:
 
 **View Achievements:**
 - Press **V** key anytime in game
-- Shows all unlocked achievements
+- Unlocked achievements are marked `[X]`, locked ones `[ ]`
 - Hidden achievements appear as "???" until unlocked
+- Many locked achievements show a progress counter, like `Progress: 3/5`
 - Organized by category
-- Scroll with arrow keys or mouse wheel
+- Scroll with the arrow keys; Page Up/Page Down jump further
 
 **Progress Persistence:**
-- Achievements saved to `saves/progress.json`
+- Achievements are saved to `saves/rogue_signal_progress.json`
 - Survives death (not affected by permadeath)
 - Survives game uninstall if file backed up
 - Lifetime metrics accumulate forever
@@ -638,8 +632,8 @@ When achievements unlock:
 
 1. **Plan your runs** - Some achievements require specific playstyles
 2. **Practice individual levels** - Master one level at a time for challenges
-3. **Use Network Scan** - Reveals nodes for Explorer achievement
-4. **Track your progress** - Keep mental notes on which achievements you're close to
+3. **Watch for upgrades and fragments** - Explorer needs both in the same run
+4. **Track your progress** - The achievements screen shows counters for many of them
 5. **Don't force it** - Many achievements unlock naturally through varied play
 6. **Save difficult ones for later** - Pure Skill and Invisible Victory require mastery
 7. **Combine achievements** - Try for 2-3 compatible achievements per run

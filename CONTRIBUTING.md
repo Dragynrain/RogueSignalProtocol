@@ -63,9 +63,12 @@ git checkout -b bugfix/issue-description
 - Update tests as needed
 
 ### 3. Test Your Changes
-**ALWAYS test before committing:**
+The repository does not include a pre-commit hook, so a fresh clone will not run
+tests for you. Run the suite yourself before committing:
 ```bash
-python test_commands.py full  # Run all tests
+python -m pytest                                   # Full suite (settings in pytest.ini)
+python -m pytest tests/unit/test_<module>.py -v --no-cov   # One module
+python -m pytest --lf --tb=short --no-cov          # Re-run last failures
 ```
 
 ### 4. Commit
@@ -100,7 +103,7 @@ Then create a Pull Request on GitHub.
 - **No hardcoded values** - use `game_content.json` and `game_rules.json`
 - **Fail fast** on missing config files (except `user_settings.json`)
 - **Always bounds-check** array access
-- See `.claude/CLAUDE.md` for detailed project rules
+- Enemy symbols must be capital letters A-Z (a test enforces this)
 
 ### Testing
 - Update tests when changing functionality
@@ -122,38 +125,41 @@ Then create a Pull Request on GitHub.
 ## JSON Content Contributions
 
 ### Adding New Enemies
-Edit `game_content.json` → `enemy_types` section:
+Edit the `enemy_types` section of `game_content.json`:
 ```json
-{
-  "type_key": {
-    "name": "Display Name",
-    "symbol": "A",
-    "color": [255, 100, 0],
-    "cpu": 30,
-    "damage": 10,
-    "vision_range": 8,
-    "movement": "SEEK",
-    "description": "Enemy description"
-  }
+"type_key": {
+  "symbol": "S",
+  "cpu": 35,
+  "vision": 5,
+  "movement": "STATIC",
+  "name": "Display Name",
+  "damage": 0,
+  "description": "Enemy description"
 }
 ```
+A new enemy also needs a sprite entry in `graphics_tiles.json`, and code if it
+behaves differently from the existing movement types.
 
 ### Adding New Exploits
-Edit `game_content.json` → `exploits` section:
+Edit the `exploits` section of `game_content.json`:
 ```json
-{
-  "exploit_key": {
-    "name": "Exploit Name",
-    "type": "combat",
-    "heat_cost": 20,
-    "ram_cost": 2,
-    "cooldown": 3,
-    "damage": 25,
-    "range": 5,
-    "description": "What it does"
-  }
+"exploit_key": {
+  "name": "Exploit Name",
+  "ram": 3,
+  "heat": 30,
+  "range": 6,
+  "category": "stealth",
+  "damage": 0,
+  "targeting": "SINGLE",
+  "effect_radius": 0,
+  "effect_duration": 0,
+  "description": "What it does",
+  "help_summary": "Short text for the help screen"
 }
 ```
+Changing the numbers on an existing exploit is JSON only. A new exploit also
+needs code: add a case to `_execute_specific_exploit()` in
+`src/rsp/combat/combat.py`.
 
 See [README_DEV.md](docs/README_DEV.md) for complete modding documentation.
 
@@ -177,7 +183,7 @@ See [README_DEV.md](docs/README_DEV.md) for complete modding documentation.
 
 - **Discord:** [https://discord.gg/5fykUtECqz](https://discord.gg/5fykUtECqz)
 - **Email:** roguesignalprotocol@gmail.com
-- **Discussions:** Use GitHub Discussions for questions
+- **Issues:** [GitHub Issues](https://github.com/Dragynrain/RogueSignalProtocol/issues)
 
 ---
 

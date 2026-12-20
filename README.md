@@ -4,7 +4,7 @@
 
 **Version 1.0.1** - A coffee break cyberspace stealth roguelike built with Python and TCOD
 
-![Python](https://img.shields.io/badge/python-3.10+-blue.svg)
+![Python](https://img.shields.io/badge/python-3.12-blue.svg)
 ![Version](https://img.shields.io/badge/version-1.0.1-brightgreen.svg)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 
@@ -126,8 +126,6 @@ tar xzf RogueSignalProtocol-linux.tar.gz
 cd RogueSignalProtocol
 ./RogueSignalProtocol
 ```
-
-**Flatpak (via Flathub):** Coming soon - the Flathub submission is in progress. Use the AppImage in the meantime.
 
 **Arch Linux (AUR):**
 ```bash

@@ -10,14 +10,9 @@ Use this checklist to verify each package format before release.
 
 ---
 
-## AppImage Testing
+## Checks for Every Package
 
-**Test on clean system (no Python installed)**
-
-### Installation
-- [ ] Download AppImage from release
-- [ ] Make executable: `chmod +x RogueSignalProtocol-*.AppImage`
-- [ ] Execute: `./RogueSignalProtocol-*.AppImage`
+Run these for each format below (AppImage, AUR, tarball).
 
 ### Functionality
 - [ ] Game launches without errors
@@ -37,10 +32,10 @@ Use this checklist to verify each package format before release.
 - [ ] Gamepad controls work
 
 ### Save System
-- [ ] Can save game (if applicable)
-- [ ] Can load save
+- [ ] Can save and load
 - [ ] Settings persist between launches
-- [ ] Save location correct: `~/.local/share/RogueSignalProtocol/`
+- [ ] Save location correct: the game directory if it is writable, otherwise
+      `~/.local/share/RogueSignalProtocol/`
 
 ### Graphics
 - [ ] Fullscreen mode works
@@ -48,74 +43,31 @@ Use this checklist to verify each package format before release.
 - [ ] Resolution changes work
 - [ ] No rendering glitches
 
-### Integration
-- [ ] Desktop icon appears in app menu (after running once)
+---
+
+## AppImage
+
+**Test on a clean system (no Python installed)**
+
+- [ ] Download AppImage from release
+- [ ] Make executable: `chmod +x RogueSignalProtocol-*.AppImage`
+- [ ] Run: `./RogueSignalProtocol-*.AppImage`
+- [ ] Saves go to `~/.local/share/RogueSignalProtocol/` (the AppImage mount is read-only)
 - [ ] Can add to Steam as non-Steam game
 
 ---
 
-## Flatpak Testing
-
-### Installation
-- [ ] Install from local build: `flatpak-builder --user --install build-dir com.dragynrain.roguesignalprotocol.yml`
-- [ ] OR install from Flathub (after submission)
-- [ ] Appears in app launcher
-
-### Sandbox Permissions
-- [ ] Display works (Wayland and/or X11)
-- [ ] Audio works (PulseAudio)
-- [ ] Gamepad works (device access)
-- [ ] Can write save files
-
-### Functionality
-- [ ] Game launches: `flatpak run com.dragynrain.roguesignalprotocol`
-- [ ] Main menu renders
-- [ ] Gameplay works
-
-### Audio
-- [ ] Sound effects play
-- [ ] Music plays
-- [ ] Volume controls work
-
-### Input
-- [ ] Keyboard controls work
-- [ ] Mouse controls work
-- [ ] Gamepad works
-
-### Save System
-- [ ] Save location: `~/.var/app/com.dragynrain.roguesignalprotocol/data/RogueSignalProtocol/` OR `~/.local/share/RogueSignalProtocol/`
-- [ ] Settings persist
-
-### Updates
-- [ ] Can update via: `flatpak update com.dragynrain.roguesignalprotocol`
-
----
-
-## AUR Package Testing
+## AUR Package
 
 ### Installation
 - [ ] Install with yay: `yay -S rogue-signal-protocol-bin`
 - [ ] OR install manually: `makepkg -si`
 - [ ] No dependency errors
 
-### Functionality
+### Launch
 - [ ] Launch via command: `rogue-signal-protocol`
 - [ ] Launch via desktop entry
-- [ ] Game runs correctly
-
-### Audio
-- [ ] Sound effects play
-- [ ] Music plays
-- [ ] Volume controls work
-
-### Input
-- [ ] Keyboard controls work
-- [ ] Mouse controls work
-- [ ] Gamepad works
-
-### Save System
-- [ ] Save location: `~/.local/share/RogueSignalProtocol/`
-- [ ] Settings persist
+- [ ] Saves go to `~/.local/share/RogueSignalProtocol/` (`/opt` is not writable)
 
 ### Desktop Integration
 - [ ] Desktop entry in app menu
@@ -128,11 +80,19 @@ Use this checklist to verify each package format before release.
 
 ---
 
+## Tarball
+
+- [ ] Extract into an empty folder (the archive has no top-level folder):
+      `tar -xzf RogueSignalProtocol-*-Linux.tar.gz`
+- [ ] Run from the extracted folder: `./RogueSignalProtocol`
+- [ ] Saves go to the extracted folder (portable mode)
+
+---
+
 ## Steam Deck Specific Tests
 
 ### Desktop Mode
 - [ ] AppImage runs in Desktop Mode
-- [ ] Flatpak installs via Discover
 - [ ] Game launches from app menu
 - [ ] Keyboard/mouse work (with dock)
 
@@ -162,16 +122,18 @@ Use this checklist to verify each package format before release.
    - Ensure SDL2 libraries are available
 
 2. **Audio not working**: No sound or errors
-   - Check PulseAudio/Pipewire status
-   - Verify SDL audio driver
+   - Check PulseAudio/PipeWire status
+   - Audio uses miniaudio, not SDL audio. Check `logs/game_errors.log` in the
+     data directory (`game_debug.log` in debug mode) for miniaudio or missing
+     audio file messages
 
 3. **Gamepad not detected**: Controller not recognized
    - Check /dev/input permissions
-   - Verify Flatpak has device access
 
 4. **Save files not persisting**: Settings reset
-   - Check write permissions to data directory
-   - Verify platformdirs returns correct path
+   - Check write permissions to the data directory
+   - With debug logging on, the log's "Data storage:" line shows which
+     directory is in use
 
 5. **Resolution issues**: Game too small/large
    - Check display scaling settings
@@ -182,7 +144,7 @@ Use this checklist to verify each package format before release.
 ## Test Results Template
 
 ```
-Package: [AppImage/Flatpak/AUR]
+Package: [AppImage/AUR/tarball]
 Version: X.X.X
 Test Date: YYYY-MM-DD
 Tester: [Name]

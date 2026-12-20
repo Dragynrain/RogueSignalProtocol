@@ -1,139 +1,82 @@
 # Rendering Architecture
 
-Multi-layer rendering using TCOD's `tcod.render.SDLConsoleRender` to composite sprites and console UI.
+Graphics mode composites SDL textures and the tcod console using `tcod.render.SDLConsoleRender`.
 
----
+## Setup
 
-## Layer Structure
+`src/rsp/core/loop.py` (context creation, around line 150):
 
-```
-Layer 1: High-Resolution Backgrounds (SDL textures)
-         ↓
-Layer 2: High-Resolution Sprites (SDL textures)
-         ↓
-Layer 3: Console UI Overlay (with transparency)
-         ↓
-Final Frame
-```
-
-**Implementation** (rsp.core.loop):
 ```python
 from tcod import render as tcod_render
 atlas = tcod_render.SDLTilesetAtlas(context.sdl_renderer, tileset)
 console_render = tcod_render.SDLConsoleRender(atlas)
-context.console_render = console_render
+context.console_render = console_render  # None if the SDL renderer is unavailable
 ```
 
-This is the **official TCOD API** for mixing SDL graphics with console rendering.
+## Layers (graphics mode)
 
----
+1. **Backgrounds** (menus only) - SDL texture, drawn first
+2. **Sprites** - SDL textures (terrain, entities, overlays)
+3. **Console** - rendered to a texture with `context.console_render.render(console)`, copied on top; transparent regions let sprites show through
+4. **Particles** - over the console, unless a dialogue is open (then under it)
 
-## Why Not `context.present()`?
+The frame ends with `context.sdl_renderer.present()` (`src/rsp/rendering/core.py`, `_render_main_game_screen` and overlay screens).
 
-**Problem:** `context.present()` clears the SDL backbuffer before rendering, destroying sprite layers.
+## `context.present()` rule
 
-**Solution:** Use `tcod.render.SDLConsoleRender` to convert console to texture, then composite all layers with `renderer.present()`.
+`context.present(console)` clears the SDL backbuffer and draws only the console, so it **must not be used in a graphics-mode frame** that has sprites or backgrounds; it would wipe them.
 
----
+It is still used where there is nothing to composite:
 
-## Layer Details
+- Glyph mode game frame (`src/rsp/core/loop.py`, main loop)
+- `render_with_sdl_background()` fallback when there is no SDL renderer, no `console_render`, or no background and no sprites (`src/rsp/core/loop.py`)
+- Graphics preview in glyph mode, the error screen (`handle_error_screen`), the font test screen (`src/rsp/rendering/font_loader.py`), and the fatal error screen in `src/rsp/core/file_paths.py`
 
-### Layer 1: High-Resolution Backgrounds (Menu Only)
+For menus, call `render_with_sdl_background(context, console, background, sprites_callback)`; it picks the right path.
 
-**Implementation:** `rsp.ui.menu_background`
+## Layer 1: menu backgrounds
 
-- Loads random PNG backgrounds (1920x1080+)
-- 25 available cyberspace-themed images
-- Renders directly to SDL with aspect ratio preservation
+`src/rsp/ui/menu_background.py` (`MenuBackground`):
+- Picks a random file from `graphics/main_menu/` named `main_menu_NN.png` (zero padded: `main_menu_01.png` ...)
+- Loads with PIL, uploads with `renderer.upload_texture(pixels)`, draws with aspect ratio preserved
+
+## Layer 2: sprites
+
+`src/rsp/rendering/graphics.py`, tiles from `src/rsp/rendering/tiles.py` (`TileManager`).
+
+**Tile size** (`TileDimensionCalculator`, `src/rsp/rendering/dimensions.py`):
+- Base size from `game_rules.json` `rendering.tile_size_normal` (64) or `rendering.tile_size_compact` (48), by `ui_scale`
+- Multiplied by an integer `pixel_scale(window_width, window_height)`: `max(1, min(w // base_w, h // base_h))` with `rendering.tile_scale_window` as the base window
+- `scale_pixels()` (`src/rsp/rendering/terrain_tiles.py`) resizes sprites: unchanged at native size, nearest neighbour for small pixel art, Lanczos for large sources
+- Terrain: walls joined to neighbours and floor variants chosen by position (`src/rsp/rendering/terrain_tiles.py`)
+
+**Viewport size is not fixed.** In graphics mode `GameConfig.VIEWPORT_WIDTH()` / `VIEWPORT_HEIGHT()` (`src/rsp/core/config.py`) compute how many tiles fit: the game area is `(SCREEN_WIDTH - LOG_WIDTH) / SCREEN_WIDTH` of the window width and `(SCREEN_HEIGHT - PANEL_HEIGHT - 1) / SCREEN_HEIGHT` of its height, divided by the tile size. In glyph mode they return console character counts (55x44).
+
+**Sprite positioning** (`src/rsp/rendering/base.py`):
 
 ```python
-# Load PNG as SDL texture
-from PIL import Image
-pil_image = Image.open("main_menu/main_menu_1.png")
-pixels = np.array(pil_image, dtype=np.uint8)
-background_texture = renderer.upload_texture(pixels)
-renderer.copy(background_texture, dest=bg_rect)
+def _grid_to_pixel(self, screen_x, screen_y):
+    pixel_x = screen_x * self.tile_manager.tile_width
+    pixel_y = screen_y * self.tile_manager.tile_height
+    return (pixel_x, pixel_y)
+
+# _get_tile_rect(screen_x, screen_y) -> (px, py, tile_width, tile_height)
 ```
 
-**Why SDL texture?**
-- Full window resolution (2560x1440, 1920x1080, etc.)
-- Much higher quality than 80x50 console grid
-- Professional appearance for main menu
+In-game sprites use `_grid_to_pixel` / `_get_tile_rect` (tile-sized grid). Menu sprites use `_console_to_pixels` (window pixels per console character). Do not mix them.
 
-### Layer 2: High-Resolution Sprites (Gameplay)
+## Layer 3: console overlay
 
-**Implementation:** `rsp.rendering.graphics`
+80x50 console. In graphics mode the main game screen (`src/rsp/rendering/core.py`) sets the whole console to alpha 0, then sets the status bar, bottom panel and message log back to 255, so sprites show through the viewport; overlay screens (inventory, help, lore) stay opaque on purpose. Use `CoordinateHelpers.set_alpha_region()` (`src/rsp/rendering/coordinates.py`) for transparency, see `.claude/TCOD_GUIDE.md`.
 
-**Graphics mode tile dimensions:**
-- Viewport: 27x21 tiles
-- Tile size: 64x64 (normal) or 48x48 (compact), fixed (`game_rules.json` rendering.tile_size_*)
-- Terrain: walls joined to neighbours and floor variants by position (`rsp.rendering.terrain_tiles`)
+## Coordinate systems - do not mix
 
-**Sprite rendering:**
-```python
-# Load sprite as SDL texture
-texture = tile_manager.get_tile("player")
-tile_rect = _get_tile_rect(screen_x, screen_y)
-renderer.copy(texture, dest=tile_rect)
-```
+1. Console characters (80x50) - text and UI
+2. Viewport grid - glyph mode 55x44 characters, graphics mode computed from window size (above)
+3. SDL pixels - sprite rects
 
-**Why high-resolution?**
-- 64 px pixel art drawn 1:1; `file_compact` 48 px files in compact mode (no runtime resize)
-- Older 512 px art is still scaled down with Lanczos (see `scale_pixels`)
-- Supports tinting/color modulation for damage feedback
+## Related
 
-### Layer 3: Console UI Overlay
-
-**Implementation:** `rsp.rendering.ui`
-
-**Console rendered as transparent texture:**
-- Full 80x50 character grid
-- Text/UI elements with alpha transparency
-- Rendered on top of sprites in graphics mode
-
-**Critical:** See TCOD_GUIDE.md for transparency handling!
-
----
-
-## Coordinate Systems
-
-**Three different systems - DO NOT MIX:**
-
-1. **Console chars (80x50)** - Text/UI
-2. **Game viewport (27x21)** - In-game tiles
-3. **SDL pixels** - Sprite rendering
-
-**Sprite positioning:**
-```python
-# Convert console coords to pixel coords
-pixel_x = console_x * (window_width / 80)
-pixel_y = console_y * (window_height / 50)
-
-# Get tile dimensions
-tile_width = tile_manager.tile_width
-tile_height = tile_manager.tile_height
-
-# Create rect for sprite
-tile_rect = (pixel_x, pixel_y, tile_width, tile_height)
-```
-
-See TCOD_GUIDE.md for coordinate conversion details.
-
----
-
-## Key Takeaways
-
-1. **Multi-layer rendering requires `tcod.render.SDLConsoleRender`**
-2. **Cannot use `context.present()` - it clears sprite layers**
-3. **Console transparency handled manually** (see TCOD_GUIDE.md)
-4. **Three coordinate systems** - convert carefully
-5. **This is the official TCOD pattern** for mixing graphics and console
-
----
-
-## Related Docs
-
-- **TCOD_GUIDE.md** - CoordinateHelpers, transparency, mouse conversion
-- **rsp.rendering.core** - Main rendering pipeline
-- **rsp.rendering.graphics** - SDL sprite rendering
-- **rsp.rendering.glyphs** - Console text rendering
+- `.claude/TCOD_GUIDE.md` - CoordinateHelpers, transparency
+- `.claude/MOUSE_COORDINATE_HANDLING.md` - pixel to tile / world conversion
+- `src/rsp/rendering/core.py` - frame pipeline; `graphics.py` - sprites; `glyphs.py` - glyph mode; `ui.py` - UI rendering
