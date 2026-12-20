@@ -11,8 +11,26 @@ All notable changes to Rogue Signal Protocol will be documented in this file.
 - The info panel says whether you are undetected, searched for, or hunted.
 - Aiming an exploit and look mode show their keys on the bottom line.
 - The death screen says what deleted you, on which level and turn.
+- Every sprite has a soft halo in its own colour that slowly breathes (graphics mode).
+- Enemies show their state with a badge: "?" alert, "!" hostile, pause bars when disabled.
+- New settings: Reduced Motion (stills halos, idle frames and the trace frame, and turns off
+  explosions) and High-Vis Cones. Both are off by default.
+- New help page, "Reading the map".
+- Each network tints its terrain and wall edges. Unexplored tiles show faint static instead of
+  black.
+- The player and the Admin have idle animations.
+- A red frame pulses round the map view from 75 trace up.
 
 ### Changed
+- Graphics mode uses a new abstract cyberspace art set: programs are glowing geometric shapes
+  instead of robots, at 64 px with a 48 px set for compact mode. Walls keep the earlier style.
+- Vision cones sit under the sprites, merge into one fill per tile, and get stronger with
+  urgency. High trace no longer floods the screen red.
+- Targeting range and blast area are outlined zones under the sprites with a white cursor.
+- Damage on an enemy shows as a white bar instead of a red tint.
+- Remembered rooms no longer look like unexplored space.
+- The system log starts higher up the panel, and long hover text grows the info panel.
+- Red, purple and hint text are easier to read against the background.
 - You stand out on the map: the player is a larger gem in a white ring that nothing else has.
 - Map tiles double in size on 4K displays. They used to stay at 64 pixels, half the intended size.
   UI Scale: Compact shows more of the map.
@@ -32,11 +50,12 @@ All notable changes to Rogue Signal Protocol will be documented in this file.
 
 ## [1.0.1] - 2026-06-01
 
+Tagged but not published as a download. These changes reach players in the next release.
+
 ### Changed
 - Audio backend migrated from pygame to miniaudio. miniaudio is self-contained (bundled
-  WAV/OGG decoders, no external native dependencies) and builds from source, which is what
-  Flathub requires. Audio behavior is unchanged: same sound effects, music, fades, and volume
-  controls. This is the first release published on Flathub.
+  WAV/OGG decoders, no external native dependencies) and builds from source. Audio behavior is
+  unchanged: same sound effects, music, fades, and volume controls.
 - The startup fatal-error dialog now renders via tcod instead of pygame (one less dependency).
 
 ## [1.0.0] - 2026-06-01 - Official Release

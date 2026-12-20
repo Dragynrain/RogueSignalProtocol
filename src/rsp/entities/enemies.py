@@ -9,7 +9,8 @@ The EnemyManager class:
 - Updates all enemy AI each turn
 - Provides queries for enemy positions
 
-Individual enemy AI and movement logic is in game_characters.py.
+Individual enemy AI and movement logic is in rsp/entities/characters.py;
+state transitions are in rsp/combat/turn_manager.py.
 """
 
 import logging

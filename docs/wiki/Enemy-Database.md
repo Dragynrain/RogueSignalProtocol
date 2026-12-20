@@ -111,8 +111,8 @@ Special enemy that only appears under specific conditions.
 System administrator's digital enforcer. Heavily armed, relentless, and commands root-level privileges.
 
 **Spawn Conditions:**
-- Appears on Military Backbone (Level 3) at high trace levels
-- Can spawn when trace reaches critical thresholds
+- Spawns on any level once your trace reaches 100%
+- Only one Admin Avatar can spawn per level
 
 **Tactical Notes:**
 - **EXTREMELY DANGEROUS** - avoid if possible
@@ -164,7 +164,7 @@ All enemies have three awareness states:
 
 ### Hostile (Red)
 - Actively pursuing player
-- Alerts nearby enemies within 8 tile radius
+- Alerts nearby enemies within 6 tiles (10 tiles at Ascension 15+)
 - Uses optimal pathfinding to chase
 
 ## Tips & Strategies

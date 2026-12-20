@@ -8,8 +8,10 @@ Complete reference for all settings and configuration options in Rogue Signal Pr
 - Select "Settings" from main menu
 
 **From In-Game:**
-- Press **ESC** to open pause menu
+- Press **ESC** to save and return to the main menu
 - Select "Settings"
+
+Gamepad options and key remapping are in a separate main menu entry, **Controls** (see [Controls Menu](#controls-menu) below).
 
 **Navigation:**
 - **Up/Down** - Navigate options
@@ -60,7 +62,7 @@ Complete reference for all settings and configuration options in Rogue Signal Pr
 ## Graphics Settings
 
 ### Graphics Mode
-- **Options:** Graphics (sprites) | Glyph (ASCII)
+- **Options:** Classic | Graphics
 - **Default:** Graphics
 - **Description:** Choose between sprite-based graphics or classic ASCII/Unicode characters
 
@@ -74,10 +76,10 @@ Complete reference for all settings and configuration options in Rogue Signal Pr
 - **Performance:** Slightly higher resource usage
 - **Best For:** Modern aesthetic, visual clarity
 
-#### Glyph Mode (ASCII)
+#### Classic Mode (ASCII/Unicode)
 - **Visual Style:** Classic roguelike ASCII/Unicode characters
 - **Features:**
-  - CP437 Unicode character set
+  - Unicode character set
   - KreativeSquare TrueType font
   - Faster rendering
   - Traditional roguelike feel
@@ -98,7 +100,7 @@ Complete reference for all settings and configuration options in Rogue Signal Pr
   - Exploit activation particles
   - Combat effect particles
   - Environmental effects
-- **Note:** Only affects Graphics mode, no effect in Glyph mode
+- **Note:** Only affects Graphics mode, no effect in Classic mode
 - **Performance:** Disable for better FPS on slower systems
 
 ### Reduced Motion
@@ -177,67 +179,64 @@ Complete reference for all settings and configuration options in Rogue Signal Pr
 - Health/heat/trace indicators (fixed by value)
 
 ### Achievement Popups
-- **Options:** On | Off
-- **Default:** On
+- **Not in the Settings menu.** Set `show_achievement_popups` in `user_settings.json`
+- **Default:** `true`
 - **Description:** Show popup notifications when achievements unlock
-- **When Enabled:**
-  - Popup appears at top of screen
-  - Shows achievement name, icon, description
-  - Fades after 3 seconds
-  - Doesn't pause gameplay
-- **When Disabled:**
-  - Achievements still unlock silently
-  - View unlocked achievements in menu (V key)
-  - No interruption to gameplay flow
-- **Recommendation:** Enable for first playthrough, disable for focused runs
+- **When `false`:** Achievements still unlock silently. View them with the **V** key
 
 ---
 
 ## Gameplay Settings
 
-### Dialogue Preferences
-- **Description:** Per-dialogue toggles to hide specific warnings after seeing them once
-- **Format:** Individual dialogues can be disabled via pressing D on the dialogue
-- **Examples:**
-  - Overclock warning (when using exploits at high heat)
-  - System Crash warning (self-damage confirmation)
-  - Friendly fire warning
-  - Gateway confirmation
-- **Reset:** Delete `saves/user_settings.json` to see all dialogues again
+### Overclock Warnings
+- **Options:** On | Off
+- **Default:** On
+- **Description:** Ask for confirmation before an exploit pushes you over your heat limit and costs CPU
+
+### System Crash Warnings
+- **Options:** On | Off
+- **Default:** On
+- **Description:** Ask for confirmation before System Crash damages you
+
+Both warnings can also be turned off from the dialogue itself by choosing "Don't ask again" (**D** on keyboard, **X** on gamepad). Turn them back on here. The choices are stored under `dialogue_preferences` in `user_settings.json`.
 
 ---
 
-## Gamepad Settings
+## Controls Menu
+
+Select **Controls** from the main menu. It has three sections:
+
+- **Keyboard Bindings** - Remap any keyboard action
+- **Gamepad Bindings** - Remap gamepad buttons, with separate tabs for gameplay and menus (switch tabs with LB/RB)
+- **Gamepad Settings** - The options below
 
 ### Gamepad Enabled
 - **Options:** On | Off
 - **Default:** On
 - **Description:** Enable controller/gamepad support
 
-### Gamepad Deadzone
-- **Range:** 0.0 - 1.0
-- **Default:** 0.25
-- **Description:** Minimum stick movement before registering input
+### Stick Deadzone
+- **Range:** 0.05 - 0.40 (steps of 0.05)
+- **Default:** 0.15
+- **Description:** Ignores small stick movements
 - **Tip:** Increase if experiencing stick drift
 
-### Gamepad Threshold
-- **Range:** 0.0 - 1.0
-- **Default:** 0.5
-- **Description:** Stick position required to trigger movement
+### Movement Threshold
+- **Range:** 0.10 - 0.50 (steps of 0.05)
+- **Default:** 0.20
+- **Description:** How far you push the stick before movement triggers
 - **Tip:** Lower for more sensitive controls
 
-### Gamepad Direction Locking
+### Direction Locking
 - **Options:** On | Off
 - **Default:** On
-- **Description:** Lock to 8-directional movement (prevents diagonal drift)
-- **When On:** Movement snaps to cardinal/diagonal directions
-- **When Off:** Free analog movement (may feel less precise)
+- **Description:** When on, moving the stick locks to one direction until you release it (prevents accidental extra moves)
 
-### Gamepad Swap Sticks
+### Swap Sticks
 - **Options:** On | Off
 - **Default:** Off
 - **Description:** Swap left and right stick functions
-- **When On:** Right stick controls movement, left stick for menus
+- **When On:** Right stick moves, left stick enters look mode
 
 ---
 
@@ -259,19 +258,17 @@ See **[Ascension System](Ascension-System)** for the full modifier list.
 - **Takes effect:** After a restart
 
 ### Music Boost
-- **Range:** 0.5 - 2.0
-- **Default:** 1.0
-- **Description:** Additional music volume multiplier (for Linux compatibility)
-- **Use Case:** Some Linux audio systems need boosted music levels
+- **Options:** Auto | On | Off
+- **Default:** Auto (on for Linux, off elsewhere)
+- **Description:** When on, music plays 1.5x louder (capped at full volume)
+- **Use Case:** Music can sound quiet next to sound effects on some Linux audio setups
 
 ### Custom Keybindings
-- **Description:** Override default keyboard controls
-- **Format:** JSON object mapping actions to keys
+- **Description:** Keyboard remaps made in **Controls > Keyboard Bindings**
 - **Location:** `custom_keyboard_bindings` in user_settings.json
 
 ### Custom Gamepad Bindings
-- **Description:** Override default gamepad button mappings
-- **Format:** JSON object mapping actions to buttons
+- **Description:** Gamepad remaps made in **Controls > Gamepad Bindings**
 - **Location:** `custom_gamepad_bindings` in user_settings.json
 
 ---
@@ -297,12 +294,13 @@ See **[Ascension System](Ascension-System)** for the full modifier list.
 ### What's Saved
 All user preferences:
 - Master, SFX, and music volumes
+- Music boost
 - Graphics mode (graphics or glyph)
-- Particle effects toggle
-- UI color theme
+- Particle effects, reduced motion, and high-vis cones toggles
+- UI scale and UI color theme
 - Achievement popup toggle
-- Dialogue preferences
-- System Crash warning toggle
+- Overclock and System Crash warning toggles (dialogue preferences)
+- Gamepad settings and custom bindings
 
 ### When Settings Are Saved
 - Immediately when changed in Settings menu
@@ -333,12 +331,12 @@ When `user_settings.json` doesn't exist, defaults are:
   "show_achievement_popups": true,
   "dialogue_preferences": {},
   "gamepad_enabled": true,
-  "gamepad_deadzone": 0.25,
-  "gamepad_threshold": 0.5,
+  "gamepad_deadzone": 0.15,
+  "gamepad_threshold": 0.20,
   "gamepad_direction_locking": true,
   "gamepad_swap_sticks": false,
   "ui_scale": "auto",
-  "music_boost": 1.0,
+  "music_boost": null,
   "custom_keyboard_bindings": {},
   "custom_gamepad_bindings": {}
 }
@@ -349,9 +347,9 @@ When `user_settings.json` doesn't exist, defaults are:
 ## Graphics Preview Feature
 
 ### Accessing Graphics Preview
-**From Settings Menu:**
-- Select "Graphics Preview" option
-- Available only when in Graphics mode
+**From Main Menu:**
+- Select "Graphics Preview"
+- Only listed when Graphics mode is on
 
 ### Features
 - **Browse All Sprites:** View all included sprite variants for each entity
@@ -366,13 +364,14 @@ When `user_settings.json` doesn't exist, defaults are:
 - **Automatic Saving:** Selected sprites saved on exit
 
 ### Preview Controls
-- **Arrow Keys:** Navigate between entities
-- **Enter:** Cycle to next sprite variant
+- **Up/Down:** Select an entity
+- **Left/Right:** Cycle that entity's sprite variants
+- **Space:** Cycle the demo enemies' alert state
 - **ESC:** Exit preview (saves selections)
-- **Mouse:** Click sprites to cycle variants
+- **Mouse:** Click the arrows to cycle variants
 
 ### Sprite Selection Export
-**Location:** `logs/graphic-preview.log`
+**Location:** `logs/graphic-preview.log` in the game folder
 **Contents:**
 - Your selected sprite variants
 - Instructions for modifying `graphics_tiles.json`
@@ -443,24 +442,21 @@ Settings beyond user options require editing JSON files:
 
 ### For New Players
 - **Graphics Mode:** Graphics (easier to read)
-- **Achievement Popups:** On (learn what's possible)
-- **System Crash Warning:** On (prevent accidents)
+- **System Crash Warnings:** On (prevent accidents)
 - **SFX Volume:** 75% (hear important cues)
 - **Music Volume:** 50% (less distraction)
 
 ### For Experienced Players
 - **Graphics Mode:** Personal preference
-- **Achievement Popups:** Off (less distraction)
-- **System Crash Warning:** Off (faster gameplay)
+- **Overclock and System Crash Warnings:** Off (faster gameplay)
 - **Volumes:** Adjusted to taste
 
 ### For Performance
-- **Graphics Mode:** Glyph (faster rendering)
+- **Graphics Mode:** Classic (faster rendering)
 - **Particle Effects:** Off (reduce GPU load)
 - **Master Volume:** Lower (reduce CPU audio processing)
 
 ### For Streamers/Content Creators
-- **Achievement Popups:** On (show progression)
 - **Graphics Mode:** Graphics (more visually appealing)
 - **Particle Effects:** On (more dynamic)
 - **Music Volume:** 40% (allow commentary)
@@ -492,9 +488,12 @@ Settings beyond user options require editing JSON files:
 - Display resolution (fixed to 80x50 console)
 - Game rules (requires JSON modding)
 
-**Configurable via JSON:**
-- Keybindings (custom_keyboard_bindings in user_settings.json)
-- Gamepad bindings (custom_gamepad_bindings in user_settings.json)
+**Configurable in the Controls menu:**
+- Keyboard bindings
+- Gamepad bindings and gamepad settings
+
+**Configurable only via JSON:**
+- Achievement popups (`show_achievement_popups` in user_settings.json)
 
 Settings are about **comfort and preference**, not **gameplay advantage**.
 

@@ -4,41 +4,43 @@ Complete guide to the randomized beneficial pickup system in Rogue Signal Protoc
 
 ## Overview
 
-**Code Hacks** (also called **Data Codes**) are randomized beneficial pickups found throughout each level. They appear as **`!` symbols** on the map and provide temporary buffs or resource restoration.
+**Code Hacks** (also called **Data Codes**) are randomized beneficial pickups found throughout each level. They appear as **`❀` symbols** on the map and provide temporary buffs or resource restoration.
 
 **Key Features:**
-- **Color-coded mystery system** - same color = same effect (per session)
-- **6 different effect types** with randomized color assignments each run
+- **Color-coded mystery system** - same color = same effect (per run)
+- **6 colors, 6 effects** - which color does what is reshuffled each run
 - **Discovery tracking** - learn what each color does on first use
 - **Multiple pickups** - 27 total across all 3 levels
-- **Instant effects** - activate immediately when collected
+- **Stored, not instant** - walking over one puts it in your inventory; you choose when to use it
 
 ---
 
 ## Appearance & Collection
 
 ### Visual Representation
-- **Symbol:** `!` (exclamation mark)
-- **Color:** Random RGB colors assigned to each effect type
-- **Location:** Scattered throughout levels in rooms and corridors
-- **Collection:** Walk over the tile to collect automatically
+- **Symbol:** `❀` (florette)
+- **Color:** One of six fixed colors: Crimson, Azure, Emerald, Golden, Violet, Silver
+- **Location:** Scattered throughout levels, with some clustered in loot rooms
+- **Collection:** Walk over the tile to pick it up ("Found Crimson Code"); it goes into your inventory
 
 ### Map Symbol
 **In-game:**
-- Glyph mode: `!` character
-- Graphics mode: Data code sprite
+- Glyph mode: `❀` character, drawn in the code's color
+- Graphics mode: Data code sprite tinted in the code's color, with small dots to help tell colors apart
 
-**Look Mode Description:**
-- Name: "Data Code"
-- Description: "Encrypted payload with randomized beneficial effects. Collect to discover its purpose."
+**Look Mode / Hover Info:**
+- Name: the color name, like "Crimson Code"
+- Type: Code Fragment
+- Effect: the effect description if you've used that color, otherwise "Effect: ???" and "(Use to discover)"
+- Color: the color name, like "Color: Crimson"
 
 ---
 
 ## The 6 Code Hack Types
 
-Each run assigns random colors to these 6 effects. Same color = same effect throughout the session.
+Each run shuffles which color carries which of these 6 effects. Same color = same effect for the whole run.
 
-### 1. 💊 Restore CPU
+### 1. Restore CPU
 **Effect:** Restores 30-40 CPU (randomized amount)
 **Use Case:** Emergency healing, sustain during combat
 **Value:** High - equivalent to 1.5-2 CPU nodes
@@ -47,7 +49,7 @@ Each run assigns random colors to these 6 effects. Same color = same effect thro
 - More valuable on Level 3 (only 2 CPU nodes)
 - Can overheal beyond max CPU temporarily? **No** - caps at max
 
-### 2. 🧊 Reduce Heat
+### 2. Reduce Heat
 **Effect:** Instant -40°C heat reduction
 **Use Case:** Heat management, enable exploit spam
 **Value:** Very High - equivalent to 2 cooling nodes
@@ -63,23 +65,24 @@ Each run assigns random colors to these 6 effects. Same color = same effect thro
 **Value:** High - equivalent to 1.25 ghost nodes
 **Tips:**
 - Use when trace exceeds 50%
-- Critical on Level 3 to avoid Admin Avatar
+- The Admin Avatar spawns when trace reaches 100%, on any level
 - Combines with Log Wiper exploit (-30%) for massive trace reduction
 - Essential for No Trace achievement (stay under 50%)
 
 ### 4. Speed Boost
-**Effect:** 2 actions per turn for 3 turns
+**Effect:** 2 free actions for each enemy turn, for 3 enemy turns
 **Use Case:** Combat burst, rapid repositioning, exploration
 **Value:** Situational but powerful
-**Duration:** 3 turns
+**Duration:** 3 enemy turns
 **Tips:**
-- Use in combat for double attacks
+- Use in combat for extra attacks before enemies respond
 - Don't waste on waiting - stay active
+- Using it while a boost is already running wastes the code
+- Cancels Inhibitor slowdown (see [Status Effects Reference](Status-Effects-Reference))
 - Great for speedrun attempts
-- Combine with high-damage exploits for burst
 
-### 5. 👁️ Enhanced Vision
-**Effect:** +2 vision range for 5 turns
+### 5. Enhanced Vision
+**Effect:** +2 vision range and see through walls for 5 turns
 **Use Case:** Exploration, scouting, early threat detection
 **Value:** Moderate - useful for awareness
 **Duration:** 5 turns
@@ -89,8 +92,8 @@ Each run assigns random colors to these 6 effects. Same color = same effect thro
 - Combine with Threat Scan for maximum awareness
 - Good for stealth-focused runs
 
-### 6. 🔥 Exploit Efficiency
-**Effect:** -40% heat cost for all exploits for 8 turns
+### 6. Exploit Efficiency
+**Effect:** -40% heat cost for all exploits for 8 turns (bump attacks -30%, passive cooling 3 per turn instead of 2)
 **Use Case:** Exploit spam, combat-heavy approaches
 **Value:** Very High in combat situations
 **Duration:** 8 turns (longest buff)
@@ -106,20 +109,20 @@ Each run assigns random colors to these 6 effects. Same color = same effect thro
 
 ### How It Works
 
-**Per Session Randomization:**
-- Each new game assigns random colors to the 6 effect types
-- Colors remain consistent throughout that entire run
-- Colors reset on death or new game start
+**Per Run Randomization:**
+- Each new game shuffles the 6 effects across the 6 colors
+- The pairing stays the same for that entire run, across all levels
+- A new shuffle happens when you start a new game
 
 **Discovery Mechanic:**
-- First pickup: "Discovered [Effect Name]!"
-- Subsequent pickups of same color: "Collected [Effect Name]"
-- Inventory shows discovered effects
-- Unknown colors show as "Unknown Code Hack"
+- Pickup message: "Found Crimson Code"
+- First use of a color: "Used Crimson Code: [effect description]"
+- Later uses of a known color: "Used Crimson Code ([effect description])"
+- Once a color is used, every code of that color shows its effect
 
 **Color Assignment:**
-- RGB colors chosen from game's color palette
-- Visually distinct for identification
+- The same six named colors every run: Crimson, Azure, Emerald, Golden, Violet, Silver
+- Codes are named after their color, like "Crimson Code"
 - Same color always = same effect in that run
 
 ### Learning the Colors
@@ -132,7 +135,7 @@ Each run assigns random colors to these 6 effects. Same color = same effect thro
 **Method 2: Inventory Inspection**
 - Collected code hacks shown in inventory
 - Discovered effects labeled
-- Unknown effects show as "???"
+- Unknown effects show as "Unknown effect" in the list and "Effect: ???" in the info panel
 
 **Method 3: Pattern Recognition**
 - After using several, predict remaining colors
@@ -162,7 +165,7 @@ Each run assigns random colors to these 6 effects. Same color = same effect thro
 - **Recommendation:** Critical resource management required
 
 **Total Across Run:** 27 code hacks
-**Guaranteed 6 Types:** Yes, if you collect enough (distribution ensures all 6 types appear)
+**Guaranteed 6 Types:** No. Each code's color is picked at random, so a run usually has every color but isn't guaranteed to
 
 ---
 
@@ -172,21 +175,21 @@ Each run assigns random colors to these 6 effects. Same color = same effect thro
 
 **S-Tier (Always Use Strategically):**
 1. **Reduce Heat** (-40°C) - Most universally valuable
-2. **Restore CPU** (30-40 HP) - Life-saving potential
+2. **Restore CPU** (30-40 CPU) - Life-saving potential
 
 **A-Tier (High Value, Situational):**
-3. **Reduce Trace** (-25%) - Critical on Level 3
+3. **Reduce Trace** (-25%) - Most useful on Level 3, where trace climbs fastest
 4. **Exploit Efficiency** (-40% heat, 8 turns) - Amazing for combat
 
 **B-Tier (Useful, Less Critical):**
-5. **Speed Boost** (2 actions, 3 turns) - Situational power
+5. **Speed Boost** (2 free actions per enemy turn, 3 enemy turns) - Situational power
 6. **Enhanced Vision** (+2 range, 5 turns) - Nice but not essential
 
 ### When to Use Each Type
 
 **Restore CPU:**
 - When CPU below 50% (good)
-- Before boss encounter (good)
+- Before fighting the Admin Avatar (good)
 - After taking heavy damage (good)
 - At full health (waste)
 - When CPU nodes available nearby (waste)
@@ -200,7 +203,7 @@ Each run assigns random colors to these 6 effects. Same color = same effect thro
 
 **Reduce Trace:**
 - When trace exceeds 50% (good)
-- On Level 3 to prevent Admin Avatar (good)
+- When trace is closing in on 100% (Admin Avatar spawn) (good)
 - Before heavy combat (reduces trace gain) (good)
 - Below 30% trace (not urgent)
 - When ghost nodes available (waste)
@@ -243,7 +246,7 @@ Each run assigns random colors to these 6 effects. Same color = same effect thro
 **Requirement:** Win without using any code hacks
 **Difficulty:** Medium-Hard
 **Strategy:**
-- **Avoid picking up** `!` symbols entirely
+- Picking up `❀` codes is fine; just never use them
 - Use cooling/CPU/ghost nodes instead
 - More challenging than expected - those buffs are tempting!
 - Conflicts with Code Collector in same run
@@ -259,38 +262,35 @@ Each run assigns random colors to these 6 effects. Same color = same effect thro
 ## Inventory Management
 
 ### Code Hack Storage
-- **Collected code hacks** shown in inventory (I key)
+- **Collected code hacks** shown in inventory (I key) under "CODES"
 - **Stacking:** Multiple of same color stack
-- **Usage:** Select in inventory → Press Enter to use
-- **Instant effect:** Activates immediately when used
+- **Usage:** Select in inventory, then press Enter (or click it) to use
+- **Instant effect:** Activates immediately when used, and doesn't end your turn
 
 ### Inventory Display
 **Format:**
 ```
-Code Hack - [Color Name]
-Effect: [Effect Description]
-Quantity: [X]
+[Color] Code (quantity) - [effect description]
 ```
+The quantity only appears when you have more than one.
 
 **Examples:**
 ```
-Code Hack - Crimson
-Effect: Restores 30-40 CPU
-Quantity: 2
+Crimson Code (2) - Restore 30-40 CPU
 ```
 
 ```
-Code Hack - Azure
-Effect: Unknown
-Quantity: 1
+Azure Code - Unknown effect
 ```
+
+The info panel for a selected code shows the effect once known, or "Effect: ???" and "(Use to discover)" before that.
 
 ### Using From Inventory
 1. Press **I** to open inventory
 2. Navigate to code hack with **Up/Down**
 3. Press **Enter** to use
 4. Effect activates instantly
-5. Inventory closes automatically
+5. The inventory stays open; press **I** or **Escape** to close it
 
 ---
 
@@ -331,13 +331,13 @@ Quantity: 1
 A: Yes! Collected code hacks in inventory persist across level transitions.
 
 **Q: What if I don't find all 6 types?**
-A: Distribution ensures enough variety. Collect 10+ and you'll likely see all 6.
+A: It can happen, since each code's color is random. With 27 codes per run you will usually see all 6.
 
 **Q: Can I drop code hacks?**
 A: No. Once collected, they stay in inventory until used.
 
 **Q: Do colors ever repeat between runs?**
-A: Colors are randomized each session, but probability means occasional repeats.
+A: The six colors are the same every run. What changes is which effect each color has, and that shuffle can match an earlier run by chance.
 
 **Q: What if I forget which color is which?**
 A: Check inventory - discovered effects are labeled. Or test one to remember.
@@ -346,7 +346,7 @@ A: Check inventory - discovered effects are labeled. Or test one to remember.
 A: No. Player-only items.
 
 **Q: What happens if I die with unused code hacks?**
-A: Lost forever with permadeath. Use them or lose them!
+A: Lost with permadeath, since your save is deleted. Use them or lose them!
 
 **Q: Can I use code hacks while invisible?**
 A: Yes! Using code hacks doesn't break Traffic Masquerade invisibility.
@@ -356,7 +356,7 @@ A: Yes! Using code hacks doesn't break Traffic Masquerade invisibility.
 ## Advanced Tactics
 
 ### Buff Stacking
-- **Speed Boost + Exploit Efficiency** = Spam exploits twice per turn cheaply
+- **Speed Boost + Exploit Efficiency** = Several cheap exploits before enemies act
 - **Enhanced Vision + Threat Scan** = Ultimate awareness
 - **Multiple CPU Restores** = Full heal from critical damage
 
@@ -384,7 +384,7 @@ Always keep in inventory:
 
 ### With Exploits
 - **Exploit Efficiency + Logic Bomb** = Cheap AOE spam
-- **Speed Boost + Buffer Overflow** = 80 damage in one turn
+- **Speed Boost + Buffer Overflow** = 80 damage before the enemy acts (heat permitting)
 - **Reduce Heat + System Crash** = Make desperation move safer
 
 ### With Nodes

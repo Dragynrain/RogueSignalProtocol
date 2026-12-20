@@ -16,7 +16,7 @@ The game UI is divided into distinct regions, each serving specific purposes. Un
 
 ## Top Status Bar
 
-Located at the very top of the screen, showing critical real-time stats. Behind each stat is a bar that fills with its share of the maximum.
+Located at the very top of the screen, showing critical real-time stats. Behind each stat is a bar that fills with its share of the maximum. When you play above Ascension 0, the bar also shows your Ascension level (like `A3`).
 
 ### CPU (Health)
 **Format:** `CPU: [current]/[max]`
@@ -41,8 +41,8 @@ Located at the very top of the screen, showing critical real-time stats. Behind 
 ---
 
 ### Heat (Exploit Resource)
-**Format:** `Heat: [current]/[max]°C`
-**Example:** `Heat: 45/100°C`
+**Format:** `Heat: [current]°C`, or `Heat: [current]°C/[max]°C` once upgrades raise your max above 100
+**Example:** `Heat: 45°C`
 
 **Color Coding:**
 - **Green:** Heat up to 60°C (safe)
@@ -74,25 +74,26 @@ Located at the very top of the screen, showing critical real-time stats. Behind 
 
 **What It Means:**
 - Your detection signature/threat level
-- Passively increases 1% every 25 turns
-- Increases faster when detected or in combat
-- Reduces by 50% when advancing to next level
-- High trace (70%+) can spawn Admin Avatar on Level 3
+- Passively increases every 25 turns (1% on Level 1, 2% on Level 2, 3% on Level 3)
+- Increases faster when enemies detect you and while hostile enemies can see you
+- Resets to 0 when you advance to the next level
+- At 100% the Admin Avatar spawns, on any level
+- The message log warns at 25%, 50%, 75% and 90% ("CRITICAL: Admin spawn imminent!")
 
 **Monitoring:**
 - Use ghost nodes or Log Wiper to reduce
-- Critical to watch on Level 3 (Admin Avatar threat)
+- Watch it closely on Level 3, where it rises fastest
 - For No Trace achievement, keep below 50%
 
 ---
 
 ### RAM (Exploit Capacity)
-**Format:** `RAM: [used]/[max] GB`
-**Example:** `RAM: 6/8 GB`
+**Format:** `RAM:[used]/[max]GB`
+**Example:** `RAM:6/8GB`
 
 **Color Coding:**
-- **Green:** RAM available (can equip more exploits)
-- **Red:** RAM full (at capacity)
+- **Green:** Equipped exploits fit in your RAM
+- **Red:** Equipped exploits need more RAM than you have
 
 **What It Means:**
 - Determines how many exploits you can equip
@@ -102,8 +103,8 @@ Located at the very top of the screen, showing critical real-time stats. Behind 
 - Default: 8 GB, Max possible: 32 GB
 
 **Monitoring:**
-- Green = room for more exploits
-- Red = at capacity (unequip to add different exploits)
+- Compare used and max to see how much room is left
+- Unequip exploits to free RAM for different ones
 - Plan loadouts around RAM budget
 
 ---
@@ -113,53 +114,50 @@ Located at the very top of the screen, showing critical real-time stats. Behind 
 Located at bottom of screen, shows equipped exploits and active status effects.
 
 ### Equipped Exploits (Keys 1-5)
-**Format:** `[Number]: [Exploit Name] ([RAM cost]) [Heat indicator]`
+**Format:** `[Number].[Exploit Name]`, after the "Exploits:" label. Slots 1-3 are on the first line, 4-5 on the second. Empty slots are not shown.
 
 **Example Display:**
 ```
-1: System Hop (3) [25°C]
-2: Code Injection (2) [20°C]
-3: Threat Scan (1) [25°C]
-4: -- Empty --
-5: -- Empty --
+Exploits: 1.System Hop  2.Code Injection  3.Threat Scan
 ```
 
 **Color Coding:**
-- **Green:** Can afford heat cost
-- **Red:** Cannot afford heat cost (would overheat)
-- **Gray:** Empty slot
+- **Green:** Heat cost fits under your max heat
+- **Red:** Using it would push heat past your max (overheat)
 
 **What It Shows:**
 - Which exploits are equipped
 - Which number key activates each
-- RAM cost (in parentheses)
-- Heat cost (if affordable)
+- Hover an exploit to see its RAM and heat cost in the info panel
 
 **Usage:**
-- Press 1-5 to activate corresponding exploit
+- Press 1-5, or click an exploit, to activate it
 - Green = safe to use
 - Red = would exceed max heat (don't use unless accepting overheat)
 
 ---
 
 ### Active Status Effects
-**Format:** `[Effect Name] ([turns remaining])`
+**Format:** `[Effect Name]([turns remaining])`, after the "Conditions:" label
 
 **Examples:**
 ```
-Invisible (5)
-Speed Boost (3)
-Virus (7)
+Traffic Masquerade(5)
+Speed Boost(3)
+Movement Slowed(2)
+Virus(7)
 ```
 
 **What It Shows:**
-- All active buffs and debuffs
+- All active buffs and debuffs, plus Threat Scan and leftover Speed Moves
 - Remaining turn count
-- Multiple effects stack
+- Multiple effects are listed side by side
 
 **Color Coding:**
-- **Positive effects:** Green/Cyan text
-- **Negative effects:** Red/Yellow text
+- **Code hack buffs:** Shown in the color of the code that gave them, once known
+- **Traffic Masquerade:** Blue
+- **Movement Slowed:** Orange
+- **Virus:** Green
 
 **Monitoring:**
 - Plan around buff expirations
@@ -190,58 +188,31 @@ Scrolling text log of recent game events, displayed in lower portion of screen.
 
 ### Message Types & Colors
 
-**Critical (Crimson Red):**
+Most messages are colored by keywords in their text. Some messages, like trace warnings and friendly fire, use a fixed color instead.
+
+**Critical (Pink-Red):**
 - Enemy eliminations
-- Player death
-- Level completion
 - Admin Avatar events
-- `Enemy eliminated!`
+- `Eliminated Hunter (+5 CPU)`
 
 **Error (Orange):**
-- Failed actions
-- Invalid commands
-- Blocked movements
-- `Cannot use exploit - insufficient heat`
+- Failed or invalid actions
 
-**Warning (Gold/Yellow):**
-- Enemy detections
-- Alerts
-- Hostile state changes
-- `Enemy detected you!`
-
-**Alert (Amber):**
-- Enemy spawns
-- Patrol movements
-- Suspicious activity
-- `Enemy investigating...`
+**Warning (Gold):**
+- Enemy detections and alerts
+- `Hunter detected you!`
+- `Patrol investigating`
 
 **Success (Green):**
-- Item collection
-- Resource restoration
-- Completed actions
-- `Collected Memory Expansion!`
+- Resource restoration and equipping
+- `CPU restored: +35`
 
 **Info (Cyan):**
-- Exploit activations
-- Status changes
-- Turn updates
-- `Activated System Hop`
+- Buffs and status changes
+- `Speed boost active (3 enemy turns)`
 
-**System (Purple):**
-- Loading messages
-- Save/load confirmations
-- `Game saved`
-
-**Combat (Red):**
-- Damage dealt/received
-- Combat results
-- `Dealt 40 damage!`
-
-**Stealth (Blue):**
-- Invisibility status
-- Blind spot entry
-- Stealth events
-- `Entered blind spot`
+**Default (Light Gray):**
+- Everything else
 
 ---
 
@@ -250,7 +221,7 @@ Scrolling text log of recent game events, displayed in lower portion of screen.
 **Scrolling:**
 - Newest messages at bottom
 - Automatically scrolls
-- Limited history (last ~20 messages visible)
+- Shows as many recent messages as fit in the log area
 - A message repeated in a row is shown once with a count, such as `(x3)`
 - Wrapped lines are indented
 
@@ -272,10 +243,9 @@ Scrolling text log of recent game events, displayed in lower portion of screen.
 
 ### Viewport Elements
 
-**Player (@):**
+**Player (`☺`):**
 - Your character
 - Center of viewport (typically)
-- White/cyan color
 - In graphics mode: a cyan gem standing in a white ring. Nothing else has a ring.
 
 **Enemies (S/P/B/F/H/V/I/A):**
@@ -285,26 +255,26 @@ Scrolling text log of recent game events, displayed in lower portion of screen.
 - **Blue:** Disabled/Stunned
 
 **Terrain:**
-- **Walls:** Box-drawing characters (─│┌┐└┘)
-- **Floor:** Gray/purple open space
-- **Blind Spots:** `.` symbols or darker floor (♠ in some modes)
+- **Walls:** Double-line box-drawing characters (`═ ║ ╔ ╗ ╚ ╝`)
+- **Floor:** `•` dots
+- **Blind Spots:** `♠` symbols (purple)
 - **Gateway:** `>` symbol (goal)
 
 **Items:**
-- **Code Hack:** `!` (colored)
-- **Exploit Pickup:** `&` (colored)
-- **Upgrade:** `[`, `]`, or `=` symbols (colored)
-- **Data Fragment:** `♫` symbol (colored)
+- **Code Hack:** `❀` (in the code's color)
+- **Exploit Pickup:** `⚠` (colored by exploit category)
+- **Upgrade:** `♥` (CPU), `♦` (heat), `▣` (RAM)
+- **Data Fragment:** `♫` symbol (color cycles)
 
 **Special Nodes:**
-- **Cooling Node:** `♢` or diamond symbol (cyan)
-- **CPU Node:** `♡` or heart symbol (red)
-- **Ghost Node:** `♤` or spade symbol (purple)
+- **Cooling Node:** `♢` hollow diamond (cyan)
+- **CPU Node:** `♡` hollow heart (red)
+- **Ghost Node:** `♤` hollow spade (purple)
 
 ### Visual Indicators
 
 **Enemy Movement Queue:**
-- Arrows showing next 3 planned moves
+- Arrows showing next 3 planned moves for each visible enemy
 - `→ → ↑` = move right, right, up
 - Invalidates when blocked or state changes
 - In graphics mode, dots join the arrows to their enemy
@@ -321,7 +291,7 @@ Scrolling text log of recent game events, displayed in lower portion of screen.
 **Targeting Overlay (when using exploits):**
 - Range indicator showing valid targets
 - AOE indicator for area attacks
-- Cursor for aiming
+- Red `◎` cursor for aiming
 
 ---
 
@@ -329,28 +299,30 @@ Scrolling text log of recent game events, displayed in lower portion of screen.
 
 Appears in certain modes (look mode, targeting, inventory).
 
-### Inspection Sidebar (Look Mode)
-**Activated:** Press L key
+### Inspection (Look Mode)
+**Activated:** Press L key. Details appear in the info panel; see [Look and Inspection System](Look-and-Inspection-System).
 
 **Contents:**
 - Entity name
 - Description
 - Stats (if enemy)
-- Status effects
 - Special properties
 
 **Example:**
 ```
-Hunter (H)
-HP: 50/50
-Vision: 6 tiles
-Damage: 15
-State: Hostile
+Hunter
 
 Elite security algorithm
 with advanced threat
 detection and powerful
-attack protocols.
+attack protocols. Highly
+dangerous.
+
+State: Hostile
+CPU: 50/50
+Vision: 6
+Damage: 15
+Random movement
 ```
 
 ### Inventory Sidebar (Inventory Mode)
@@ -358,13 +330,13 @@ attack protocols.
 
 **Contents:**
 - Equipped exploits (top section)
-- Collected code hacks (middle section)
+- Collected code hacks and exploits (below)
 - Controls hint (bottom)
 
 **Navigation:**
 - Up/Down to navigate
-- Enter to use/equip/unequip
-- I/ESC to close
+- Enter or click to use/equip/unequip
+- I/ESC/Right-click to close
 
 ---
 
@@ -374,9 +346,9 @@ attack protocols.
 **Appears When:** Using targeted exploits
 
 **Visual:**
-- Crosshair or bracket symbols at cursor position
+- Red `◎` at the cursor position
 - Shows valid/invalid targets
-- Range circle overlay
+- Range overlay
 
 **Controls:**
 - Arrow keys/WASD to move cursor
@@ -413,25 +385,23 @@ attack protocols.
 ---
 
 ### Achievement Popup
-**Appears When:** Achievement unlocked (if enabled in settings)
+**Appears When:** Achievement unlocked (unless popups are turned off)
 
 **Visual:**
-- Top of screen
-- Achievement name + icon
-- Description
-- Fades after 3 seconds
+- Center of screen
+- Achievement tag, name and description
+- Fades after 3 seconds, or dismiss with Enter or a click
 
 **Example:**
 ```
-🏆 Achievement Unlocked! 🏆
+[BLOOD] ACHIEVEMENT UNLOCKED!
 First Blood
 Kill your first enemy
 ```
 
 **Behavior:**
-- Doesn't pause gameplay
-- Stacks if multiple unlock simultaneously
-- Can be disabled in settings
+- Queues up if several unlock at once, showing one after another
+- To turn popups off, set `show_achievement_popups` to `false` in `user_settings.json`; there is no toggle in the Settings menu
 
 ---
 
@@ -484,16 +454,16 @@ Kill your first enemy
 
 ## Common HUD Warnings
 
-**CPU Flashing Red:**
-- Critical health (<40%)
+**CPU Shown in Red:**
+- Critical health (below 30)
 - Find CPU node or use Restore CPU code hack ASAP
 
-**Heat Flashing Red:**
-- Near overheat (95-100°C)
+**Heat Shown in Red:**
+- Above 80°C, close to overheating
 - Stop using exploits, find cooling node
 
-**Trace Above 70% on Level 3:**
-- Admin Avatar spawn risk
+**"CRITICAL: Admin spawn imminent!":**
+- Trace has passed 90%; the Admin Avatar spawns at 100%
 - Use Log Wiper or ghost nodes immediately
 
 **All Exploits Showing Red:**
@@ -524,7 +494,7 @@ Kill your first enemy
 - 8 UI color themes
 - Graphics vs glyph mode
 - Adjustable volumes
-- Toggleable popups
+- Achievement popups can be turned off in `user_settings.json`
 
 ---
 

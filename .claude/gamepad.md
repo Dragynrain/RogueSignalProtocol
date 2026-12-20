@@ -1,247 +1,74 @@
-# Gamepad Input - Critical Patterns
+# Gamepad Input
 
-## CRITICAL PATTERNS
+## Rules
 
-### 1. Action Comparison
-```python
-# Actions ARE InputAction enum values
-if action == InputAction.NAVIGATE_UP:
-if action in (InputAction.NAVIGATE_UP, InputAction.NAVIGATE_DOWN):
-```
+1. **Never call `tcod.sdl.joystick.get_controllers()` during gameplay** - it returns empty. Use the pre-stored `input_handler.gamepad_handler.controllers`. Calling it is fine in the main menu loop and at startup (`main()` in `src/rsp/core/loop.py`).
+2. **Actions are `InputAction` enum values.** Compare `if action == InputAction.NAVIGATE_UP:` or `action in (...)`, not `.action_type`.
+3. **Pass the renderer:** `InputHandler(game, renderer=..., controllers=...)`. Help-screen input needs `self.renderer`; with `renderer=None` (headless tests) help only handles close.
+4. **New modal screens must be added to both polling branches** in `main()` (see Polling below), or the stick will move the player while the modal is open.
 
-### 2. Renderer Access for Modal Actions
-In-game modals (help, achievements) need renderer to call navigation methods:
-- Check `self.renderer` exists and has required methods
-- Get menu object via `_get_or_create_help_menu()`
-- Call navigation method directly (e.g. `help_menu._navigate_page(direction)`)
-- If renderer is None: InputHandler wasn't initialized with renderer parameter
+## Files
 
-### 3. Auto-Repeat for Menus
+| File | Contents |
+|------|----------|
+| `src/rsp/input/actions.py` | `InputAction`, `InputContext` |
+| `src/rsp/input/mappings.py` | `InputMapper`, button/key bindings |
+| `src/rsp/input/base.py` | `BaseInputHandler` (`handle_input(event)` maps to an action and calls the subclass's `execute_action(action)`) |
+| `src/rsp/input/gamepad.py` | `GamepadInputHandler`: controllers, button auto-repeat, `_delta_to_movement_action` |
+| `src/rsp/input/analog.py` | `AnalogStickHandler`: deadzone, threshold, settling, direction locking, stick repeat |
+| `src/rsp/input/handler.py` | `InputHandler`: context detection, routing, `_execute_action` |
+| `src/rsp/input/gameplay.py`, `modals.py` | Gameplay and modal (inventory, look, targeting) handlers |
+| `src/rsp/core/loop.py` | `handle_menu_navigation()` (main menu loop only) and `main()` (in-game loop and stick polling) |
 
-**Two code paths:**
-1. Event-driven (rsp.input.handler) - Button presses create actions, NO auto-repeat
-2. Polling (rsp.core.loop) - Checks stick/D-pad state, HAS auto-repeat
+## Context priority
 
-**Timing constants (tested):**
-```python
-initial_delay = 0.3s   # 300ms before repeat starts
-repeat_rate = 0.12s    # 120ms between repeats
-# Stick: Immediate on direction change
-# D-pad: NO immediate on direction change (prevents double-tap)
-```
+`InputHandler._get_current_context()` (`src/rsp/input/handler.py`) checks, in order: achievement popup, dialogue, game over, targeting, look mode, inventory, settings, about, help, lore viewer, achievements, ascension, main menu, else gameplay. Targeting and look mode win over inventory.
 
-**D-pad double-move fix:**
-```python
-if direction_changed:
-    # Reset timing but DON'T act immediately (event handler already acted)
-    handle_menu_navigation._dpad_acted = False
-    handle_menu_navigation._dpad_last_direction = direction_value
-    handle_menu_navigation._dpad_last_action_time = current_time
-```
+## Button auto-repeat (D-pad / face buttons)
 
-### 4. Menu Polling Setup
+`GamepadInputHandler` tracks `button_held`, `button_held_since`, `button_last_repeat_time`. `get_button_repeat_action(context)` returns the held button's action once the initial delay has passed, then at the repeat rate. `InputContext.ACHIEVEMENTS_SCREEN` uses the fast rate.
 
-**CRITICAL: `tcod.sdl.joystick.get_controllers()` RETURNS EMPTY DURING GAMEPLAY!**
+It is called from the main menu loop (`handle_menu_navigation()`), which then runs `current_menu.execute_action(repeat_action)`. Button-up events clear the held state.
 
-Must use pre-stored controller references:
+Timings: `game_rules.json` `input.button_repeat_initial_delay`, `input.button_repeat_rate`, `input.button_repeat_rate_fast` (loaded into `GameConfig.BUTTON_REPEAT_*` in `src/rsp/core/config.py`). Menu stick, cursor and gameplay stick repeat use `input.menu_navigation_*`, `input.cursor_movement_*`, `input.gameplay_movement_*`. Read the values there; do not copy them into code.
 
-```python
-# Main menu context - OK to call get_controllers()
-if shared_controllers:
-    controllers = list(shared_controllers)
-else:
-    controllers = tcod.sdl.joystick.get_controllers()
+## Analog stick
 
-# In-game context - NEVER call get_controllers()!
-if hasattr(input_handler.gamepad_handler, 'controllers'):
-    controllers = list(input_handler.gamepad_handler.controllers)  # Use pre-stored!
-```
+- Threshold: `game_rules.json` `input.gamepad_analog_threshold` (look mode: `input.gamepad_look_mode_threshold`; triggers: `input.gamepad_trigger_threshold`). User settings can override deadzone/threshold.
+- Gameplay movement waits `GameConfig.ANALOG_SETTLING_PERIOD` for the stick to settle, then, if `settings.gamepad_direction_locking` is on, locks the direction until the stick is released.
+- Menu stick movement (`get_left_stick_movement_menu()` / `get_right_stick_movement_menu()`) is 4-way with time-based repeat.
 
-### 5. Context Detection
+## In-game polling (`main()` in `src/rsp/core/loop.py`)
+
+Each frame, even with no new events, the loop polls `input_handler.gamepad_handler.analog_handler`. `settings.gamepad_swap_sticks` swaps which stick does what.
+
+1. **Gameplay movement** when none of `show_inventory`, `look_mode`, `targeting_mode`, `show_achievements`, `show_ascension`, `show_help` is set: `get_left_stick_movement_gameplay(game.turn)` (right stick if swapped), converted with `gamepad_handler._delta_to_movement_action(dx, dy)`.
+2. **Modal scrolling** when `show_achievements`, `show_ascension` or `show_help`: `get_left_stick_movement_menu()` (right if swapped). Achievements change `scroll_offset` on the UI renderer's `_achievements_menu`; help calls `_previous_page()` / `_next_page()` on `renderer._get_or_create_help_menu()` when those methods exist. Inventory is not here: it is handled by events in `InventoryInputHandler` to avoid double moves.
+3. **Look / targeting cursor**: `get_right_stick_movement()` (left if swapped), converted with `_delta_to_movement_action`.
+
+Any resulting action goes through `input_handler._execute_action(action)`.
+
+## Help screen input
+
+In game, `InputHandler` sends raw help-screen events to `renderer.ui_renderer.handle_help_input(event, help_menu)`, which calls the menu's `handle_input(event)` (from `BaseInputHandler`), which calls its `execute_action`. `_execute_action` does nothing for `InputContext.HELP`. `GraphicalHelpMenu` has `_next_page()` / `_previous_page()`; `HelpMenu` has `_navigate_page(direction)`. Check with `hasattr` before calling.
+
+## Building controller events in tests
 
 ```python
-def _get_current_context(self) -> InputContext:
-    if self.game.dialogue_state.is_active():
-        return InputContext.DIALOGUE
-    elif self.game.show_help:
-        return InputContext.HELP
-    elif self.game.show_inventory:
-        return InputContext.INVENTORY
-    # ... etc
-    else:
-        return InputContext.GAMEPLAY
+tcod.event.ControllerButton("CONTROLLERBUTTONDOWN", 0, tcod.sdl.joystick.ControllerButton.DPAD_UP, True)
+tcod.event.ControllerAxis("CONTROLLERAXISMOTION", 0, tcod.sdl.joystick.ControllerAxis.LEFTY, 32767)
 ```
 
-### 6. Direction Locking & Settling Period (Gameplay Movement)
+Arguments are `(type, which, button|axis, pressed|value)`. Stick axes range -32768 to 32767, triggers 0 to 32767; use full deflection in tests. Helpers: `InputTestHelper`, `AutoRepeatTester`, `MockTime` in `tests/integration/input_test_utils.py`.
 
-**Settling period:** 30ms wait before locking direction (allows stick to reach target position)
-**Direction locking:** After settling, direction is locked until stick released (prevents multi-move from diagonal swipes)
+## Tests
 
-Setting: `settings.gamepad_direction_locking` (passed to AnalogStickHandler)
-Config: `GameConfig.ANALOG_SETTLING_PERIOD` (30ms default)
+`tests/unit/test_gamepad_handler.py`, `tests/unit/test_gamepad_integration.py`, `tests/integration/test_gamepad_*.py` (auto-repeat, menu polling, swap sticks, stick drift, turn gating, end to end), `tests/integration/test_input_*.py` (per screen). How to run: `.claude/TESTING_GUIDE.md`.
 
-## COMMON MISTAKES
+## Debug checklist
 
-### 1. Time-based vs Turn-based
-Gameplay movement uses TIME-based gating, NOT turn-based (turns increment after move)
-```python
-# Both use time.time() for gating
-self.last_gameplay_move_time  # Gameplay
-self.last_menu_move_time      # Menus
-```
-
-### 2. Forgetting renderer parameter
-```python
-# WRONG: input_handler = InputHandler(game)
-# RIGHT: input_handler = InputHandler(game, renderer=my_renderer)
-```
-
-### 3. Creating actions instead of direct calls for menus
-```python
-# WRONG for help menu polling: action = _delta_to_navigation_action(0, dy); _execute_action(action)
-# RIGHT: help_menu = renderer._get_or_create_help_menu(); help_menu._navigate_page(-1 if dy < 0 else 1)
-```
-
-## CRITICAL BUG PATTERNS
-
-### Polling Conditional Logic (rsp.core.loop)
-When adding new modal screens, must update BOTH branches:
-```python
-# Branch 1: Gameplay movement - EXCLUDE all modals
-if (not game.show_inventory and not game.show_help and ...):  # Add new modals here!
-    # Gameplay stick movement
-
-# Branch 2: Modal scrolling - INCLUDE modal
-elif game.show_inventory or game.show_help or ...:  # And here!
-    # Modal stick scrolling
-```
-
-### Event vs Polling
-- Buttons/D-pad → Send events to modal's `handle_input()` for timing
-- Stick → Poll and call methods directly (timing in analog handler)
-
-## ARCHITECTURE
-
-**Event Flow:**
-1. SDL events → TCOD event loop → rsp.core.loop → input_handler
-2. input_handler determines context → gamepad_handler converts to action
-3. _execute_action() routes to context handler → executes game logic
-
-**Polling Flow (auto-repeat):**
-1. rsp.core.loop checks stick/D-pad every frame
-2. analog_handler.get_left_stick_movement() checks timing
-3. Direct modal navigation (bypasses action system)
-
-## DEBUG CHECKLIST
-
-When gamepad input doesn't work:
-1. Check events reach handler (log in handle_button_event())
-2. Check _execute_action() is called (log context handlers)
-3. Check renderer availability (log `self.renderer is not None`)
-4. Check modal object retrieval (log menu object after `_get_or_create_*()`)
-5. Check polling is active (log entering polling branches)
-6. Check method names with hasattr() - don't assume they match!
-
-## WORKING PATTERNS
-
-### Achievements Screen (Direct Scroll)
-```python
-if game.show_achievements:
-    movement = analog_handler.get_left_stick_movement()
-    if movement and movement[1] != 0:
-        dy = movement[1]
-        achievements_menu = game.achievements_menu
-        if dy < 0:  # Up
-            achievements_menu.scroll_offset = max(0, achievements_menu.scroll_offset - 1)
-        else:  # Down
-            max_scroll = max(0, len(all_lines) - achievements_menu.max_visible_lines)
-            achievements_menu.scroll_offset = min(max_scroll, achievements_menu.scroll_offset + 1)
-```
-
-### Help Screen (Hybrid Event + Polling)
-- **D-pad/buttons**: Event-based via `help_menu.handle_input(event)`
-- **Left stick**: Polling via `help_menu._previous_page()` / `_next_page()`
-- Why: Events fire once (no auto-repeat), stick must be polled
-
-### Method Name Checks
-GraphicalHelpMenu vs HelpMenu have different methods:
-```python
-if hasattr(help_menu, '_previous_page'):
-    help_menu._previous_page()
-elif hasattr(help_menu, '_navigate_page'):
-    help_menu._navigate_page(-1)
-```
-
-### For Menus: Use Direct Polling, NOT Analog Handler
-- Analog handler: Gameplay (turn-based, higher threshold)
-- Direct polling: Menus (time-based auto-repeat, 0.3 = 30% threshold)
-
-## TCOD EVENT CONSTRUCTORS (FOR TESTS)
-
-Controller events REQUIRE `type` and `which` parameters:
-
-```python
-# ControllerButton
-event = tcod.event.ControllerButton(
-    type="CONTROLLERBUTTONDOWN",  # Required!
-    which=0,  # Controller ID - Required!
-    button=tcod.sdl.joystick.ControllerButton.DPAD_UP,
-    pressed=True
-)
-
-# ControllerAxis
-event = tcod.event.ControllerAxis(
-    type="CONTROLLERAXISMOTION",  # Required!
-    which=0,  # Controller ID - Required!
-    axis=tcod.sdl.joystick.ControllerAxis.LEFTY,
-    value=32767  # Full deflection
-)
-```
-
-**Axis ranges:** Sticks: -32768 to 32767, Triggers: 0 to 32767
-**For tests:** Use full deflection (±32767) for reliable detection
-**Threshold:** `abs(event.value) > 10000` (~30% deflection)
-
-## FILE LOCATIONS
-
-- Actions: `rsp.input.actions` (InputAction enum, InputContext enum)
-- Mappings: `rsp.input.mappings` (InputMapper, default key/button bindings)
-- Base handler: `rsp.input.base` (BaseInputHandler abstract class)
-- Gamepad handler: `rsp.input.gamepad` (GamepadInputHandler)
-- Analog processing: `rsp.input.analog` (AnalogStickHandler)
-- Coordinate conversion: `rsp.input.coordinates` (InputCoordinateConverter)
-- Main input handler: `rsp.input.handler` (InputHandler, context routing)
-- Gameplay handling: `rsp.input.gameplay` (GameplayInputHandler)
-- Modal handling: `rsp.input.modals` (InventoryInputHandler, etc.)
-- Polling loop: `rsp.core.loop` (handle_menu_navigation)
-
-## TEST STRUCTURE
-
-**Main test files:**
-- `tests/integration/test_input_*.py` - Screen-specific tests (12 files)
-- `tests/integration/test_gamepad_end_to_end.py` - Full E2E tests
-- `tests/unit/test_gamepad_handler.py` - Unit tests
-- `tests/integration/input_test_utils.py` - Test helpers (InputTestHelper, AutoRepeatTester)
-
-**Coverage:** ~790 input/gamepad tests (100% screen coverage, all input types)
-**Runtime:** ~9-10s with pytest-xdist
-
-```bash
-# Test specific screen
-pytest tests/integration/test_input_main_menu.py -v
-
-# Test all input
-pytest tests/integration/test_input_*.py --no-cov
-
-# Test gamepad E2E
-pytest tests/integration/test_gamepad_end_to_end.py -v
-```
-
-## NEXT TIME GAMEPAD BREAKS
-
-1. Check if pattern matches achievements (it works)
-2. Check renderer passed to InputHandler
-3. Check polling conditionals - is modal excluded/included correctly?
-4. Add debug logging - check actual values, don't assume!
-5. Check method names with hasattr() - GraphicalHelpMenu vs HelpMenu differ
-6. Remember: Same problem, same solution - check what worked before!
+1. Does the event reach `InputHandler` and which context does `_get_current_context()` return?
+2. Is `_execute_action()` reached, or is the event intercepted earlier (help, lore viewer, popups)?
+3. Is `renderer` set?
+4. For stick issues, which polling branch runs? Is the new modal flag in both branch conditions?
+5. Check method names with `hasattr` - help menu classes differ.

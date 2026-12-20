@@ -24,7 +24,7 @@ Fixes #(issue number)
 - [ ] Tested manually (describe what you tested)
 - [ ] Added/updated unit tests
 - [ ] Added/updated integration tests
-- [ ] All existing tests pass (`python test_commands.py full`)
+- [ ] All existing tests pass (`.venv/Scripts/python.exe -m pytest tests/`)
 
 Describe your testing here:
 

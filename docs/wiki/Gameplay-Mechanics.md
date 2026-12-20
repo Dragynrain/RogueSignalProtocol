@@ -30,9 +30,9 @@ Core gameplay systems and mechanics in Rogue Signal Protocol.
 - **Max:** 100%
 - Passively increases 1% every 25 turns
 - Increases when in enemy vision or performing loud actions
-- Reduced by 50% when advancing to next level
+- Resets to 0 when you advance to the next level
 - Can be reduced with **Log Wiper** exploit (-30%) or **Ghost Nodes** (-20%)
-- At high trace levels, enemies become more aggressive
+- At 100% the **Admin Avatar** spawns (on any level, once per level)
 
 ## Movement & Stealth
 
@@ -40,7 +40,7 @@ Core gameplay systems and mechanics in Rogue Signal Protocol.
 - **Player Vision:** 15 tiles
 - **Enemy Vision:** Varies by type (3-8 tiles)
 - Line of sight blocked by walls
-- **Blind Spots** reduce enemy vision range by 3x when player is inside
+- While you stand in a **Blind Spot**, enemies can only see you from an adjacent tile
 
 ### Detection States
 Enemies have three awareness states:
@@ -49,8 +49,8 @@ Enemies have three awareness states:
 3. **Hostile (Red):** Actively pursuing you
 
 ### Blind Spots
-- Represented by `.` symbol
-- Reduce enemy detection range dramatically
+- Represented by the `♠` symbol in classic mode
+- Enemies can only spot you in a blind spot from an adjacent tile
 - Function as stealth zones for tactical positioning
 - Ghost Nodes also function as blind spots
 
@@ -87,7 +87,7 @@ One of the game's core tactical features:
 Exploits are your primary abilities, organized into four categories:
 
 ### Stealth
-- **System Hop:** Teleport up to 6 tiles
+- **System Hop:** Teleport to a visible blind spot within 6 tiles
 - **Traffic Masquerade:** Become invisible for 5 turns
 - **Decoy Swarm:** Distract enemies for 8 turns
 - **Memory Leak:** Blind enemies in 3x3 area for 3 turns
@@ -126,7 +126,6 @@ See **[Exploit Database](Exploit-Database)** for complete details.
    - 38 enemies
    - Scarce resources (2 cooling/CPU/ghost nodes)
    - 5 data codes, 2 exploit pickups, 3 upgrades
-   - Final level with Admin Avatar boss
 
 ### Victory Condition
 - Reach and activate the **Gateway** (>) on each level
@@ -134,7 +133,7 @@ See **[Exploit Database](Exploit-Database)** for complete details.
 
 ## Data Codes
 
-Randomized beneficial pickups (`!` symbol):
+Randomized beneficial pickups (`❀` symbol in classic mode):
 - Heat reduction: -40 degrees instant
 - CPU restoration: 30-40 CPU
 - Trace reduction: -25%
@@ -145,7 +144,7 @@ Randomized beneficial pickups (`!` symbol):
 ## Special Enemy Behaviors
 
 ### Admin Avatar (Boss)
-- Only appears on Military Backbone (Level 3)
+- Spawns on any level when your trace reaches 100%
 - 250 CPU, 8 vision range, 45 damage
 - 50% damage resistance (min 5 damage)
 - Relentless pursuit behavior
@@ -166,16 +165,6 @@ Randomized beneficial pickups (`!` symbol):
 - Stationary surveillance (0 damage)
 - Enhanced vision range (5 tiles)
 - Early warning system for other enemies
-
-## Difficulty Modifiers
-
-Four difficulty levels with stat multipliers:
-- **Easy:** 0.8x (20% easier)
-- **Normal:** 1.0x (baseline)
-- **Hard:** 1.3x (30% harder)
-- **Nightmare:** 1.6x (60% harder)
-
-Multipliers affect enemy stats and resource availability.
 
 ## Permadeath & Saves
 

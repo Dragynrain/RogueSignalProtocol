@@ -1,276 +1,94 @@
-# Test Quality & Enforcement Tools
+# Test Quality Tools
 
-This document explains the test quality tools and how to use them.
+Two helper scripts live in `scripts/`. Neither runs in CI; both are run by hand.
 
----
-
-## Overview
-
-We've implemented two key tools to prevent test suite degradation:
-
-1. **Test Isolation Checker** - Detects test pollution
-2. **Pre-Commit Hook Enforcement** - Warns about bypassed commits
+1. `scripts/check_test_isolation.py` - finds tests that pass alone but fail in the full suite
+2. `scripts/enforce_hooks.py` - scans recent commit messages for signs of `--no-verify`
 
 ---
 
-## 1. Test Isolation Checker
+## 1. Test isolation checker
 
-### What It Does
+### What it does
 
-Identifies tests that **pass in isolation but fail in the full suite** - a classic sign of test pollution.
+1. Runs `python -m pytest <target> -v --tb=no` and collects every `FAILED` line.
+2. Re-runs each failed test on its own.
+3. Reports tests that passed alone (likely test pollution: shared state, class-level
+   caches, order dependence) separately from tests that fail both ways.
 
-### Why It Matters
+It exits with code 1 if any isolation issue is found.
 
-Test pollution happens when:
-- Tests modify shared state (class-level caches, global variables)
-- Tests don't clean up after themselves
-- Tests depend on execution order
+### Known limitation: pytest.ini options
 
-**The Problem We Solved**: We had 168 tests failing in the suite but passing alone due to `GameConfig._config_data` cache pollution.
+The script does not override the `addopts` in `pytest.ini`, so both runs also get
+`--maxfail=3`, `-n auto` and `--cov-fail-under=70`. In practice:
 
-### How to Use
+- The full-suite run stops after 3 failures, so most failures are never seen.
+- A single test run alone fails the 70% coverage gate, so it is reported as
+  "still fails" even when the test itself passed.
+
+The results are not reliable until the script is fixed. Until then, run the same
+steps by hand with the ini options cleared:
 
 ```bash
-# Check all tests for isolation issues
-python scripts/check_test_isolation.py
+# Full suite without pytest.ini addopts
+.venv/Scripts/python.exe -m pytest tests/ -o addopts="" -v --tb=no
 
-# Check specific test directory
-python scripts/check_test_isolation.py tests/unit/
+# Then each failing test alone
+.venv/Scripts/python.exe -m pytest "tests/unit/test_foo.py::test_bar" -o addopts="" -v --tb=no
+```
 
-# Check specific test file
+### Usage
+
+```bash
+python scripts/check_test_isolation.py                   # all of tests/
+python scripts/check_test_isolation.py tests/unit/       # one directory
 python scripts/check_test_isolation.py tests/unit/test_game_config.py
 ```
 
-### Example Output
+### Output
 
-```
-====================================================================================
-TEST ISOLATION CHECKER
-====================================================================================
-
-Checking: tests/
-
-[1/2] Running full test suite...
-  Found 5 failures in full suite
-
-[2/2] Re-running failed tests in isolation...
-  [1/5] tests/unit/test_foo.py::test_bar... PASSES (isolation issue!)
-  [2/5] tests/unit/test_foo.py::test_baz... still fails
-  ...
-
-====================================================================================
-RESULTS
-====================================================================================
-
-WARNING: ISOLATION ISSUES DETECTED: 1 tests
-
-These tests pass alone but fail in the suite (test pollution):
-  - tests/unit/test_foo.py::test_bar
-
-Recommendation: Check for shared state, mocking issues, or
-class-level caches being polluted across tests.
-
-LEGITIMATE FAILURES: 4 tests
-
-These tests fail both ways (not pollution):
-  - tests/unit/test_foo.py::test_baz
-  ...
-```
-
-### When to Run
-
-- **After refactoring** - Ensure you didn't break test isolation
-- **When tests mysteriously fail** - Diagnose if it's pollution
-- **In CI** (optional) - Catch pollution early
-
-### Integration with CI
-
-Add to your GitHub Actions workflow:
-
-```yaml
-- name: Check test isolation
-  run: python scripts/check_test_isolation.py
-  # Only warn, don't fail CI (use ||  true)
-  continue-on-error: true
-```
+The script prints a header, then `[1/2] Running full test suite...` and
+`[2/2] Re-running failed tests in isolation...`, with one line per re-run test
+ending in `PASSES (isolation issue!)` or `still fails`. The RESULTS section lists
+"ISOLATION ISSUES DETECTED" and "LEGITIMATE FAILURES". Some of these lines start
+with Unicode symbols, which can fail to print in a Windows console that is not
+set to UTF-8.
 
 ---
 
-## 2. Pre-Commit Hook Enforcement
+## 2. Hook bypass check
 
-### What It Does
+### What it does
 
-Scans recent commits for signs of bypassing the pre-commit hook with `--no-verify`.
+For each of the last N commits (default 5), it flags the commit if:
 
-### Why It Matters
+- the message contains `--no-verify`, or
+- the message mentions both "bypass" and "hook", or
+- `git show --stat` shows `.git/hooks/pre-commit` emptied
 
-Our investigation found commits like:
-```
-commit 96243f4
-Author: ...
-Date: ...
+It exits with code 1 if anything is flagged. It only reads commit messages and
+stats, so a bypass that was not mentioned in the message is not caught.
 
-    Refactor: Improve helper utilization
+Note that `.git/hooks/pre-commit` is not tracked in git, so the third check will
+not normally match anything.
 
-    (Committed with --no-verify)
-```
-
-**Result**: 176 failing tests got into main!
-
-### How to Use
+### Usage
 
 ```bash
-# Check last 5 commits (default)
-python scripts/enforce_hooks.py
-
-# Check last 20 commits
-python scripts/enforce_hooks.py 20
+python scripts/enforce_hooks.py        # last 5 commits
+python scripts/enforce_hooks.py 20     # last 20 commits
 ```
 
-### Example Output
-
-```
-================================================================================
-PRE-COMMIT HOOK ENFORCEMENT CHECK
-================================================================================
-
-Checking last 5 commits for hook bypassing...
-
-WARNING: 96243f4 - Refactor: Improve helper utilization
-     Commit message mentions '--no-verify'
-
-================================================================================
-VIOLATIONS DETECTED: 1 commit(s)
-
-Action Required:
-1. Review the flagged commits
-2. Ensure tests were actually passing
-3. Run full test suite: pytest tests/
-4. If tests fail, fix them before pushing
-
-Note: This is a warning, not a hard block.
-      Use discretion for emergency hotfixes.
-```
-
-### When to Run
-
-- **In CI (recommended)** - Warn about suspicious commits
-- **Before releases** - Ensure quality hasn't degraded
-- **During code review** - Flag risky commits
-
-### Integration with CI
-
-Add to your GitHub Actions workflow:
-
-```yaml
-- name: Enforce pre-commit hooks
-  run: python scripts/enforce_hooks.py 10
-  # Warn but don't fail the build
-  continue-on-error: true
-```
+Like the isolation checker, its output includes Unicode symbols.
 
 ---
 
-## Best Practices
+## Practices
 
-### DO:
-
-1. **Run tests before committing** - Let the hook do its job
-2. **Fix failures immediately** - Don't bypass hooks to "save time"
-3. **Use isolation checker** - After complex refactoring
-4. **Keep test fixtures clean** - Avoid shared mutable state
-
-### DON'T:
-
-1. **Don't use `--no-verify`** - Unless absolute emergency
-2. **Don't commit failing tests** - Ever
-3. **Don't ignore warnings** - They exist for a reason
-4. **Don't rush** - Broken tests waste everyone's time
-
-### When `--no-verify` Is Acceptable:
-
-- **Emergency hotfix** - Production is down, tests can wait
-- **Documentation-only changes** - No code affected
-- **Test fixes** - When fixing the test suite itself
-
-**ALWAYS**: Run `pytest tests/` manually if you bypass hooks!
-
----
-
-## Technical Details
-
-### Test Isolation Implementation
-
-The checker:
-1. Runs full suite with `pytest tests/ -v --tb=no`
-2. Parses output to find failures
-3. Re-runs each failed test individually
-4. Compares results to identify pollution
-
-**Performance**: ~2x test suite time (suite + isolated re-runs)
-
-### Hook Enforcement Implementation
-
-The enforcer:
-1. Gets last N commits with `git log`
-2. Checks commit messages for keywords
-3. Checks git stats for suspicious changes
-4. Reports violations with context
-
-**Performance**: Instant (just git log parsing)
-
----
-
-## Troubleshooting
-
-### False Positives
-
-**Problem**: Isolation checker flags test that legitimately fails
-
-**Solution**: That test has a real bug! Fix it.
-
-### False Negatives
-
-**Problem**: Pollution exists but not detected
-
-**Solution**:
-- Test may be flaky (random failures)
-- Test may depend on specific order
-- Run checker multiple times
-
-### Hook Enforcement Misses Bypass
-
-**Problem**: Someone used `--no-verify` but script didn't catch it
-
-**Reason**: Script only checks recent commits and commit messages
-
-**Solution**: Manual code review + mandatory CI test runs
-
----
-
-## Future Improvements
-
-Potential enhancements:
-
-1. **Parallel isolation checking** - Speed up by running isolated tests in parallel
-2. **Git hook to prevent `--no-verify`** - Block at commit time
-3. **Test dependency graph** - Visualize which tests affect others
-4. **Automatic pollution fix** - Suggest fixture changes
-
----
-
-## Summary
-
-**Test Isolation Checker**:
-- Purpose: Detect test pollution
-- When: After refactoring, when mysteries occur
-- Output: Lists polluted vs legitimate failures
-
-**Hook Enforcement**:
-- Purpose: Warn about bypassed commits
-- When: In CI, before releases
-- Output: Lists suspicious commits
-
-Both tools are **warnings, not blockers** - use judgment!
-
-**The Goal**: Keep test suite reliable and maintainable 🎯
+- Run the test suite before every commit. A fresh clone has no pre-commit hook.
+- Do not use `--no-verify` to get past failing tests. Fix the failures.
+- Keep fixtures free of shared mutable state, and reset class-level caches
+  (for example `GameConfig` data) between tests.
+- If a test fails only in the full suite, treat it as pollution and find the
+  shared state rather than marking it flaky.

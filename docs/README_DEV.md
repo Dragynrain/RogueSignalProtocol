@@ -1,77 +1,28 @@
 # Rogue Signal Protocol - Developer Guide
 
-**Version 1.0.0** - A coffee break cyberspace stealth roguelike built with Python and TCOD
+**Version 1.0.1** - A coffee break cyberspace stealth roguelike built with Python and TCOD
 
-> **For Players**: See [README.txt](README.txt) for game instructions
+> **For players**: See [README.txt](../README.txt) for game instructions.
 >
-> **For Game Knowledge**: See the [Comprehensive Wiki](https://github.com/Dragynrain/RogueSignalProtocol/wiki) for all game systems, mechanics, and guides
+> **For game knowledge**: See the [Wiki](https://github.com/Dragynrain/RogueSignalProtocol/wiki) for game systems, enemies, exploits and controls.
 >
-> **For Developers/Modders**: This guide covers building from source, modding, and contributing
+> **For developers and modders**: This guide covers running from source, testing, the code layout and modding. It is the main developer document; other developer docs are listed at the end.
 
-Copyright (C) 2025 Adam Forster
+Copyright (C) 2025 Adam Forster. MIT License - see [LICENSE](../LICENSE).
 
-This program is free software licensed under the MIT License. You can freely use, modify, and distribute it. See LICENSE file for full details.
-
-![Python](https://img.shields.io/badge/python-3.10+-blue.svg)
-![Version](https://img.shields.io/badge/version-1.0.0-brightgreen.svg)
+![Python](https://img.shields.io/badge/python-3.12-blue.svg)
+![Version](https://img.shields.io/badge/version-1.0.1-brightgreen.svg)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 
-## Game Overview
+## Overview
 
-Rogue Signal Protocol is a coffee break stealth-focused cyberspace roguelike where you infiltrate corporate networks as a digital ghost. Complete runs in 10-15 minutes as you navigate procedurally generated levels, avoid sophisticated AI security systems, and discover the dark secrets hidden in the corporate data vaults.
+Rogue Signal Protocol is a deterministic stealth roguelike: 3 procedurally generated network levels, 8 enemy types, 13 exploits, permadeath, and an Ascension mode for repeat runs. It renders in two modes (graphical sprites or Unicode glyphs) and supports keyboard, mouse and gamepad, on Windows and Linux (including Steam Deck).
 
-### Key Features
+Game data does not live in this guide. Use the generated and maintained wiki pages:
 
-- **Deterministic Gameplay**: No randomness or luck - pure skill-based tactical decisions
-- **8 Unique Enemy Types**: Scanners, Hunters, Viruses, Firewalls, and Admin Avatar boss
-- **13 Powerful Exploits**: Combat, stealth, and utility abilities with heat management
-- **Enemy Movement Prediction**: See enemies' next 3 planned moves for tactical advantage
-- **Blind Spot Stealth Mechanics**: Hide in shadows to avoid detection
-- **Dynamic Threat System**: High detection spawns the Admin Avatar boss
-- **Achievement System**: Track progress across runs with persistent unlocks
-- **Rich Narrative**: Discover 20+ story fragments revealing Project Chimera
-- **Dual Rendering Modes**: Switch between graphical sprites or classic ASCII/Unicode glyphs
-- **Particle Effect Explosions**: Visual feedback for combat and exploits
-- **Full Audio**: Sound effects and atmospheric music (toggleable)
-- **Keyboard or Mouse**: Playable with full support for both input methods
-- **True Permadeath**: Saves deleted on death, auto-save on exit
-
-## Game Features
-
-### Exploit System
-Choose from 13 different exploits across 4 categories:
-
-**Combat**: Buffer Overflow, Code Injection, Logic Bomb, Denial of Service
-**Stealth**: System Hop, Traffic Masquerade, Decoy Swarm, Memory Leak
-**Utility**: Threat Scan, Network Scan, Log Wiper, Antivirus
-**Emergency**: System Crash
-
-### Procedural Generation
-- **Dynamic Level Layouts**: Each run features unique room arrangements
-- **Balanced Enemy Placement**: Intelligent spawn systems for fair challenge
-- **Resource Distribution**: Strategic placement of upgrades and pickups
-
-### Story Integration
-Discover the dark truth through environmental storytelling:
-- **Project Chimera**: Uncover the real purpose behind the "testing"
-- **Dr. Aris Thorne**: Learn about the obsessed lead researcher
-- **Digital Consciousness**: Explore themes of mind uploading and identity
-
-## Release Status
-
-This is the **1.0 release** - feature-complete and stable.
-
-### Features
-- Complete stealth gameplay loop
-- All 8 enemy types with unique behaviors
-- Full exploit system with 13 abilities
-- 3-level campaign with escalating difficulty
-- Ascension mode with meta-progression
-- Save/load system with permadeath
-- Audio system with music and SFX
-- Complete story content (20+ fragments)
-- Full gamepad support with remapping
-- Cross-platform: Windows and Linux (including Steam Deck)
+- Enemies: [docs/wiki/Enemy-Database.md](wiki/Enemy-Database.md)
+- Exploits: [docs/wiki/Exploit-Database.md](wiki/Exploit-Database.md)
+- Controls: [docs/wiki/Keybindings.md](wiki/Keybindings.md)
 
 ---
 
@@ -79,751 +30,342 @@ This is the **1.0 release** - feature-complete and stable.
 
 ### Prerequisites
 
-- **Python 3.10+**
-- Windows 10/11 (primary support)
+- **Python 3.12** (the version CI uses; the pinned numpy needs 3.11 or newer)
+- Windows 10/11 is the primary platform; Linux also works
 
-### Installation
+### Setup
 
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/Dragynrain/RogueSignalProtocol.git
-   cd RogueSignalProtocol
-   ```
+```bash
+git clone https://github.com/Dragynrain/RogueSignalProtocol.git
+cd RogueSignalProtocol
+python -m venv .venv
+.venv\Scripts\activate          # Windows
+source .venv/bin/activate       # Linux
+pip install -r requirements.txt
+```
 
-2. **Set up virtual environment** (recommended)
-   ```bash
-   python -m venv .venv
-   .venv\Scripts\activate
-   ```
+### Run
 
-3. **Install dependencies**
-   ```bash
-   pip install -r requirements.txt
-   ```
+```bash
+.venv\Scripts\python.exe RogueSignalProtocol.py
+```
 
-4. **Run the game**
-   ```bash
-   .venv\Scripts\python.exe RogueSignalProtocol.py
-   ```
+To get DEBUG logging, create an empty `debug_mode.flag` file in the folder you run the game from. Without it, only warnings and errors are logged.
 
-## How to Play
+### Where files go
 
-### Objective
-Navigate through 3 increasingly dangerous network levels, reach the gateway (>) on each level, and uncover the truth behind the Omni-Lyra Cognitive Resilience Initiative.
+The game picks a data directory at startup (`src/rsp/core/file_paths.py`):
 
-### Controls
-- **Movement**: Arrow Keys, WASD, QEZC (diagonals), or Numpad (8-directional)
-- **Wait/Rest**: Space, Period (.), or Numpad 5 to pass turn
-- **Exploits**: 1-5 keys to use equipped exploits
-- **Inventory**: I key to manage codes and exploits
-  - Up/Down: Navigate items
-  - Enter: Use/equip/unequip selected item
-  - I/ESC: Close inventory
-- **Look Mode**: L key to examine entities and terrain
-- **Lore Fragments**: F key to view discovered story fragments
-- **Achievements**: V key to view unlocked achievements
-- **Ascension**: N key to toggle ascension progression system
-- **Help**: ? (Shift+/) for complete controls reference
-- **Pause**: ESC key
-- **Confirm**: Enter key for dialogues and menus
+1. Portable mode: the current working directory, if it is writable.
+2. Otherwise: `%LOCALAPPDATA%\RogueSignalProtocol` on Windows, `~/.local/share/RogueSignalProtocol` on Linux.
 
-### Mouse Controls
+Inside it:
 
-**Universal Mouse Behavior (Standardized):**
-- **Left-Click**: Select/activate items, click buttons, move in-game
-- **Right-Click**: Go back to previous screen, cancel action/mode (works in ALL menus)
-- **Mouse Wheel**: Scroll through lists, menus, help pages (works in ALL scrollable screens)
-- **Hover**: Highlight menu options, show tooltips and entity info
+- `logs/game_debug.log` (with `debug_mode.flag`) or `logs/game_errors.log` (without)
+- `saves/user_settings.json` and save files
 
-**Consistency:**
-- Right-click ALWAYS returns to previous screen or cancels current action
-- Mouse wheel ALWAYS scrolls in lists, settings, achievements, help, inventory, lore viewer
-- All mouse controls have keyboard equivalents for full keyboard-only play
+---
 
-### Core Mechanics
+## Tech Stack
 
-- **Stealth**: Hide in shadows (*) to avoid enemy detection
-- **Heat Management**: Exploit usage generates heat; overheating causes damage
-- **Detection System**: High detection levels spawn the Admin Avatar
-- **Resource Management**: Balance CPU (health), RAM (exploit capacity), and Heat
+- **Engine**: python-tcod (version pinned in `requirements.txt`)
+- **Audio**: miniaudio
+- **Build**: PyInstaller
+- **Tests**: pytest with pytest-xdist and pytest-cov, about 4,700 test functions
+- **Data**: JSON files for content, rules, narrative, sprites and default bindings
 
-### Enemy Types
+---
 
-| Symbol | Name | HP | Vision | Behavior | Damage |
-|--------|------|----|---------|---------| -------|
-| S | Scanner | 35 | 5 | Static | 0 |
-| P | Patrol | 40 | 4 | Patrol Routes | 10 |
-| B | Bot | 25 | 3 | Random Movement | 8 |
-| F | Firewall | 80 | 3 | Static Guardian | 5 |
-| H | Hunter | 50 | 6 | Seeks Players | 15 |
-| V | Virus | 35 | 4 | Applies Virus | 0 |
-| I | Inhibitor | 30 | 4 | Slows Movement | 0 |
-| A | Admin Avatar | 250 | 8 | Perfect Tracking | 45 |
+## Project Structure
 
-## Development Setup
-
-### Tech Stack
-- **Engine**: Python 3.10+ with python-tcod (19.4.0+)
-- **Audio**: pygame (2.6.1+)
-- **Build**: PyInstaller for exe creation
-- **Testing**: pytest with 700+ tests (unit + integration)
-- **Architecture**: Modular component system with JSON-driven configuration
-
-### Project Structure
 ```
 RogueSignalProtocol/
-├── RogueSignalProtocol.py       # Main entry point
-├── src/rsp/                     # Core game package
-│   ├── core/                    # Engine, config, state, loop
-│   ├── entities/                # Player, enemies, positions
-│   ├── combat/                  # Combat system, inventory
-│   ├── level/                   # Map, generation, pathfinding
-│   ├── input/                   # Input handling, gamepad
-│   ├── rendering/               # Graphics, glyphs, UI rendering
-│   ├── ui/                      # Menus, dialogs, screens
-│   ├── systems/                 # Audio, achievements, save
-│   └── utils/                   # Colors, unicode, debug
+├── RogueSignalProtocol.py       # Entry point (sets up logging, calls rsp.core.loop.main)
+├── src/rsp/                     # Game package
+│   ├── core/                    # Loop, engine, session, config, data loading, file paths
+│   ├── entities/                # Player, Enemy, positions, EnemyManager
+│   ├── combat/                  # Exploits, inventory, turn processing
+│   ├── level/                   # Map, generation, pathfinding, visibility
+│   ├── input/                   # Keyboard, mouse, gamepad, bindings
+│   ├── rendering/               # Graphics and glyph rendering, coordinate helpers
+│   ├── ui/                      # Menus, help, dialogues, HUD
+│   ├── systems/                 # Audio, achievements, ascension, save, persistence
+│   └── utils/                   # Colors, unicode, narrative helpers
 │
-├── Configuration (JSON-driven):
-├── game_content.json            # Items, exploits, loot tables
-├── game_rules.json              # Balance, colors, gameplay rules
+├── game_content.json            # Enemies, exploits, upgrades, networks, difficulty
+├── game_rules.json              # Version, balance, colors, UI, audio settings
+├── narrative_content.json       # Story fragments and narrative text
 ├── graphics_tiles.json          # Sprite mappings
-├── narrative_content.json       # Narrative fragments
+├── default_bindings.json        # Default keyboard and gamepad bindings
 │
-├── Assets:
-├── graphics/                    # PNG sprites (150+ files)
-├── sound/                       # WAV sound effects (40+ files)
-├── music/                       # MP3 background music
+├── graphics/                    # PNG sprites (pixel-art set under graphics/rsp/)
+├── sound/                       # 39 WAV sound effects
+├── music/                       # OGG tracks plus victory.wav
 ├── KreativeSquare.ttf           # Game font
 │
-├── Build System:
-├── build/
-│   ├── build.bat                # Windows build script (alpha/beta/release)
-│   ├── build-linux.sh           # Linux build script
-│   ├── BUILD_GUIDE.md           # Build documentation
-│   ├── BUILD_TYPES.md           # Logging system docs
-│   └── clean.bat                # Cleanup script
+├── build/                       # Build and release scripts (see build/BUILD_GUIDE.md)
+├── packaging/linux/             # AppImage and AUR packaging
+├── docs/                        # Developer docs, wiki source, art docs
 │
-├── packaging/
-│   └── linux/                   # Linux packaging (AppImage, Flatpak, AUR)
-│       ├── README.md            # Linux distribution guide
-│       └── TEST_CHECKLIST.md    # Package testing checklist
-│
-├── Testing:
 ├── tests/
-│   ├── unit/                    # Unit tests
-│   ├── integration/             # Integration tests
-│   └── fixtures/                # Test data builders
-├── test_commands.py             # Test runner with coverage
+│   ├── unit/                    # Isolated tests
+│   ├── integration/             # Multi-system tests
+│   ├── smoke/                   # Fast checks of critical paths
+│   ├── regression/              # Tests for fixed bugs
+│   ├── agents/                  # Scripted play-through agents
+│   └── fixtures/                # Shared fixtures and test data
 └── pytest.ini                   # Test configuration
 ```
-
-### Key Architecture Features
-- **Modular Design**: Clean separation (rendering, input, AI, combat, etc.)
-- **JSON-Driven**: All content easily moddable through JSON files
-- **Component System**: Entities use composition over inheritance
-- **Event-Driven**: Message log system for game events
-- **State Management**: Clean state transitions and save/load
-- **Coordinate Helpers**: TCOD coordinate system wrappers (avoid bugs!)
 
 ---
 
 ## Testing
 
-The game has comprehensive test coverage with a custom test runner.
+`pytest.ini` sets the defaults: parallel runs (`-n auto`), coverage with a 70% gate, and `--maxfail=3`.
 
-### Quick Testing
 ```bash
-# Run full test suite with coverage
-python test_commands.py full
-
-# Quick unit tests only (fast feedback)
-python test_commands.py quick
-
-# Integration tests only
-python test_commands.py integration
-
-# Generate coverage report
-python test_commands.py coverage  # Creates htmlcov/
-
-# Test only changed files
-python test_commands.py changed
-
-# Direct pytest (uses pytest.ini config)
+# Full suite
 .venv\Scripts\python.exe -m pytest
+
+# One module (add --no-cov, or the 70% coverage gate fails a partial run)
+.venv\Scripts\python.exe -m pytest tests/unit/test_<module>.py -v --no-cov
+
+# Re-run only the last failures
+.venv\Scripts\python.exe -m pytest --lf --tb=short --no-cov
+
+# Include tests that play real audio (skipped by default)
+.venv\Scripts\python.exe -m pytest --audio
 ```
 
-### Test Organization
-```
-tests/
-├── unit/                     # Fast, isolated tests
-│   ├── test_dialogue_system.py
-│   ├── test_enemy_ai.py
-│   └── ...
-├── integration/              # Full system tests
-│   ├── test_combat_scenarios.py
-│   ├── test_level_generation.py
-│   └── ...
-└── fixtures/                 # Reusable test data
-    ├── combat_fixtures.py
-    ├── enemy_fixtures.py
-    └── ...
-```
+CI (`.github/workflows/ci.yml`) runs the suite on Windows and Linux with Python 3.12 on every push and pull request to `main`.
 
-### Testing Best Practices
-- **Update tests with code changes** - Always!
-- **Use fixtures** - Don't duplicate test setup
-- **Integration over mocks** - Test real behavior
-- **Run full suite before commits** - `python test_commands.py full`
+There is no tracked pre-commit hook, so a fresh clone does not run tests on commit. Run the suite yourself before you push.
+
+### Test conventions
+
+- Write the failing test first, then the fix.
+- Prefer real game objects over mocks.
+- Reuse fixtures from `tests/fixtures/` (`quick_fixtures.py`, `simple_fixtures.py`, `real_game_data.py`, `standard_patterns.py`). Example of a behavior test: `tests/unit/test_enemy_ai_behavior.py`.
+- See [TEST_QUALITY_TOOLS.md](TEST_QUALITY_TOOLS.md) for the isolation checker.
 
 ---
 
-## Building Executables
-
-The game uses a build system supporting both Windows and Linux.
-
-### Windows Build
-
-**Debug Build (For Testing):**
-```bash
-cd build
-build.bat alpha
-```
-- Includes DEBUG logging
-- Creates `game_debug.log` for bug reports
-
-**Release Build (Default):**
-```bash
-cd build
-build.bat release
-```
-- Minimal WARNING-level logging only
-- Creates `game_errors.log` (errors only)
-
-### Linux Build
-
-Build from a Linux environment (native, WSL2, or VM):
+## Building
 
 ```bash
-# Activate virtual environment
-source .venv/bin/activate
-
-# Install PyInstaller if needed
-pip install pyinstaller
-
-# Run the build script
-./build/build-linux.sh
+build\build.bat            # release build (the default)
+build\build.bat alpha      # alpha or beta: adds debug_mode.flag for DEBUG logging
+./build/build-linux.sh     # Linux
 ```
 
-**Output:** `dist/RogueSignalProtocol` (no .exe extension)
+`build.bat` needs 7-Zip at `C:\Program Files\7-Zip\7z.exe`. It writes `dist\` and a zip plus `.sha256` in `releases\`.
 
-For distribution packages (AppImage, Flatpak, AUR), see [packaging/linux/README.md](packaging/linux/README.md).
-
-### Build Output
-```
-dist/                         # Complete distribution
-├── RogueSignalProtocol.exe   # Windows executable (or no extension on Linux)
-├── README.txt                # End-user instructions
-├── build_info.txt            # Build type and date
-├── debug_mode.flag           # Present in debug builds only
-├── game_content.json         # All JSON configs
-├── graphics/                 # All sprites
-├── sound/                    # All SFX
-└── music/                    # All music
-
-releases/                     # Timestamped archives (Windows only)
-└── RogueSignalProtocol_Release_2026-04-01_143022.zip
-```
-
-### Build Documentation
-- **build/BUILD_GUIDE.md** - Complete build instructions
-- **build/BUILD_TYPES.md** - Logging system documentation
-- **packaging/linux/README.md** - Linux packaging guide
-
----
-
-## Modding & Configuration
-
-All game content is JSON-driven and easily moddable!
-
-### Configuration Files
-
-#### game_content.json
-Defines all items, exploits, and loot:
-```json
-{
-  "exploits": {
-    "buffer_overflow": {
-      "name": "Buffer Overflow",
-      "category": "combat",
-      "base_damage": 35,
-      "heat_cost": 25,
-      "ram_cost": 1,
-      "targeting": "single",
-      "description": "Overload target with malicious data..."
-    }
-  },
-  "code_hacks": { ... },
-  "loot_tables": { ... }
-}
-```
-
-#### game_rules.json
-Defines balance, colors, gameplay rules:
-```json
-{
-  "gameplay": {
-    "default_player_cpu": 100,
-    "max_heat": 100,
-    "trace_increase_amount": 1
-  },
-  "colors": {
-    "basic": { "cyan": [20, 255, 200] },
-    "data_codes": {
-      "crimson": [255, 20, 80],
-      "azure": [0, 200, 255]
-    }
-  }
-}
-```
-
-#### graphics_tiles.json
-Maps entities to sprite variants:
-```json
-{
-  "player": {
-    "variants": ["player01.png", "player02.png", ...]
-  },
-  "enemies": {
-    "scanner": ["scanner01.png", "scanner02.png", ...]
-  }
-}
-```
-
-### What You Can Mod (JSON Only - No Code)
-
-**Modify existing exploits:**
-- Change damage, heat cost, RAM cost
-- Update descriptions and colors
-- Adjust range and targeting
-
-**Change game balance:**
-- Edit `game_rules.json` values (player HP, heat limits, etc.)
-- No code changes needed!
-
-**Add/modify sprites:**
-- Create PNG files in `graphics/`
-- Update `graphics_tiles.json` with new variants
-- Restart game to see changes
-
-**Modify story:**
-- Edit `narrative_content.json`
-- Add/edit fragments
-- Changes appear immediately
-
-**Adjust colors:**
-- Edit `game_rules.json` color definitions
-- All UI colors are JSON-driven
-
-**Tweak enemy stats:**
-- Edit `game_content.json` enemy definitions
-- Change HP, damage, vision range
-
-### What Requires Code Changes
-
-**Add NEW exploits:**
-- Cannot just add to JSON
-- Requires code in `src/rsp/combat/combat.py`:
-  1. Add to `game_content.json` (stats/description)
-  2. Add case in `_execute_specific_exploit()`
-  3. Implement `_execute_your_exploit()` method
-  4. Add sound file (optional)
-  5. Update help screens if needed
-
-**Add NEW enemy behaviors:**
-- Cannot just add to JSON
-- Requires code in `src/rsp/entities/enemies.py`
-
-**Add NEW mechanics:**
-- Always requires code
-- Example: New status effects, new tile types, new systems
+Build types, outputs, itch.io and GitHub release steps are in [build/BUILD_GUIDE.md](../build/BUILD_GUIDE.md). Linux packages are covered in [packaging/linux/README.md](../packaging/linux/README.md).
 
 ---
 
 ## Code Architecture
 
-### Module Organization
+### Where things live
 
-All game code is in the `src/rsp/` package:
+**Core (`rsp.core`)**
+- `loop.py` - Main loop, menus and rendering coordination
+- `engine.py` - Game engine: player, enemies, turns and game state
+- `session.py` - Session and level progression
+- `config.py` - `GameConfig` (rules, loaded with `GameConfig.load_from_json()`) and `GameSettings` (user settings)
+- `data_loading.py` - `DataLoader.load_config()` and JSON loading
+- `file_paths.py` - Portable or system data directory
 
-**Core (rsp.core):**
-- `loop.py` - Main game loop and rendering coordination
-- `engine.py` - Turn processing and game state
-- `session.py` - Session management and level progression
-- `config.py` - Configuration management
-- `data.py` / `data_loading.py` - JSON loading and validation
+**Entities (`rsp.entities`)**
+- `characters.py` - `Enemy` class: state, vision, movement queue (`move_queue`)
+- `enemies.py` - `EnemyManager` (enemy collection)
+- `player.py`, `position.py`, `base.py`
 
-**Rendering (rsp.rendering):**
-- `core.py` - Base rendering system
-- `graphics.py` - Graphics mode with sprites
-- `glyphs.py` - ASCII/glyph mode
-- `ui.py` - UI elements and panels
-- `coordinates.py` - TCOD coordinate helpers
+**Combat (`rsp.combat`)**
+- `combat.py` - Exploit system (`_execute_specific_exploit()`)
+- `turn_manager.py` - Turn processing, enemy updates, awareness and alerts
+- `inventory.py`
 
-**Entities (rsp.entities):**
-- `player.py` - Player entity
-- `enemies.py` - Enemy AI and behavior management
-- `characters.py` - Character base classes
-- `position.py` - Position class and utilities
-
-**Combat (rsp.combat):**
-- `combat.py` - Exploit system and damage calculation
-- `inventory.py` - Item management
-- `turn_manager.py` - Turn processing
-
-**Level (rsp.level):**
+**Level (`rsp.level`)**
 - `generator.py` - Level generation
-- `map.py` - Map data structures
-- `pathfinding.py` - A* pathfinding
+- `map.py`, `pathfinding.py`, `visibility.py`, `placement.py`
 
-**Input (rsp.input):**
-- `handler.py` - Main input handler
-- `gamepad.py` - Gamepad support
-- `mappings.py` - Key bindings
+**Input (`rsp.input`)**
+- `handler.py`, `gameplay.py`, `modals.py` - Input handling
+- `mappings.py` - Bindings, loaded from `default_bindings.json`
+- `actions.py` - `InputAction` enum
+- `gamepad.py`
 
-**UI (rsp.ui):**
-- `menus.py` - Main menu, settings, etc.
-- `dialogue.py` - Dialogue boxes and prompts
+**Rendering (`rsp.rendering`)**
+- `core.py`, `graphics.py`, `glyphs.py`, `ui.py`
+- `coordinates.py` - `CoordinateHelpers` for TCOD array access
 
-**Systems (rsp.systems):**
-- `audio.py` - Sound and music
-- `achievements.py` - Achievement tracking
-- `save.py` - Save/load system
+**UI (`rsp.ui`)**
+- `help_content.py` - All in-game help text
+- `menu_controls.py` - Key and button remapping screen
+- `menus.py`, `dialogue.py`, `message_log.py`, `status_bar.py`
 
-### Important Design Patterns
+**Systems (`rsp.systems`)**
+- `audio.py` - `SoundManager` (miniaudio)
+- `achievements.py`, `ascension.py`, `save.py`, `persistence.py`
 
-**JSON-Driven Configuration:**
-```python
-# All config loaded from JSON - no hardcoded values!
-GameConfig.load_config()  # Loads game_rules.json
-GameData.load_data()      # Loads game_content.json
-```
+### Patterns to follow
 
-**Component System:**
-```python
-class Enemy:
-    def __init__(self):
-        self.position = Position(x, y)
-        self.state = EnemyState.UNAWARE
-        self.movement_queue = []  # Predictable AI
-```
+**No hardcoded fallbacks.** Game data comes from JSON. A missing required file stops the game at startup.
 
-**Message Log Pattern:**
-```python
-# Game events go to message log, not print()
-message_log.add_message("Enemy detected!", Colors.RED)
-```
+**Two separate logs.** `logging.debug(...)` writes to the console and log file and must be ASCII only. `MessageLog.add_message(...)` writes to the in-game log and can use Unicode.
 
----
-
-## TCOD Gotchas & Important Notes
-
-### Coordinate System Nightmare
-
-**CRITICAL: TCOD uses (x, y) for functions but [y, x] for arrays!**
+**TCOD coordinates.** Functions take `(x, y)` but console arrays are indexed `[y, x]`. Use `CoordinateHelpers` instead of indexing `console.rgba` directly:
 
 ```python
-# CORRECT - use helpers
 from rsp.rendering.coordinates import CoordinateHelpers
 CoordinateHelpers.set_alpha_region(console, x=10, y=5, width=30, height=15, alpha=255)
-
-# CORRECT - TCOD functions use (x, y)
-console.print(x=10, y=5, string="Hello")
-
-# WRONG - direct array access
-console.rgba["bg"][x, y, 3] = 255  # BUG! Should be [y, x]!
 ```
 
-**Always use CoordinateHelpers for array access!**
-
-### See .claude/TCOD_GUIDE.md for complete details:
-- Coordinate system rules
-- Graphics rendering
-- Console vs SDL pixels
-- Common pitfalls
-
-### Graphics Coordinate Systems
-
-**Three separate coordinate systems:**
-1. **Console chars (80x50)** - Text rendering
-2. **Game viewport (55x44 glyph / ~27x21 graphics)** - In-game tiles
-3. **SDL pixels (window size)** - Direct sprite rendering
-
-**Don't mix them!** See TCOD_GUIDE.md for conversion formulas.
+There are three coordinate spaces that must not be mixed: console cells (80x50), the game viewport (55x44 in glyph mode, about 27x21 in graphics mode), and SDL pixels for sprites.
 
 ---
 
-## Development Workflow
+## Modding and Configuration
 
-### Running from Source
-```bash
-# Activate venv
-.venv\Scripts\activate
+### Configuration files
 
-# Run game
-python RogueSignalProtocol.py
+Required (the game exits if any is missing):
 
-# Enable debug logging (create flag file)
-echo > debug_mode.flag
-python RogueSignalProtocol.py
+- `game_content.json` - top-level keys `enemy_types`, `exploits`, `upgrades`, `network_configs`, `difficulty_multipliers`, `metadata`
+- `game_rules.json` - `version`, `gameplay`, `balance`, `colors`, `ui`, `audio`, `ascension` and more
+- `narrative_content.json` - story fragments
+- `graphics_tiles.json` - sprite mappings
+- `default_bindings.json` - default controls
 
-# Run tests before committing
-python test_commands.py full
-```
+Optional:
 
-### Development Cycle
-1. **Make changes** to code or JSON
-2. **Test immediately** with `python test_commands.py quick`
-3. **Run from source** to verify behavior
-4. **Update tests** if you changed APIs
-5. **Full test suite** before commit: `python test_commands.py full`
-6. **Build alpha** to test exe: `cd build && build.bat alpha`
+- `<data dir>/saves/user_settings.json` - user preferences, created with defaults if missing
 
-### Debugging Tips
-- **Create debug_mode.flag** for verbose logging
-- **Check game_debug.log** after crashes
-- **Use logging.debug()** liberally in code
-- **Integration tests** catch more bugs than unit tests
-- **Test with built exe** - some issues only appear there!
+### Examples
 
-### Common Development Tasks
+An exploit in `game_content.json`:
 
-**Modify existing exploit balance:**
-1. Edit `game_content.json` (damage, heat cost, etc.)
-2. Run from source to test
-3. No code changes needed!
-
-**Add NEW exploit (requires code):**
-1. Add to `game_content.json` (definition)
-2. Edit `src/rsp/combat/combat.py`:
-   - Add case in `_execute_specific_exploit()`
-   - Implement `_execute_your_exploit()` method
-3. Add sound file to `sound/` (optional)
-4. Update help screen in `src/rsp/ui/menu_help_graphics.py`
-5. Write integration test
-
-**Add new enemy type (requires code):**
-1. Define in `game_content.json` (stats)
-2. Add sprite to `graphics/` and update `graphics_tiles.json`
-3. Add AI behavior in `src/rsp/entities/enemies.py` if special
-4. Update help screen
-5. Write integration test for spawning/behavior
-
-**Modify game balance (JSON only):**
-1. Edit `game_rules.json` values
-2. Run from source to test
-3. Update tests if expectations changed
-4. No code changes needed!
-
-**Add sound effect:**
-1. Add WAV file to `sound/`
-2. Reference in code: `sound_manager.play_sound("new_sound")`
-3. Test in-game
-
-**Change colors (JSON only):**
-1. Edit `game_rules.json` color definitions
-2. Changes appear immediately
-
----
-
-## Asset Creation
-
-### Graphics (Sprites)
-- **Format**: PNG with transparency
-- **Size**: Flexible (scaled to tile size)
-- **Naming**: `entity##.png` (e.g., `player01.png`, `scanner02.png`)
-- **Location**: `graphics/` folder
-- **Registration**: Add to `graphics_tiles.json`
-
-### Sound Effects
-- **Format**: WAV (uncompressed)
-- **Location**: `sound/` folder
-- **Naming**: Descriptive (e.g., `exploit_buffer_overflow.wav`)
-- **Usage**: `sound_manager.play_sound("sound_name")`
-
-### Music
-- **Format**: OGG (normalized volume)
-- **Location**: `music/` folder
-- **Naming**: `level#_theme.ogg` or descriptive
-- **Usage**: Played automatically per level
-
-### Font Tileset
-- **File**: `terminal10x16_gs_ro.png`
-- **Format**: Monospace bitmap font
-- **Size**: 10x16 pixels per glyph
-- **Don't modify** unless you know what you're doing!
-
----
-
-## Configuration System Details
-
-### How Config Loading Works
-
-1. **Fail-fast philosophy**: Missing config files = crash immediately
-2. **Required files**:
-   - `game_content.json` - Items, exploits, loot
-   - `game_rules.json` - Balance, colors, rules
-   - `narrative_content.json` - Narrative content
-   - `graphics_tiles.json` - Sprite mappings
-3. **Optional file**:
-   - `user_settings.json` - User preferences (created if missing)
-
-### Config Validation
-
-```python
-# Config files validated on load
-try:
-    GameConfig.load_config()
-except FileNotFoundError:
-    print("CRITICAL: game_rules.json missing!")
-    sys.exit(1)
-```
-
-**No fallback values!** All data comes from JSON.
-
-### User Settings
-
-Located in `user_settings.json` (created automatically):
 ```json
-{
-  "master_volume": 0.7,
-  "sfx_volume": 0.8,
-  "music_volume": 0.6,
-  "graphics_mode": "graphics",
-  "dialogue_preferences": {
-    "show_overclock_warning": true
-  }
+"system_hop": {
+  "name": "System Hop",
+  "ram": 3,
+  "heat": 30,
+  "range": 6,
+  "category": "stealth",
+  "damage": 0,
+  "targeting": "SINGLE",
+  "effect_radius": 0,
+  "effect_duration": 0,
+  "description": "Instantly teleport to any visible blind spot within 6 tiles...",
+  "help_summary": "Teleport range 6"
 }
 ```
 
----
+An enemy in `game_content.json`:
 
-## Contributing
+```json
+"scanner": {
+  "symbol": "S",
+  "cpu": 35,
+  "vision": 5,
+  "movement": "STATIC",
+  "name": "Scanner",
+  "damage": 0,
+  "description": "Stationary surveillance node..."
+}
+```
 
-### How to Contribute
+A sprite in `graphics_tiles.json`:
 
-1. **Fork the repository**
-2. **Create a feature branch**: `git checkout -b feature/amazing-feature`
-3. **Make your changes**
-4. **Add/update tests** - This is critical!
-5. **Run full test suite**: `python test_commands.py full`
-6. **Commit changes**: `git commit -m "Add amazing feature"`
-7. **Push to branch**: `git push origin feature/amazing-feature`
-8. **Open a Pull Request**
+```json
+"Scanner": {
+  "file": "rsp/scanner.png",
+  "tintable": false,
+  "file_compact": "rsp/48/scanner.png"
+}
+```
 
-### Contribution Guidelines
+`file` is relative to `graphics/` and is the 64 px sprite; `file_compact` is the 48 px version used in compact mode. The art pipeline is described in [docs/art/STYLE.md](art/STYLE.md).
 
-**Code:**
-- Keep files under 2000 lines (split at ~1800)
-- One purpose per module
-- Unicode character set (CascadiaCode TrueType font, full box-drawing support)
-- Update tests with every change
-- Run full test suite before PR
+After changing enemies or exploits, regenerate the wiki data pages with `python docs/generate_wiki.py` (`build.bat` also runs it).
 
-**Testing:**
-- All new features need tests
-- Prefer integration tests over mocks
-- Use `tests/fixtures/` builders
-- Test edge cases and error conditions
+### JSON only (no code)
 
-**Configuration:**
-- New content goes in JSON files when possible
-- Don't hardcode values
-- Document JSON schema changes
-- Validate JSON files after editing
+- Exploit and enemy stats: damage, heat, RAM, range, CPU, vision
+- Balance values in `game_rules.json` (for example `gameplay.default_player_cpu`, `gameplay.max_heat`)
+- Colors in `game_rules.json` under `colors`
+- Story fragments in `narrative_content.json`
+- Sprites: add a PNG under `graphics/` and point `graphics_tiles.json` at it
 
-**Commits:**
-- Clear, technical commit messages
-- No AI attribution tags
-- Keep commits focused and atomic
+### Needs code
 
-### Reporting Bugs
+**New exploit**
+1. Add the entry to `game_content.json`.
+2. Add a case in `_execute_specific_exploit()` in `src/rsp/combat/combat.py` and implement it.
+3. Optionally add a sound (below).
+4. Check the help screen in `src/rsp/ui/help_content.py` (exploit summaries come from `help_summary`).
+5. Write tests.
 
-Use GitHub Issues with:
-- **Description** of the bug
-- **Steps to reproduce**
-- **Expected vs actual behavior**
-- **game_debug.log** file (if applicable)
-- **System info** (Windows version, Python version)
+**New enemy type or behavior**
+1. Add the entry to `game_content.json`. Enemy symbols must be capital letters A-Z (a test enforces this).
+2. Add a sprite and a `graphics_tiles.json` entry.
+3. Add behavior in `src/rsp/entities/characters.py` (`Enemy`) or `src/rsp/combat/turn_manager.py` if it is special.
+4. Update help and write tests.
 
----
+**New control**: follow [NEW_CONTROL_CHECKLIST.md](NEW_CONTROL_CHECKLIST.md).
 
-## Project Philosophy
+**New sound effect**
+1. Add a WAV file to `sound/`.
+2. Register its key in `SoundManager.preload_sounds()` in `src/rsp/systems/audio.py`.
+3. Play it with `sound_manager.play_sound("key")`.
 
-### Design Principles
+### Assets
 
-1. **Simplicity over complexity** - Prefer simple functional code
-2. **JSON-driven content** - Easy modding without code changes
-3. **Fail fast** - Better to crash than silently fail
-4. **ASCII-first** - Graphics are enhancement, not requirement
-5. **Test everything** - Integration tests > unit tests
-6. **No over-engineering** - YAGNI principle
-
-### Performance
-
-- **Don't worry about performance** until it's actually a problem
-- No preemptive optimization
-- Focus on code clarity and correctness first
-- Optimize only when users report issues
-
-### Code Style
-
-- **Functional where possible** - Minimize state
-- **Clear names** - `enemy_vision_range` not `evr`
-- **Type hints** - Use them liberally
-- **Docstrings** - For public APIs
-- **Comments** - For "why", not "what"
+- **Sprites**: PNG with transparency, under `graphics/rsp/` (64 px) and `graphics/rsp/48/` (48 px). See [docs/art/STYLE.md](art/STYLE.md).
+- **Sound effects**: WAV in `sound/`.
+- **Music**: OGG in `music/` (`main_menu.ogg`, `level1_stealth.ogg`, `level2_infiltration.ogg`, `level3_core.ogg`), plus `victory.wav`.
+- **Font**: `KreativeSquare.ttf` (TrueType).
 
 ---
 
-## Additional Resources
+## Code Guidelines
 
-### Documentation
-- **build/BUILD_GUIDE.md** - Building executables
-- **build/BUILD_TYPES.md** - Logging system
-- **.claude/TCOD_GUIDE.md** - TCOD coordinate systems
-- **.claude/CLAUDE.md** - Development guidelines
-- **README.txt** - End-user game instructions
+- Prefer simple functional code. One purpose per module.
+- Keep files under about 20,000 tokens; split them before they grow past that.
+- Bounds-check before array access.
+- Type hints on public functions; use `X | None` rather than `Optional[X]`.
+- Comments explain why, not what.
+- No emoji or em dashes in comments, docs or public text.
+- Commit messages: clear and technical, no AI attribution lines.
 
-### External Links
-- [python-tcod Documentation](https://python-tcod.readthedocs.io/)
-- [Roguelike Development](https://www.reddit.com/r/roguelikedev/)
-- [Project Repository](https://github.com/Dragynrain/RogueSignalProtocol)
+Tool setup for black, ruff and mypy is in [CODE_QUALITY_TOOLS.md](CODE_QUALITY_TOOLS.md).
 
----
+How to fork, branch and open a pull request is in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
-## License & Redistribution
+### Reporting bugs
 
-MIT License - Free and Open Source Software
-
-**You can:**
-- Use for any purpose (including commercial)
-- Study and modify the code
-- Redistribute copies
-- Distribute modified versions
-- Create proprietary derivatives
-
-**You must:**
-- Include the original copyright notice
-- Include the MIT license text
-
-**Maximum freedom for everyone - use it however you want!**
+Open a GitHub issue with steps to reproduce, expected and actual behavior, your OS, and the log file from `<data dir>/logs/` (`game_debug.log` if you ran with `debug_mode.flag`).
 
 ---
 
-**For full contributing guidelines, see [CONTRIBUTING.md](CONTRIBUTING.md)**
+## Other developer docs
 
-**For modding and advanced development, see sections above.**
+- [CONTRIBUTING.md](../CONTRIBUTING.md) - Contribution workflow and content guidelines
+- [build/BUILD_GUIDE.md](../build/BUILD_GUIDE.md) - Building and publishing
+- [packaging/linux/README.md](../packaging/linux/README.md) - Linux packaging (AppImage, AUR)
+- [docs/RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) - Release steps
+- [docs/CODE_QUALITY_TOOLS.md](CODE_QUALITY_TOOLS.md) - black, ruff, mypy, pydeps
+- [docs/TEST_QUALITY_TOOLS.md](TEST_QUALITY_TOOLS.md) - Test isolation and hook-bypass scripts
+- [docs/NEW_CONTROL_CHECKLIST.md](NEW_CONTROL_CHECKLIST.md) - Every place to update when adding a control
+- [docs/art/STYLE.md](art/STYLE.md) - Sprite art style and pipeline
+
+Instructions for AI coding agents live in `CLAUDE.md`, `AGENTS.md` and `.claude/`.
+
+### External links
+
+- [python-tcod documentation](https://python-tcod.readthedocs.io/)
+- [Project repository](https://github.com/Dragynrain/RogueSignalProtocol)
 
 ---
 

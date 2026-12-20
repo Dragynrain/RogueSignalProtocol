@@ -1,38 +1,37 @@
 # New Control Binding Checklist
 
-Every time you add or modify a control binding, check ALL these locations:
+Every time you add or change a control binding, check all of these places.
 
 ## Code (Required)
-- [ ] **src/rsp/input/mappings.py** - Add the actual binding (keyboard/gamepad)
-- [ ] **src/rsp/input/actions.py** - Add InputAction enum if needed
+- [ ] **default_bindings.json** (repo root) - Default keyboard and gamepad bindings. Loaded by `src/rsp/input/mappings.py`; the game will not start without it.
+- [ ] **src/rsp/input/mappings.py** - Only if the binding needs new mapping logic
+- [ ] **src/rsp/input/actions.py** - Add an `InputAction` enum value if needed
 - [ ] **src/rsp/input/gameplay.py** / **src/rsp/input/modals.py** - Handle the action
+- [ ] **src/rsp/ui/menu_controls.py** - Remapping screen, if the action should be remappable
 
 ## Documentation (Required)
-- [ ] **src/rsp/ui/help_content.py** - In-game help text (players see this first!)
-- [ ] **README.txt** - Player-facing controls section (bundled with download)
-- [ ] **docs/wiki/Keybindings.md** - Wiki keybindings page (copy to GitHub Wiki later)
-  - Add to appropriate section (Movement, Core Actions, Gamepad Controls, etc.)
-  - Update Quick Reference if it's a commonly-used control
-- [ ] **PLAN_GAMEPAD.md** (if gamepad) - Gamepad implementation plan
+- [ ] **src/rsp/ui/help_content.py** - In-game help text (players see this first)
+- [ ] **README.txt** - Player-facing controls section (bundled with the download)
+- [ ] **docs/wiki/Keybindings.md** - Wiki keybindings page
+  - Add to the right section (Movement, Core Actions, Gamepad Controls, etc.)
+  - Update the Quick Reference if it is a common control
 
 ## Tests (Recommended)
 - [ ] **tests/integration/test_input_*.py** - Integration test for the control
-- [ ] **tests/unit/test_input_*.py** - Unit test if complex logic
+- [ ] **tests/unit/test_input_*.py** - Unit test if the logic is complex (bindings: `test_input_mappings_json.py`, `test_input_mapper_bindings.py`)
 
 ## Optional (Context-Dependent)
-- [ ] **README.md** - Only if it's a major feature worth mentioning
-- [ ] **docs/ROADMAP.md** - If implementing a planned feature
-- [ ] **.claude/gamepad.md** - If gamepad-related
+- [ ] **README.md** - Only for a major feature
+- [ ] **docs/ROADMAP.md** - If it was a planned feature
+- [ ] **.claude/gamepad.md** - Gamepad implementation notes, if gamepad-related
 
 ---
 
-## Quick Copy-Paste Template
+## Templates
 
-When adding a new control, use this template:
-
-### In src/rsp/ui/help_content.py
-```python
-("Action Name", "Key / Description"),
+### In docs/wiki/Keybindings.md
+```markdown
+| **Key** | Action Name | Description |
 ```
 
 ### In README.txt (CONTROLS section)
@@ -40,42 +39,15 @@ When adding a new control, use this template:
   Key       - Description of action
 ```
 
-### In docs/wiki/Keybindings.md
-```markdown
-| **Key** | Action Name | Description |
-```
+For `src/rsp/ui/help_content.py`, copy the format of a neighbouring entry in the same section.
 
 ---
 
 ## Why This Matters
 
-**Players find controls in 3 places:**
-1. **In-game help (?)** - Most common, auto-shown on first run
-2. **README.txt** - Bundled with game download
-3. **Wiki** - Online reference, Google-able
+Players find controls in three places:
+1. **In-game help (?)** - Most common
+2. **README.txt** - Bundled with the game
+3. **Wiki** - Online reference
 
-**Developers check:**
-1. **Code files** - Actual implementation
-2. **Plan docs** - Feature specs
-3. **Tests** - Validation
-
-Missing ANY of these creates confusion, inconsistent documentation, or untested code!
-
----
-
-## Automation Ideas for Future
-
-Could we auto-generate documentation from code?
-
-**Potential approaches:**
-1. **Single source of truth** - Parse `rsp.input.mappings` to generate docs
-2. **Validation script** - Check for mismatches between code and docs
-3. **CI check** - Fail builds if docs are out of sync with code
-
-**Trade-offs:**
-- Auto-generation loses narrative/explanatory text
-- Validation adds complexity but catches errors early
-- Manual process is flexible but error-prone
-
-**Recommendation:** Start with a validation script that warns about missing docs,
-but doesn't auto-generate them (preserves hand-written explanations).
+If one of them is out of date, players get conflicting instructions. In glyph mode the help text must match the symbols shown in game exactly.

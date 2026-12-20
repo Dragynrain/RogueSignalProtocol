@@ -99,7 +99,7 @@
   <releases>
     <release version="1.0.1" date="2026-06-01" type="stable">
       <description>
-        <p>Linux audio backend switched from pygame to miniaudio (self-contained, built from source). First Flathub release.</p>
+        <p>Linux audio backend switched from pygame to miniaudio (self-contained, built from source).</p>
       </description>
     </release>
     <release version="1.0.0" date="2026-06-01" type="stable">

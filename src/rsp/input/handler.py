@@ -330,7 +330,7 @@ class InputHandler:
         Returns:
             Current InputContext enum value
         """
-        # Priority order matches existing game_input.py:113-179 logic
+        # Priority order: checked top to bottom, first match wins
         if (
             hasattr(self.game, "achievement_popup_manager")
             and self.game.achievement_popup_manager.has_active_popup()

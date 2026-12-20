@@ -82,45 +82,45 @@ grep '"version"' game_rules.json
 # Note the OLD version for bump command
 ```
 
-**Release steps (replace OLD/NEW with actual versions, e.g., 0.9.1/0.9.2):**
+**Release steps for a stable 1.x release (for alpha/beta, use `alpha`/`beta` and a `-beta` tag with `--prerelease`) (replace OLD/NEW with actual versions, e.g., 1.0.1/1.0.2):**
 ```bash
 # 1. Bump version (OLD -> NEW)
-python build/bump-version.py OLD NEW beta
-python build/bump-version.py --check NEW beta  # VERIFY
+python build/bump-version.py OLD NEW release
+python build/bump-version.py --check NEW release  # VERIFY
 
 # 2. Update CHANGELOG.md manually
-# Add section header: ## [NEW Beta] - YYYY-MM-DD - Brief Title
+# Add section header: ## [NEW] - YYYY-MM-DD (rename the [Unreleased] section)
 # Document all changes since last release
 
 # 3. Build Windows
-build\build.bat beta NEW
+build\build.bat release NEW
 dir releases\*NEW*.zip  # VERIFY: zip exists
 
 # 4. Commit, tag, push
-git add -A && git commit -m "Release vNEW-beta"
-git tag -a vNEW-beta -m "Beta release NEW"
-git push origin main && git push origin vNEW-beta
+git add -A && git commit -m "Release vNEW"
+git tag -a vNEW -m "Release NEW"
+git push origin main && git push origin vNEW
 git ls-remote --tags origin | grep "NEW"  # VERIFY: tag on remote
 
 # 5. Create GitHub release (triggers Linux build workflow)
 # Extract latest changelog section for release notes
 sed -n '/^## \[NEW/,/^## \[/p' CHANGELOG.md | head -n -1 > release_notes.tmp
-gh release create vNEW-beta --title "vNEW-beta" --notes-file release_notes.tmp --prerelease "releases/RogueSignalProtocol_beta_NEW.zip"
+gh release create vNEW --title "vNEW" --notes-file release_notes.tmp "releases/RogueSignalProtocol_release_NEW.zip"
 rm release_notes.tmp
-gh release view vNEW-beta  # VERIFY: release exists
+gh release view vNEW  # VERIFY: release exists
 
 # 6. Wait for workflow (~5-10 min)
 gh run list --workflow=release.yml -L 1  # Poll until "completed"
-gh release view vNEW-beta --json assets -q '.assets[].name'  # VERIFY: tarball + AppImage
+gh release view vNEW --json assets -q '.assets[].name'  # VERIFY: tarball + AppImage
 
 # 7. Push to itch.io (skip if ENABLE_ITCH_PUSH=true in GitHub repo vars - workflow does it)
-build\push-all.bat NEW beta
+build\push-all.bat NEW release
 build\butler\butler.exe status dragynrain/rogue-signal-protocol  # VERIFY: all channels show NEW
 
 # 8. Update AUR (optional)
-build\update-aur.bat NEW beta
+build\update-aur.bat NEW release
 cd /d/Projects/aur-rogue-signal-protocol-bin
-git add -A && git commit -m "Update to NEW-beta" && git push origin master
+git add -A && git commit -m "Update to NEW" && git push origin master
 ```
 
 **STOP at any step if verification fails. Investigate before proceeding.**
@@ -158,7 +158,7 @@ gh release delete vNEW-beta --yes       # Delete the release
 - `docs/wiki/Home.md` - current version display
 - `packaging/linux/PKGBUILD` - pkgver and _vertag
 - `packaging/linux/AppImageBuilder.yml` - version field
-- `packaging/linux/info.aforster.roguesignalprotocol.yml` - source URL
+- `packaging/linux/README.md` - version strings
 - `packaging/linux/info.aforster.roguesignalprotocol.metainfo.xml` - adds new release entry
 
 **Requires manual update:**
@@ -175,19 +175,19 @@ gh release delete vNEW-beta --yes       # Delete the release
 
 **Automated version bump (recommended):**
 ```bash
-python build/bump-version.py OLD_VER NEW_VER beta
-# Example: python build/bump-version.py 0.9.1 0.9.2 beta
+python build/bump-version.py OLD_VER NEW_VER release
+# Example: python build/bump-version.py 1.0.1 1.0.2 release
 ```
 
 **Verification (STOP if fails):**
 ```bash
 # Verify version was updated correctly
-python build/bump-version.py --check NEW_VER beta
-# Expected: "All files consistent with version X.Y.Z beta"
+python build/bump-version.py --check NEW_VER release
+# Expected: "All files consistent with version X.Y.Z release"
 
 # Double-check source of truth
 grep '"version"' game_rules.json
-# Expected: "version": "X.Y.Z Beta"
+# Expected: "version": "X.Y.Z"
 ```
 
 **Manual files still requiring update:**
@@ -220,8 +220,8 @@ python build/validate-release.py
 **Individual checks (if needed):**
 - [ ] Run full test suite: `pytest tests/ -v`
 - [ ] Run Unicode logging test: `pytest tests/test_no_unicode_in_logging.py -v`
-- [ ] Check for debug prints: `grep -rn "print(" game_*.py | grep -v "console.print"`
-- [ ] Verify no TODO/FIXME blockers: `grep -rn "TODO\|FIXME" game_*.py`
+- [ ] Check for debug prints: `grep -rn "print(" src/ | grep -v "console.print"`
+- [ ] Verify no TODO/FIXME blockers: `grep -rn "TODO\|FIXME" src/`
 
 ### 1.3 Configuration Validation
 
@@ -370,12 +370,6 @@ Check `dist/` folder contains:
 - [ ] AppImage builds successfully
 - [ ] Output: `RogueSignalProtocol-[version]-x86_64.AppImage`
 
-**Flatpak (local test):**
-```bash
-flatpak-builder --user --install --force-clean build-dir packaging/linux/info.aforster.roguesignalprotocol.yml
-```
-- [ ] Flatpak builds successfully
-- [ ] Can run: `flatpak run info.aforster.roguesignalprotocol`
 
 **AUR (generate checksums):**
 ```bash
@@ -769,40 +763,6 @@ The release workflow automatically builds and uploads to GitHub when a release i
 - [ ] AppImage uploaded to GitHub release
 - [ ] Windows zip uploaded to GitHub release
 
-**Flathub (STABLE RELEASES ONLY):**
-
-> **WARNING 1:** Flathub does NOT accept alpha/beta releases. Wait for stable 1.0+.
-> **WARNING 2:** Flathub explicitly BANS AI-generated submissions. YOU must submit manually.
-> Claude can prepare files but CANNOT submit the PR.
-
-Domain verification (do BEFORE submitting):
-- [ ] Verify `https://aforster.info` loads over HTTPS
-- [ ] Verify page mentions Rogue Signal Protocol (visible proof of ownership)
-
-Prerequisites (do these FIRST):
-- [ ] Update `packaging/linux/info.aforster.roguesignalprotocol.yml` with new SHA256
-- [ ] Test Flatpak locally on Linux: `flatpak-builder --user --install --force-clean build-dir packaging/linux/info.aforster.roguesignalprotocol.yml`
-- [ ] Verify it runs: `flatpak run info.aforster.roguesignalprotocol`
-- [ ] **Record a video** of the app running via Flatpak (REQUIRED by Flathub)
-
-Submission (do manually via GitHub web UI):
-- [ ] Fork flathub/flathub repo (uncheck "copy master branch only")
-- [ ] Clone with `new-pr` branch: `git clone -b new-pr ...`
-- [ ] Create branch: `info.aforster.roguesignalprotocol`
-- [ ] Add manifest file, commit, push
-- [ ] Create PR via GitHub web UI (NOT CLI) - this auto-populates the template
-- [ ] PR title MUST be exactly: `Add info.aforster.roguesignalprotocol`
-- [ ] Fill in ALL checkboxes in the template
-- [ ] Upload the video
-- [ ] Declare you are the author/developer
-- [ ] Wait for review (1-7 days)
-
-Post-acceptance (for Verified badge):
-- [ ] Log into Flathub Developer Portal
-- [ ] Get verification token for `info.aforster.roguesignalprotocol`
-- [ ] Create `https://aforster.info/.well-known/org.flathub.VerifiedApps.txt` with token
-- [ ] Verify badge appears on Flathub listing
-
 **AUR:**
 
 SSH access is configured via `~/.ssh/config` using the `id_ed25519_aur` key linked to the `dragynrain` AUR account.
@@ -1004,7 +964,6 @@ If a critical bug is discovered post-release:
 | `packaging/linux/README.md` | 1 |
 | `packaging/linux/PKGBUILD` | 2 (pkgver, _vertag) |
 | `packaging/linux/AppImageBuilder.yml` | 1 |
-| `packaging/linux/*.yml` (Flatpak) | 1 |
 | `packaging/linux/*.xml` (metainfo) | 1 (adds new release entry) |
 
 **Manual only:**
@@ -1012,7 +971,7 @@ If a critical bug is discovered post-release:
 |------|------|
 | `CHANGELOG.md` | Content must be written manually |
 
-**Total: 1 manual file, ~12 automated by bump-version.py**
+**Total: 1 manual file, ~10 automated by bump-version.py**
 
 ---
 
@@ -1033,7 +992,6 @@ If a critical bug is discovered post-release:
 | Format | Distribution | Update Method |
 |--------|--------------|---------------|
 | AppImage | GitHub, itch.io | Manual download |
-| Flatpak | Flathub | `flatpak update` |
 | AUR | Arch User Repository | `yay -Syu` |
 | Tarball | GitHub, itch.io | Manual download |
 
@@ -1053,9 +1011,8 @@ If a critical bug is discovered post-release:
 
 ## Known Issues to Document on Itch.io
 
-**Beta limitations to mention:**
+**Limitations to mention:**
 - Windows and Linux only (no macOS yet)
 - Ascension system provides difficulty scaling (no easy mode)
 - Graphics mode optional (ASCII is primary)
-- No tutorial scenario (help menu is comprehensive)
 - Steam Deck support is experimental

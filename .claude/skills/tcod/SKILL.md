@@ -5,7 +5,7 @@ You are now an expert in python-tcod (libtcod Python bindings), a high-performan
 ## Core Knowledge
 
 ### Current Version
-- **Latest Version**: python-tcod 19.5.0 (as of 2025)
+- **Latest Version**: python-tcod 19.6.0 (pinned in requirements.txt)
 - **Installation**: `pip install tcod`
 - **Official Documentation**: https://python-tcod.readthedocs.io/
 - **GitHub**: https://github.com/libtcod/python-tcod

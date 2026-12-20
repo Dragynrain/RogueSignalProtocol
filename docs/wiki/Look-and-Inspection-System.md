@@ -10,7 +10,7 @@ The **Look Mode** (also called **Inspection System**) allows you to examine any 
 - Examine enemies to see stats and state
 - Inspect terrain for descriptions
 - View item details before collection
-- Check distance and positioning
+- Pan the camera around the explored map
 - No turn cost - look freely
 
 ---
@@ -21,16 +21,19 @@ The **Look Mode** (also called **Inspection System**) allows you to examine any 
 **Key:** Press **L** to enter Look Mode
 
 **Visual Changes:**
-- Cursor appears (crosshair or bracket symbols)
-- Sidebar opens on right showing details
-- Game pauses (no turn advancement)
-- Status indicator shows "Look Mode" active
+- A cyan `◎` cursor appears, starting on your position
+- The camera follows the cursor, so you can look at explored areas off-screen
+- The info panel (top right) shows details for the tile under the cursor
+- No turns pass while you look
+- The bottom line shows "LOOK MODE" with the movement and exit keys
 
 **Controls:**
 - **Arrow Keys / WASD / QEZC / Numpad:** Move cursor
-- **Mouse:** Click tiles to inspect or move cursor
+- **Mouse:** Move or click to put the cursor on a tile
 - **L / ESC / Right-Click:** Exit Look Mode
-- **Enter:** Select current tile for detailed info
+- **Gamepad:** Left trigger toggles Look Mode, D-pad moves the cursor, B exits
+
+Details update as the cursor moves; there is no need to confirm a tile.
 
 ---
 
@@ -42,53 +45,49 @@ The **Look Mode** (also called **Inspection System**) allows you to examine any 
 **Information Shown:**
 - Current CPU / Max CPU
 - Current Heat / Max Heat
+- Total RAM
 - Current Trace %
-- Current RAM usage / Max RAM
-- Equipped exploits
 - Active status effects
 
 **Example:**
 ```
-Player (@)
+Player (You)
+
+Your digital infiltration agent
 
 CPU: 75/100
-Heat: 45/100°C
+Heat: 45/100
+RAM: 8
 Trace: 42%
-RAM: 6/8 GB
-
-Equipped:
-- System Hop (3 RAM)
-- Code Injection (2 RAM)
-- Threat Scan (1 RAM)
-
-Status:
-- Invisible (3 turns)
+Status: Speed Boost (2 turns)
 ```
 
 #### Enemies
 **Information Shown:**
-- Enemy type and name
-- Current CPU / Max CPU
-- Vision range (in tiles)
-- Damage value
-- Movement behavior
-- Current state (Unaware/Alert/Hostile)
+- Enemy name (panel title)
 - Description
+- Current state (Unaware/Alert/Hostile), in the state's color
+- Current CPU / Max CPU
+- Base vision range and damage
+- Turns left if disabled
+- Movement behavior
+- While aiming a damaging exploit: a damage preview, like `25+10 -> ELIMINATED`
 
 **Example:**
 ```
-Hunter (H)
-
-CPU: 50/50
-Vision: 6 tiles
-Damage: 15
-Movement: Random
-State: Hostile
+Hunter
 
 Elite security algorithm
 with advanced threat
 detection and powerful
-attack protocols.
+attack protocols. Highly
+dangerous.
+
+State: Hostile
+CPU: 50/50
+Vision: 6
+Damage: 15
+Random movement
 ```
 
 **Tactical Value:**
@@ -124,11 +123,11 @@ attack protocols.
 **Name:** Digital Shadows
 **Description:** Unmonitored network dead zones where surveillance coverage is weak. Concealment reduces enemy detection range.
 
-**Visual:** `.` symbol or darker floor tiles (♠ in some modes)
+**Visual:** `♠` symbol
 
 **Tactical Notes:**
 - **+10 damage bonus** when attacking from here
-- Reduces enemy vision range by 3x
+- Enemies can only see you here from an adjacent tile
 - Essential for stealth gameplay
 - Ghost Nodes also function as blind spots
 
@@ -147,75 +146,77 @@ attack protocols.
 
 ### Items (Collectibles)
 
-#### Code Hack (!)
-**Name:** Data Code
-**Description:** Encrypted payload with randomized beneficial effects. Collect to discover its purpose.
+#### Code Hack (❀)
+**Name:** The code's color name, like "Crimson Code"
 
 **Additional Info:**
-- Color indicates effect type (randomized per session)
-- Discovered effects show name
-- Unknown effects show "Unknown Code Hack"
+- Type: Code Fragment
+- Color indicates effect type (randomized per run)
+- Discovered colors show their effect description
+- Unknown colors show "Effect: ???" and "(Use to discover)"
+- The color is listed at the bottom, like "Color: Crimson"
 
 **Tactical Value:**
 - Identify which code hack type before collecting
 - Plan collection routes
 - See if already discovered
 
-#### Exploit Pickup (&)
-**Name:** Exploit Module
-**Description:** Sophisticated hacking tool. Equip to add new tactical capabilities to your arsenal.
+#### Exploit Pickup (⚠)
+**Name:** The exploit's name
 
 **Additional Info:**
-- Shows which exploit it is
-- Displays RAM cost
-- Shows heat cost
-- Full description
+- Full exploit description
+- Category (Stealth, Combat, Utility or Emergency)
+- RAM and heat cost
+- Damage, for damaging exploits
 
 **Example:**
 ```
-Exploit Module (&)
-
 System Hop
-RAM: 3 | Heat: 30
 
-Rapidly pivot to any
-monitoring blind spot
-within 6 tiles. Instant
-relocation through
-pre-established network
-connections.
+Instantly teleport to any
+visible blind spot within
+6 tiles. Requires line of
+sight. Perfect for
+repositioning or escaping.
+
+Category: Stealth
+RAM: 3 | Heat: 30
 ```
 
-#### Permanent Upgrades ([ ] =)
+#### Permanent Upgrades (▣ ♥ ♦)
 **Name:** Varies by type
 **Description:** Permanent stat increase
 
 **Types:**
-- **Memory Expansion ([):** +4 RAM
-- **Processing Core (]):** +20 max CPU
-- **Cooling Matrix (=):** +20 max Heat
+- **Memory Expansion (▣):** +4 RAM
+- **Processing Core (♥):** +20 max CPU
+- **Cooling Matrix (♦):** +20 max Heat
 
 **Example:**
 ```
-Memory Expansion ([)
-
-+4 RAM Permanent
+Memory Expansion
 
 High-capacity memory
 module. Permanently
 expands RAM by 4GB -
 equip more complex
 exploits simultaneously.
+
+Bonus: +4 RAM
 ```
 
 #### Data Fragment (♫)
 **Name:** Data Fragment
-**Description:** Corrupted memory dump containing fragments of classified information. Collect to reconstruct the narrative.
+**Description:** Piece of hidden lore - collect to read
+
+**Additional Info:**
+- Shows the fragment number
 
 **Tactical Value:**
 - Story content (no spoilers in inspection)
 - Safe to collect
-- No gameplay impact
+- No combat impact, but it counts toward the Explorer achievement
 
 ---
 
@@ -223,10 +224,10 @@ exploits simultaneously.
 
 #### Cooling Node (♢)
 **Name:** Cooling Node
-**Description:** Thermal regulation system that dissipates 20 degrees of excess heat. Single-use per visit.
+**Description:** Heat sink process that dissipates 20 units of operational heat. Single-use per visit.
 
 **Effect:** -20°C heat instantly
-**Visual:** Diamond symbol, cyan color
+**Visual:** Hollow diamond, cyan color
 
 **Tactical Value:**
 - Plan paths to cooling nodes
@@ -238,7 +239,7 @@ exploits simultaneously.
 **Description:** Emergency processing restoration point. Recovers 20 CPU when accessed.
 
 **Effect:** +20 CPU instantly
-**Visual:** Heart symbol, red color
+**Visual:** Hollow heart, red color
 
 **Tactical Value:**
 - Emergency healing locations
@@ -250,51 +251,48 @@ exploits simultaneously.
 **Description:** Trace obfuscation relay that reduces detection signature by 20%. Also functions as monitoring blind spot for concealment.
 
 **Effect:** -20% trace reduction + blind spot benefits
-**Visual:** Spade symbol, purple color
+**Visual:** Hollow spade, purple color
 
 **Tactical Value:**
 - Dual purpose (trace reduction + stealth)
-- Critical on Level 3 for trace management
+- Most useful on Level 3, where trace climbs fastest
 - Plan routes through ghost nodes
 
 ---
 
-## Inspection Sidebar
+## Info Panel
 
-Located on right side of screen during Look Mode.
+The info panel in the top right of the screen shows what is under the look cursor.
 
-### Sidebar Sections
+### Panel Sections
 
-**Top Section: Entity/Terrain Name**
-- Large, bold text
-- Symbol in parentheses
-- E.g., "Hunter (H)"
+**Title: Entity/Terrain Name**
+- Shown in the panel border
+- E.g., "Hunter"
 
-**Middle Section: Stats (if applicable)**
-- CPU, Vision, Damage (enemies)
-- Effects, costs (items)
-- No stats for terrain
-
-**Bottom Section: Description**
+**Description**
 - Lore-friendly explanation
-- Tactical hints
-- Flavor text
 
-**Controls Hint (Bottom)**
-- Reminder of Look Mode controls
-- "L/ESC to exit"
+**Details (if applicable)**
+- State, CPU, Vision, Damage, movement (enemies)
+- Category, costs, bonus (items)
+- A short hint for nodes and blind spots, like "Step on to activate"
+
+**Controls Hint**
+- The bottom line of the screen shows the Look Mode keys
 
 ---
 
 ## Quick Inspection (Mouse)
 
-### Single-Click Inspection
-**Method:** Left-click any tile while not in Look Mode
+### Mouse Hover
+**Method:** Move the mouse over any seen tile while not in Look Mode
 
 **Effect:**
-- Instantly enters Look Mode focused on that tile
-- Cursor positioned on clicked tile
-- Sidebar shows details immediately
+- The info panel shows the same details Look Mode would
+- No mode to enter or exit
+
+**Note:** Left-clicking during normal play does not inspect. Clicking an adjacent tile moves or attacks there, clicking a distant tile auto-walks to it, and clicking yourself waits a turn.
 
 **Use Case:**
 - Quick enemy checks during gameplay
@@ -303,10 +301,9 @@ Located on right side of screen during Look Mode.
 
 **Example Workflow:**
 1. See unknown enemy
-2. Click enemy tile
-3. Read stats in sidebar
-4. Press L or ESC to exit
-5. Make tactical decision
+2. Hover the mouse over it
+3. Read stats in the info panel
+4. Make tactical decision
 
 ---
 
@@ -331,15 +328,15 @@ Located on right side of screen during Look Mode.
 
 **Vision Range Assessment:**
 1. Inspect enemy
-2. Note vision range (3-8 tiles)
+2. Note vision range (3-8 tiles; Ascension can raise it above what's shown)
 3. Calculate safe paths
 4. Use blind spots for approach
 
 **Movement Prediction:**
 - Check enemy movement type
-- PATROL = predictable (shows queue)
-- RANDOM = unpredictable
-- STATIC = stationary
+- "Patrols route" = predictable
+- "Random movement" = unpredictable
+- "Static guard" = stationary
 
 ### Resource Management
 
@@ -358,7 +355,7 @@ Located on right side of screen during Look Mode.
 
 **Manual Distance Check:**
 - Move cursor from player to target
-- Count tiles (slow but accurate)
+- Count tiles (slow but accurate; diagonal steps count as 1)
 - Determine if in exploit range
 
 **Better Method:**
@@ -378,7 +375,7 @@ Located on right side of screen during Look Mode.
 5. **Use freely** - No turn cost, look as much as needed
 
 ### For Experienced Players
-1. **Quick mouse clicks** - Faster than keyboard navigation
+1. **Mouse hover** - Faster than keyboard navigation
 2. **Focus on unknowns** - Skip inspecting familiar enemies
 3. **Priority checks** - Only inspect when decision-critical
 4. **Muscle memory** - Recognize enemies by color/state without inspecting
@@ -410,12 +407,12 @@ Located on right side of screen during Look Mode.
 - Alerts nearby enemies
 
 **Disabled (Blue):**
-- Cannot move or act
-- From Denial of Service exploit
+- Cannot move, see, or attack
+- From Denial of Service or System Crash
 - Safe to ignore or eliminate
 
 ### Movement Queue Reading
-**When Visible (Patrol enemies):**
+**When Visible (any moving enemy):**
 - Shows next 3 planned moves
 - Arrows indicate direction (→ ↑ ← ↓)
 - Diagonals (↗ ↖ ↙ ↘)
@@ -458,6 +455,8 @@ Located on right side of screen during Look Mode.
 - Requires entering Look Mode first
 - More button presses
 
+**Plus:** The camera follows the cursor, so you can inspect explored areas outside the current view
+
 **Best For:**
 - Keyboard-only players
 - Scanning large areas systematically
@@ -465,14 +464,14 @@ Located on right side of screen during Look Mode.
 
 ### Mouse Method
 **Pros:**
-- Instant targeting (single click)
+- Instant (just hover)
 - Fast for specific tiles
 - Natural and intuitive
 
 **Cons:**
-- Requires accurate clicking
-- Can misclick small tiles
-- Mouse required (obviously)
+- Requires accurate pointing
+- Only covers what's on screen
+- A stray click outside Look Mode moves you
 
 **Best For:**
 - Quick enemy checks
@@ -485,7 +484,7 @@ Located on right side of screen during Look Mode.
 
 ### Scenario 1: Unknown Enemy Ahead
 1. **Spot** unfamiliar symbol
-2. **Enter Look Mode** (L or left-click)
+2. **Enter Look Mode** (L), or hover the mouse over it
 3. **Inspect** enemy
 4. **Read** stats (CPU, damage, vision)
 5. **Decide** approach (fight, avoid, stealth)
@@ -521,15 +520,14 @@ Located on right side of screen during Look Mode.
 
 ### Quick Reference
 - **L:** Enter/Exit Look Mode
-- **ESC:** Exit Look Mode
-- **Enter:** Confirm selection
+- **ESC / Right-Click:** Exit Look Mode
 - **Arrows/WASD:** Navigate cursor
-- **Mouse:** Instant targeting
+- **Mouse:** Move the cursor
 
 ### Pro Tips
-1. **Double-tap L** - Enter and exit quickly for refresh
-2. **Mouse hover** - Some UI elements show tooltips without Look Mode
-3. **Exploit targeting** - Built-in range indicators (better than manual distance)
+1. **Mouse hover** - Map tiles and exploit slots show details in the info panel without Look Mode
+2. **Exploit targeting** - Built-in range indicators (better than manual distance)
+3. **Damage preview** - While aiming a damaging exploit, hovered enemies show the expected result
 4. **Threat Scan** - Reveals enemy vision without inspecting each
 5. **Network Scan** - Reveals all nodes without inspecting individually
 
@@ -537,8 +535,8 @@ Located on right side of screen during Look Mode.
 
 ## Troubleshooting
 
-**Problem: Sidebar not showing details**
-- **Solution:** Ensure you're targeting a tile with something on it (not empty floor)
+**Problem: Info panel not showing details**
+- **Solution:** Only tiles you can see or have explored show details. Move the cursor onto a seen tile
 
 **Problem: Can't exit Look Mode**
 - **Solution:** Press L, ESC, or right-click
@@ -546,18 +544,15 @@ Located on right side of screen during Look Mode.
 **Problem: Cursor not visible**
 - **Solution:** Move cursor - it may be off-screen or same color as background
 
-**Problem: Mouse click not working**
-- **Solution:** Ensure game window has focus, click directly on tile
-
-**Problem: Stats not updating**
-- **Solution:** Exit and re-enter Look Mode to refresh
+**Problem: Mouse not moving the cursor**
+- **Solution:** Ensure game window has focus and the pointer is over the map
 
 ---
 
 ## Inspection Philosophy
 
 **Design Intent:**
-- **No hidden information** - All stats visible
+- **Little hidden information** - Enemy stats and states are visible (code effects stay hidden until used)
 - **No turn cost** - Look freely without penalty
 - **Tactical empowerment** - Make informed decisions
 - **Accessibility** - Both keyboard and mouse supported

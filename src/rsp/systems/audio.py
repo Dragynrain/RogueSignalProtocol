@@ -12,7 +12,7 @@ This module handles:
 
 Backend notes:
 - miniaudio is self-contained (bundled decoders for WAV/OGG/FLAC/MP3) and builds from
-  source with no external native dependencies, which is what Flathub requires.
+  source with no external native dependencies.
 - A single miniaudio PlaybackDevice is opened at 22050 Hz, 16-bit, stereo. All active
   sounds plus music are mixed together in software (numpy) inside the device callback.
 - Decoding is done up front with miniaudio.decode_file, producing interleaved int16

@@ -1,5 +1,11 @@
 # Graphics redo plan
 
+**History record, not the current spec.** The living spec for graphics-mode art is
+[art/STYLE.md](art/STYLE.md). Sections 1 to 5 describe the robot "shared chassis"
+direction, which the abstract cyberspace switch (section 7, 13 December 2026)
+replaced. Later readability work (state badges, Reduced Motion, High-Vis Cones,
+player ring, hit numbers, 2x tiles at 4K) is in STYLE.md and CHANGELOG.md only.
+
 A plan to remake the graphics-mode sprites with the pipeline built for ACSVM
 (`D:\Projects\ACSVM\docs\art\pirates-style.md`, `fantasy-style.md`) and Salt and
 Cedar (`D:\Projects\SaltAndCedar\art\PIPELINE.md`): SwarmUI, Z-Image Turbo,
@@ -122,8 +128,7 @@ here (your call, you own both).
     views, silhouette IoU between enemies. In a stealth game every enemy must
     be told apart at a glance; flag any pair above about 0.8.
 11. **Provenance**: one record per tile (model, LoRA, seed, prompt, edits),
-    as ACSVM's `provenance.json`. Storefront AI disclosures need it, and per
-    the Flathub note the AI origin stays a known limit for that store.
+    as ACSVM's `provenance.json`. Storefront AI disclosures need it.
 
 ## 5. Asset list
 
@@ -167,8 +172,8 @@ Done (14 December 2026, `rsp.rendering.sprite_glow`, tests in
    for tintable sprites, drawn only for what is in view. Settings: `glow` in
    `graphics_tiles.json`.
 6. Idle motion by rule: each halo breathes (`glow_pulse`, phase from the map
-   position); `pulse_hz` 0 turns it off. No idle frames are drawn yet, and the
-   game has no reduce-motion setting to hook this to.
+   position); `pulse_hz` 0 turns it off. (Idle frames came in step 13; the
+   Reduced Motion setting, added later, stills the halos.)
 
 Done (14 December 2026, visual polish; tests in `tests/unit/test_overlay_rules.py`,
 `test_graphics_overlays.py`, `test_blind_spot_edges.py`, `test_unexplored_tiles.py`,
@@ -258,7 +263,7 @@ pair under any colour-blind view goes from 0.160 to 0.177 (OKLab, Machado
 deutan goes from 0.160 to 0.185); idle frames for the player and the Admin.
 Set `RSP-art/final/abstract5`. Code: steps 7 to 13 of section 6.
 
-**Status (13 December 2026): art set v1 is finished** (`RSP-art/final/v1`):
+**Status (13 December 2026, robot set, since replaced by the abstract set above): art set v1 was finished** (`RSP-art/final/v1`):
 26 tiles at 64 and 48 px plus the arrow and targeting overlays, palette-snapped,
 checked (no silhouette pair at IoU 0.8, readable in greyscale and the three
 colour-blind views), with provenance for every tile and a drop-in folder with a

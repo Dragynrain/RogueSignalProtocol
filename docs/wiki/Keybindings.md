@@ -1,6 +1,8 @@
 # Keybindings
 
-Complete keyboard and mouse control reference for Rogue Signal Protocol.
+Keyboard, mouse, and gamepad controls for Rogue Signal Protocol.
+
+All of these are defaults. You can remap keyboard and gamepad bindings in game from the main menu under **Controls**.
 
 ## Movement
 
@@ -34,7 +36,9 @@ You can use any of the following control schemes:
 - 5 - Wait/rest
 
 ### Mouse Movement
-- **Left-Click** on floor tiles - Move to clicked location (if valid and within range)
+- **Left-Click** an adjacent tile - Move there (or attack an enemy standing there)
+- **Left-Click** a distant tile - Auto-walk there along a path
+- **Left-Click** your own tile - Wait one turn
 
 ## Core Actions
 
@@ -48,8 +52,9 @@ You can use any of the following control schemes:
 | **L** | Look Mode | Examine entities and terrain with cursor |
 | **F** | Lore Fragments | View discovered story fragments |
 | **V** | Achievements | View unlocked achievements |
+| **N** | Ascension Info | View the current Ascension level and its modifiers |
 | **?** | Help Menu | Complete controls reference and help |
-| **ESC** | Pause Menu | Pause game and access settings |
+| **ESC** | Main Menu | Close the open screen, or save and return to the main menu |
 | **Enter** | Confirm | Confirm dialogues, menu selections |
 
 ## Inventory Controls
@@ -73,8 +78,9 @@ Consistent mouse controls across all menus and game screens:
 | **Hover** | Highlight options, show tooltips | Interactive elements |
 
 ### In-Game Mouse Actions
-- **Left-Click Floor** - Move to location (if reachable)
-- **Left-Click Entity** - Enter look mode focused on entity
+- **Left-Click Adjacent Tile** - Move there, or attack an enemy standing there
+- **Left-Click Distant Tile** - Auto-walk there (if reachable)
+- **Left-Click Yourself** - Wait one turn
 - **Left-Click Buttons** - Activate UI buttons and controls
 - **Right-Click** - Cancel targeting, exit look mode, go back
 - **Mouse Wheel** - Scroll through menus and lists
@@ -117,7 +123,7 @@ When in Look Mode (LT trigger or right stick):
 | **Right Stick** | Move Cursor | 8-directional cursor movement with auto-repeat |
 | **Left Stick / D-Pad** | Move Cursor | Alternative cursor movement |
 | **A Button** | Examine | Inspect entity or terrain at cursor |
-| **B Button** / **LT release** | Exit Look Mode | Return to normal gameplay |
+| **B Button** / **LT** | Exit Look Mode | Return to normal gameplay |
 
 ### Inventory (Gamepad)
 
@@ -170,7 +176,7 @@ When in Look Mode (LT trigger or right stick):
 
 ### Debug Export
 - **Shift+F12** - Create debug package for bug reports
-  - Exports to `debug_exports/debug_YYYY-MM-DD_HHMM.zip`
+  - Exports to `debug_exports/debug_YYYY-MM-DD_HHMMSS.zip`
   - Includes saves, logs, metrics, system info, screenshot
 
 ### Debug Logging Control
@@ -194,7 +200,8 @@ Wait:            Space or .
 Inventory:       I
 Look Mode:       L
 Help:            ?
-Pause:           ESC
+Ascension Info:  N
+Main Menu:       ESC
 ```
 
 ### Mouse Essentials
@@ -211,7 +218,7 @@ Hover:        Show info and tooltips
 2. **Mouse wheel scrolls everywhere** - Achievements, settings, help, inventory
 3. **Arrow keys always work** - Even when mouse is an option
 4. **Hover for information** - Most interactive elements show tooltips
-5. **ESC pauses the game** - Safe to step away at any time
+5. **ESC saves and returns to the main menu** - Safe to step away at any time
 
 ## Controller Support
 

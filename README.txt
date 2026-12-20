@@ -34,14 +34,19 @@ MOVEMENT:
 ACTIONS:
   1-5       - Use equipped exploits (shown in HUD)
   [ / ]     - Cycle exploits (prev/next - like gamepad bumpers)
+  X         - Execute selected exploit
   Space / . - Wait/rest (pass turn in place)
   I         - Open inventory (manage codes, equip exploits)
   L         - Look mode (examine entities and terrain)
   F         - Lore fragments (view discovered story)
   V         - Achievements (view unlocked achievements)
+  N         - Ascension info
   ?         - Help menu (complete controls reference)
-  ESC       - Pause menu
+  ESC       - Close the open screen, or save and return to main menu
   Enter     - Confirm dialogues/menus
+  Shift+F12 - Create a debug package (for bug reports)
+
+Keys can be remapped in game from the main menu (Controls).
 
 INVENTORY CONTROLS:
   Up/Down   - Navigate items
@@ -49,7 +54,9 @@ INVENTORY CONTROLS:
   I / ESC   - Close inventory
 
 MOUSE CONTROLS:
-  Left-Click  - Select/activate items, move in-game, click buttons
+  Left-Click  - Select/activate items, click buttons. In game: click an
+                adjacent tile to move or attack, a distant tile to auto-walk
+                there, or yourself to wait
   Right-Click - Go back to previous screen, cancel action/mode
   Mouse Wheel - Scroll through lists, menus, and help pages
   Hover       - Highlight menu options, show entity info
@@ -67,10 +74,12 @@ GAMEPAD CONTROLS (Xbox/PlayStation):
   X Button           - Exploit slot 1 (direct)
   Y Button           - Inventory (toggle open/close)
   LB / RB            - Cycle exploits (prev/next)
-  LT                 - Look mode (hold to examine)
+  LT                 - Look mode (toggle; moving the right stick also enters it)
   RT                 - Execute selected exploit
   Start              - Main menu (pause, toggle back to game)
   Select             - Help menu
+  L3 (click stick)   - Lore fragments
+  R3 (click stick)   - Achievements
 
 Full gamepad documentation: https://github.com/Dragynrain/RogueSignalProtocol/wiki/Keybindings
 
@@ -101,7 +110,7 @@ S - Scanner (35 HP, 5 Vision): Static sentries. No damage but alerts others.
 P - Patrol (40 HP, 4 Vision): Follows routes. 10 damage. Predictable patterns.
 B - Bot (25 HP, 3 Vision): Random movement. 8 damage. Unpredictable chaos.
 F - Firewall (80 HP, 3 Vision): Static guardian. 5 damage. Blocks paths.
-H - Hunter (50 HP, 6 Vision): Seeks players. 15 damage. Dangerous pursuer.
+H - Hunter (50 HP, 6 Vision): Random movement. 15 damage. Sees far, hits hard.
 V - Virus (35 HP, 4 Vision): Applies corruption. 0 damage but inflicts virus.
 I - Inhibitor (30 HP, 4 Vision): Slows movement. 0 damage. Tactical nuisance.
 A - Admin Avatar (250 HP, 8 Vision): Spawned by high trace. 45 damage. RUN.
@@ -123,13 +132,13 @@ Story fragments and settings persist across all runs.
 
 RENDERING MODES
 ---------------
-GLYPHS MODE: Classic ASCII/Unicode characters (default)
-GRAPHICS MODE: Cyberspace sprite tiles (toggle in settings)
+GRAPHICS MODE: Cyberspace sprite tiles (default)
+CLASSIC MODE: ASCII/Unicode characters (Settings > Graphics Mode)
 
 Both modes play identically - choose your aesthetic preference!
 
-GRAPHICS PREVIEW (Settings Menu)
----------------------------------
+GRAPHICS PREVIEW (Main Menu, graphics mode only)
+------------------------------------------------
 Preview all included sprite variants in different combinations!
 
 - Browse through all available sprites for each entity
@@ -164,8 +173,8 @@ TYPICAL FILE PATHS:
 Portable: RogueSignalProtocol\saves\user_settings.json
 AppData:  C:\Users\YourName\AppData\Local\RogueSignalProtocol\saves\user_settings.json
 
-Graphics Preview Log: [data directory]\logs\graphic-preview.log
-Debug Packages:       [data directory]\debug_exports\debug_YYYY-MM-DD_HHMM.zip
+Graphics Preview Log: logs\graphic-preview.log (next to the game executable)
+Debug Packages:       [data directory]\debug_exports\debug_YYYY-MM-DD_HHMMSS.zip
 Save Files:           [data directory]\saves\
 
 SYSTEM REQUIREMENTS
@@ -173,7 +182,7 @@ SYSTEM REQUIREMENTS
 OS: Windows 10/11, Linux (most distros), Steam Deck
 Disk Space: ~250 MB
 Display: 1280x720 or higher recommended (1280x800 native on Steam Deck)
-Font: CascadiaCode (for glyphs mode on Windows)
+Font: KreativeSquare (bundled with the game)
 
 LINUX NOTES
 -----------
@@ -183,7 +192,6 @@ Linux data is stored in XDG-compliant locations:
 
 Distribution formats available:
 - AppImage: Portable, works on any distro
-- Flatpak: Coming soon (Flathub submission in progress)
 - AUR: For Arch-based distros (rogue-signal-protocol-bin)
 
 Steam Deck: Runs natively. Add as non-Steam game for Gaming Mode.

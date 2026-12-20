@@ -95,3 +95,6 @@ marketing/cinematic/k4_emptycyber_s2.png
 marketing/cinematic/k5_avatar_med_s1.png
 marketing/cinematic/v2_create_s101.mp4
 marketing/cinematic/v3_hands_s101.mp4
+
+# Per-release working copies made by build/new-release.bat
+/RELEASE_CHECKLIST_*.md

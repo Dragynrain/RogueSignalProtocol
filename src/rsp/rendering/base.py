@@ -215,7 +215,7 @@ class MapRendererBase:
         This is used for positioning sprites during gameplay.
 
         IMPORTANT: This uses TileManager dimensions which are viewport-scaled
-        (e.g., 65x54 pixels per tile in 2x zoom mode). This is DIFFERENT from
+        (64 or 48 px tiles times the integer pixel_scale). This is DIFFERENT from
         menu sprite positioning which uses window scaling.
 
         Args:

@@ -68,7 +68,3 @@ exclude = '''(?x)(
 [[tool.mypy.overrides]]
 module = "tcod.*"
 ignore_missing_imports = true
-
-[[tool.mypy.overrides]]
-module = "pygame.*"
-ignore_missing_imports = true

@@ -1,182 +1,89 @@
 # Test Agent Development Guide
 
-**Quick reference for building GameTestAgent-based agents (combat agents, exploration agents, etc.)**
+How to build `GameTestAgent`-based agents (combat, exploration, stealth, and similar).
 
----
+## The rule
 
-## The Golden Rule
+Test primitives before building complexity. Do not add trace management until movement works, retreats until combat works, or strategy until the agent can clear one level.
 
-**Test primitives before building complexity.**
+## GameTestAgent API (`tests/test_agent.py`)
 
-Don't add trace management until basic movement works.
-Don't add retreats until basic combat works.
-Don't add strategy until the agent can clear one level.
+- `GameTestAgent(seed=None, level=1, ascension_level=0)` - headless `GameEngine(headless=True, load_save=False)`, intro dialogue dismissed
+- Properties: `player`, `game_map`, `enemies`, `message_log`, `turn`, `engine`
+- Actions: `move_player(dx, dy) -> bool` (True for moves and bump attacks), `move_to(x, y, max_steps=100) -> bool`, `wait(turns=1)`
+- Queries: `get_state()`, `get_enemy_at(x, y)`, `is_visible(x, y)`, `is_explored(x, y)`, `get_messages()`, `get_exploit_targets(name)`, `get_position_by_offset(dx, dy)`
+- Setup and checks: `spawn_enemy(enemy_type, x, y)`, `clear_messages()`, `assert_no_errors()`, `assert_alive()`, `print_state()`
 
----
+Enemy types come from `game_content.json` `enemies`: `scanner`, `patrol`, `bot`, `firewall`, `hunter`, `virus`, `inhibitor`, `admin`.
 
-## Development Checklist
+Helpers such as `count_adjacent_enemies()`, `find_nearest_enemy()`, `find_nearest_cpu_node()`, `find_choke_point()` are not on the base class. They live on `BarbarianAgent` in `tests/agents/test_barbarian_agent.py`; copy or subclass from there.
 
-### Step 1: Test Basic Movement (30 lines)
-```python
-def test_can_move_one_tile():
-    agent = YourAgent(seed=1)
-    old_pos = (agent.player.x, agent.player.y)
-    agent.move_player(1, 0)
-    assert (agent.player.x, agent.player.y) != old_pos
-```
+## Development checklist
 
-**Don't proceed until this works.**
+1. **Movement.** `move_player(1, 0)` changes position on an open tile.
+2. **Combat.** Spawn an enemy on a walkable adjacent tile, bump it, and check its `cpu` dropped or it left `agent.enemies`.
 
-### Step 2: Test Basic Combat (50 lines)
-```python
-def test_can_attack_adjacent_enemy():
-    agent = YourAgent(seed=1)
-    agent.spawn_enemy('drone', agent.player.x + 1, agent.player.y)
-    initial_count = len(agent.enemies)
+   ```python
+   agent = YourAgent(seed=1)
+   enemy = agent.spawn_enemy("bot", agent.player.x + 1, agent.player.y)
+   start_cpu = enemy.cpu
+   assert agent.move_player(1, 0)
+   assert enemy not in agent.enemies or enemy.cpu < start_cpu
+   ```
 
-    agent.move_player(1, 0)  # Bump attack
+3. **Time tracking.** Count turns per activity (`BarbarianAgent` uses `combat_turns`, `turns_exploring`, `turns_charging`). If a combat agent spends little time adjacent to enemies, debug pathfinding before adding features.
+4. **Clear one level.** A `clear_level()`-style method returns a dict with an explicit `status` (`BarbarianAgent.clear_level()` returns `status`, `turns`, `initial_enemies`, `kills`; status is `cleared`, `died`, `timeout`, or `timeout_gateway`). Assert on `status == "cleared"`, not on survival.
+5. **Add features one at a time**, each with its own test (retreat on low HP, choke points, trace management, gateway transitions).
 
-    assert len(agent.enemies) < initial_count  # Enemy died
-```
+## Common mistakes
 
-**Don't proceed until this works.**
+- **Duplicate condition checks.** Check retreat or victory conditions in one place (the caller), not in both the action function and the main loop.
+- **Ignoring return values.** Use `moved = self.move_to(x, y, max_steps=1)` instead of re-computing movement from positions.
+- **Asserting "survived".** `player.cpu > 0` is also true after a timeout. Assert on the returned status.
 
-### Step 3: Add Time Tracking (Required!)
-```python
-class YourAgent(GameTestAgent):
-    def __init__(self, ...):
-        super().__init__(...)
-        self.time_combat = 0
-        self.time_moving = 0
-        self.time_exploring = 0
-```
+## Debug checklist
 
-**Red flag: If `time_combat < 30%`, STOP and debug pathfinding.**
+1. Time breakdown: where are the turns going?
+2. Are all return values handled, including every status string?
+3. Is the same check in more than one place?
+4. Is a function returning early without progress (infinite loop)? Add turn counters and log the exit reason.
+5. Is bump attack treated as success? `move_player()` returns True for attacks even though the position did not change.
 
-### Step 4: Test Can Clear One Level
-```python
-def test_can_clear_level():
-    agent = YourAgent(seed=1, max_turns=500)
-    result = agent.run_campaign()
-
-    assert result['status'] == 'cleared', "Should beat level"
-    assert result['kills'] == result['total_enemies'], "Should kill all"
-    assert result['turns'] < 500, "Should not timeout"
-    assert result['combat_turns'] / result['turns'] > 0.3, "Should fight, not wander"
-```
-
-**Don't add fancy features until this works.**
-
-### Step 5: Add Features ONE at a Time
-Each feature needs its own test:
-- HP retreats -> Test: survives when low HP
-- Choke points -> Test: uses chokes when surrounded
-- Trace management -> Test: clears trace before spawning admins
-- Multi-level -> Test: proceeds through gateway
-
----
-
-## Common Mistakes to Avoid
-
-### Duplicate Logic in Multiple Places
-```python
-# BAD: Retreat check in charge_and_attack() AND main loop
-def charge_and_attack():
-    if self.should_retreat_to_healing():  # Don't check here
-        return 'retreat_heal'  # Caller doesn't handle this!
-```
-
-**Fix: Only check conditions in ONE place (the caller).**
-
-### Ignore Return Values
-```python
-# BAD: Call function, ignore return, re-compute result
-old_pos = (self.player.x, self.player.y)
-self.move_to(target_x, target_y, max_steps=1)  # Ignoring return
-moved = (old_pos != (self.player.x, self.player.y))  # Re-computing
-```
-
-**Fix: Trust the return value:**
-```python
-# GOOD: Use the return value
-moved = self.move_to(target_x, target_y, max_steps=1)
-```
-
-### Test "Survived" Instead of "Cleared"
-```python
-# BAD: "Survived" might mean timed out!
-assert agent.player.cpu > 0
-
-# GOOD: Actually verify success
-assert result['status'] == 'cleared'
-assert result['kills'] == result['total_enemies']
-```
-
----
-
-## Debug Checklist
-
-Agent is stuck or performing poorly? Check these:
-
-1. **Time breakdown** - Where is time spent?
-   - Combat should be >30% for combat agents
-   - If <5% combat, pathfinding is broken
-
-2. **Return value handling** - Are all return values used?
-   - Search for function calls where return value is ignored
-   - Check if caller handles all possible return values
-
-3. **Duplicate logic** - Same check in multiple places?
-   - Retreat checks only in main loop OR in action function, not both
-   - Victory conditions in one place
-
-4. **Infinite loops** - Is something returning early without progress?
-   - Add turn counters to action functions
-   - Log why functions exit early
-
-5. **Movement success** - Does bump attack return True?
-   - `move_player()` should return True for both moves AND attacks
-   - Check if position change is the only success condition
-
----
-
-## Example: Minimal Combat Agent
+## Minimal combat agent
 
 ```python
+from tests.test_agent import GameTestAgent
+
+
 class MinimalCombatAgent(GameTestAgent):
-    """Simple agent that just fights everything."""
-
     def __init__(self, seed=None, max_turns=1000):
         super().__init__(seed=seed, level=1)
         self.max_turns = max_turns
-        self.kills = 0
         self.combat_turns = 0
 
+    def nearest_enemy(self):
+        if not self.enemies:
+            return None
+        px, py = self.player.x, self.player.y
+        e = min(self.enemies, key=lambda e: max(abs(e.x - px), abs(e.y - py)))
+        return e.x, e.y
+
     def run(self):
-        for turn in range(self.max_turns):
-            # Track time
-            if self.count_adjacent_enemies() > 0:
+        for _ in range(self.max_turns):
+            if self.player.cpu <= 0:
+                return {"status": "died"}
+            if not self.enemies:
+                return {"status": "cleared"}
+            target = self.nearest_enemy()
+            if max(abs(target[0] - self.player.x), abs(target[1] - self.player.y)) == 1:
                 self.combat_turns += 1
-
-            # Simple logic: find enemy, move toward it
-            enemy_pos = self.find_nearest_enemy()
-            if enemy_pos:
-                ex, ey = enemy_pos
-                self.move_to(ex, ey, max_steps=1)
-
-            # Check victory
-            if len(self.enemies) == 0:
-                return {'status': 'cleared', 'kills': self.kills}
-
-        return {'status': 'timeout', 'kills': self.kills}
+            self.move_to(*target, max_steps=1)
+        return {"status": "timeout"}
 ```
 
-**Build on this foundation. Don't start with 1500 lines.**
+## Where agents live
 
----
-
-## References
-
-- Base class: `tests/test_agent.py` - GameTestAgent
-- Example agents: `tests/agents/test_barbarian_agent.py`
-- Testing guide: `.claude/TESTING_GUIDE.md`
+- Base class: `tests/test_agent.py`
+- Agents: `tests/agents/` (barbarian, ninja, stealth/combat, item collector, exploit combo, ascension, prologue walkthrough, victory run)
+- Older agent tests: `tests/integration/test_chaos_agent.py`, `test_drunk_agent.py`, `test_exploration_agent.py`, `test_gamepad_chaos_agent.py`, `test_scenario_agent.py`
+- Running tests: `.claude/TESTING_GUIDE.md`

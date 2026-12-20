@@ -157,12 +157,6 @@ class VersionBumper:
                 metainfo_file.write_text(content)
                 self.changes.append((metainfo_path, 1, "Added new release entry", new["hyphen"]))
 
-        # Linux packaging - Flatpak yml
-        self.replace_in_file(
-            "packaging/linux/info.aforster.roguesignalprotocol.yml",
-            [(old["hyphen"], new["hyphen"])],
-        )
-
         # Linux packaging - README
         self.replace_in_file(
             "packaging/linux/README.md",

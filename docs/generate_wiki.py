@@ -126,8 +126,8 @@ def generate_enemy_database(content):
         md.append(f"- Movement: {enemy['movement']}\n")
         md.append(f"\n{enemy['description']}\n")
         md.append("\n**Spawn Conditions:**\n")
-        md.append("- Appears on Military Backbone (Level 3) at high trace levels\n")
-        md.append("- Can spawn when trace reaches critical thresholds\n")
+        md.append("- Spawns on any level once your trace reaches 100%\n")
+        md.append("- Only one Admin Avatar can spawn per level\n")
         md.append("\n**Tactical Notes:**\n")
         md.append("- **EXTREMELY DANGEROUS** - avoid if possible\n")
         md.append("- 50% damage resistance makes it very tanky\n")
@@ -173,7 +173,7 @@ def generate_enemy_database(content):
     md.append("- Can escalate to hostile if player seen again\n")
     md.append("\n### Hostile (Red)\n")
     md.append("- Actively pursuing player\n")
-    md.append("- Alerts nearby enemies within 8 tile radius\n")
+    md.append("- Alerts nearby enemies within 6 tiles (10 tiles at Ascension 15+)\n")
     md.append("- Uses optimal pathfinding to chase\n")
 
     md.append("\n## Tips & Strategies\n")
@@ -251,7 +251,7 @@ def generate_exploit_database(content):
                 md.append(f"- Damage: {exploit['damage']}\n")
 
             if exploit.get("self_damage", 0) > 0:
-                md.append(f"- Self Damage: {exploit['self_damage']} ⚠️\n")
+                md.append(f"- Self Damage: {exploit['self_damage']}\n")
 
             if exploit.get("effect_radius", 0) > 0:
                 md.append(f"- Effect Radius: {exploit['effect_radius']} tiles\n")
@@ -307,8 +307,8 @@ def generate_exploit_database(content):
                 md.append("- One-time use per level recommended\n")
             elif exploit_id == "log_wiper":
                 md.append("- Reduces trace by 30%\n")
-                md.append("- Prevents Admin Avatar spawn\n")
-                md.append("- Use when trace exceeds 70%\n")
+                md.append("- Helps keep trace below 100%, where the Admin Avatar spawns\n")
+                md.append("- Use it well before trace gets close to 100%\n")
             elif exploit_id == "antivirus":
                 md.append("- Cures virus and slow effects\n")
                 md.append("- Instant cleanse, no duration\n")
@@ -384,10 +384,9 @@ def generate_exploit_database(content):
 def generate_network_configuration(content):
     """Generate Network-Configuration.md from game_content.json"""
     networks = content["network_configs"]
-    difficulties = content["difficulty_multipliers"]
 
     md = ["# Network Configuration\n"]
-    md.append("Level progression, difficulty settings, and resource distribution.\n")
+    md.append("Level progression and resource distribution.\n")
 
     md.append("\n## Network Levels\n")
     md.append(
@@ -429,34 +428,10 @@ def generate_network_configuration(content):
         elif level_id == "3":
             md.append("\n**Strategic Notes:**\n")
             md.append("- **Hardest level** - minimal resources\n")
-            md.append("- Admin Avatar can spawn at high trace\n")
+            md.append("- Most enemies of any level\n")
             md.append("- 38 enemies make stealth essential\n")
             md.append("- Final upgrades before victory\n")
             md.append("- Consider going loud if well-equipped\n")
-
-    md.append("\n## Difficulty Multipliers\n")
-    md.append("Four difficulty settings affect enemy stats and resource availability.\n")
-
-    md.append("\n| Difficulty | Multiplier | Effect |\n")
-    md.append("|------------|------------|--------|\n")
-
-    for difficulty, multiplier in difficulties.items():
-        effect = f"{(multiplier - 1.0) * 100:+.0f}%"
-        if multiplier == 1.0:
-            effect = "Baseline"
-        elif multiplier < 1.0:
-            effect = f"{(1.0 - multiplier) * 100:.0f}% easier"
-        else:
-            effect = f"{(multiplier - 1.0) * 100:.0f}% harder"
-
-        md.append(f"| {difficulty.title()} | {multiplier}x | {effect} |\n")
-
-    md.append("\n**What Difficulty Affects:**\n")
-    md.append("- Enemy CPU (health)\n")
-    md.append("- Enemy damage\n")
-    md.append("- Enemy vision range\n")
-    md.append("- Trace accumulation rate\n")
-    md.append("- Resource spawn rates\n")
 
     md.append("\n## Progression Strategy\n")
 
@@ -488,7 +463,7 @@ def generate_network_configuration(content):
     md.append("\n### Late Game (Military Backbone)\n")
     md.append("**Goals:**\n")
     md.append("- Survive to gateway with minimal trace\n")
-    md.append("- Avoid Admin Avatar spawn (keep trace below 70%)\n")
+    md.append("- Avoid Admin Avatar spawn (keep trace below 100%)\n")
     md.append("- Collect final 3 permanent upgrades\n")
     md.append("- Complete the run and exfiltrate\n")
     md.append("\n**Resource Management:**\n")
@@ -503,10 +478,9 @@ def generate_network_configuration(content):
     md.append("2. **Upgrade priority:** RAM > Heat > CPU\n")
     md.append("3. **Trace management:** Use ghost nodes and Log Wiper\n")
     md.append("4. **Resource conservation:** Harder levels have fewer nodes\n")
-    md.append("5. **Admin Avatar:** If spawned on Level 3, avoid at all costs\n")
-    md.append("6. **Difficulty scaling:** Start with Easy, master Normal, attempt Hard\n")
-    md.append("7. **Learning curve:** Each network teaches new lessons\n")
-    md.append("8. **Permadeath:** Your decisions matter - plan carefully\n")
+    md.append("5. **Admin Avatar:** Spawns on any level at 100% trace - avoid it if you can\n")
+    md.append("6. **Learning curve:** Each network teaches new lessons\n")
+    md.append("7. **Permadeath:** Your decisions matter - plan carefully\n")
 
     return "".join(md)
 

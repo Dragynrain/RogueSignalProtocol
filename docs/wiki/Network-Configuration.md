@@ -1,5 +1,5 @@
 # Network Configuration
-Level progression, difficulty settings, and resource distribution.
+Level progression and resource distribution.
 
 ## Network Levels
 Rogue Signal Protocol has **3 progressive network levels** with escalating difficulty.
@@ -86,27 +86,10 @@ Rogue Signal Protocol has **3 progressive network levels** with escalating diffi
 
 **Strategic Notes:**
 - **Hardest level** - minimal resources
-- Admin Avatar can spawn at high trace
+- Most enemies of any level
 - 38 enemies make stealth essential
 - Final upgrades before victory
 - Consider going loud if well-equipped
-
-## Difficulty Multipliers
-Four difficulty settings affect enemy stats and resource availability.
-
-| Difficulty | Multiplier | Effect |
-|------------|------------|--------|
-| Easy | 0.8x | 20% easier |
-| Normal | 1.0x | Baseline |
-| Hard | 1.3x | 30% harder |
-| Nightmare | 1.6x | 60% harder |
-
-**What Difficulty Affects:**
-- Enemy CPU (health)
-- Enemy damage
-- Enemy vision range
-- Trace accumulation rate
-- Resource spawn rates
 
 ## Progression Strategy
 
@@ -140,7 +123,7 @@ Four difficulty settings affect enemy stats and resource availability.
 ### Late Game (Military Backbone)
 **Goals:**
 - Survive to gateway with minimal trace
-- Avoid Admin Avatar spawn (keep trace below 70%)
+- Avoid Admin Avatar spawn (keep trace below 100%)
 - Collect final 3 permanent upgrades
 - Complete the run and exfiltrate
 
@@ -156,7 +139,6 @@ Four difficulty settings affect enemy stats and resource availability.
 2. **Upgrade priority:** RAM > Heat > CPU
 3. **Trace management:** Use ghost nodes and Log Wiper
 4. **Resource conservation:** Harder levels have fewer nodes
-5. **Admin Avatar:** If spawned on Level 3, avoid at all costs
-6. **Difficulty scaling:** Start with Easy, master Normal, attempt Hard
-7. **Learning curve:** Each network teaches new lessons
-8. **Permadeath:** Your decisions matter - plan carefully
+5. **Admin Avatar:** Spawns on any level at 100% trace - avoid it if you can
+6. **Learning curve:** Each network teaches new lessons
+7. **Permadeath:** Your decisions matter - plan carefully
