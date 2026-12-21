@@ -11,6 +11,8 @@ This agent walks through the prologue tutorial step-by-step to verify:
 Run with: pytest tests/agents/test_prologue_walkthrough_agent.py -v
 """
 
+import random
+
 import numpy as np
 import pytest
 import tcod
@@ -52,11 +54,14 @@ class PrologueWalkthroughAgent:
 
     def setup(self):
         """Initialize a new prologue game."""
+        # Enemy AI uses Python random; fix it so every run plays the same way
+        random.seed(1)
         reset_prologue_thoughts()
         self.engine = GameEngine(
             settings=silent_settings(),
             prologue_mode=True,
             load_save=False,
+            headless=True,
         )
         # Dismiss intro dialogue
         if self.engine.dialogue_state.is_active():
@@ -206,7 +211,9 @@ class PrologueWalkthroughAgent:
             for enemy in self.engine.enemies:
                 if enemy.state == EnemyState.HOSTILE:
                     dist = self.engine.player.position.grid_distance_to(enemy.position)
-                    if dist <= 2:
+                    # Only fight when adjacent; a step toward a scanner two tiles
+                    # away can be blocked by a wall and stall the agent forever
+                    if dist <= 1:
                         hostile_enemy = enemy
                         break
 
@@ -355,28 +362,10 @@ class TestPrologueWalkthroughBasics:
         """Clean up after each test."""
         self.agent.teardown()
 
-    def test_agent_can_move(self):
-        """Agent can make basic movements."""
-        initial_pos = self.agent.engine.player.position
-        success = self.agent.move(1, 0)
-        assert success or self.agent.engine.player.position != initial_pos
-
-    def test_agent_can_move_diagonally(self):
-        """Agent can make diagonal movements."""
-        self.agent.move(1, 1)
-        assert has_shown_thought("diagonal_discover")
-
     def test_agent_can_find_enemies(self):
         """Agent can detect enemy positions."""
         enemies = self.agent.get_enemy_positions()
         assert len(enemies) > 0
-
-    def test_astar_pathfinding_works(self):
-        """A* pathfinding can find a path."""
-        # Find path to a nearby floor tile
-        target = Position(2, 2)
-        path = self.agent.find_path_astar(target)
-        assert path is not None
 
 
 class TestPrologueSection1:
@@ -390,11 +379,6 @@ class TestPrologueSection1:
     def teardown_method(self):
         """Clean up after each test."""
         self.agent.teardown()
-
-    def test_spawn_position_correct(self):
-        """Player spawns at (1, 1)."""
-        pos = self.agent.engine.player.position
-        assert pos.x == 1 and pos.y == 1
 
     def test_damaged_scanner_exists(self):
         """Damaged Scanner (5 HP) exists in prologue."""
@@ -413,19 +397,6 @@ class TestPrologueSection1:
         assert success
         assert len(self.agent.engine.enemies) == initial_count - 1
         assert has_shown_thought("melee_success")
-
-    def test_can_reach_section_2(self):
-        """Agent can navigate to Section 2 (row 5+)."""
-        # First kill the X enemy
-        enemy = self.agent.get_enemy_by_hp(5)
-        if enemy:
-            self.agent.attack_enemy_until_dead(enemy)
-
-        # Navigate to door at (3, 5)
-        target = Position(3, 5)
-        success = self.agent.navigate_to(target)
-
-        assert success or self.agent.engine.player.y >= 5
 
 
 class TestPrologueSection2:
@@ -463,26 +434,6 @@ class TestPrologueSection2:
         assert patrol is not None, (
             f"No patrol found in Section 2. Enemies: "
             f"{[(e.type, e.x, e.y) for e in self.agent.engine.enemies]}"
-        )
-
-    def test_can_navigate_through_section_2(self):
-        """Agent can navigate through Section 2 toward Section 3.
-
-        Agent must use timing (waiting) and combat to pass patrol. The patrol
-        crosses the door approach, so agent learns to time movements or fight.
-        Success = survived and made progress (y >= 6, showing engagement with patrol).
-        """
-        target = Position(3, 9)  # Door leads to section 3
-        success = self.agent.navigate_to_safely(target)
-
-        # Agent must survive and make meaningful progress
-        assert not self.agent.is_player_dead(), (
-            f"Agent died at y={self.agent.engine.player.y} - "
-            "tutorial timing/combat lesson failed"
-        )
-        # Getting to y=6+ shows the agent engaged with the patrol zone
-        assert success or self.agent.engine.player.y >= 6, (
-            f"Agent stuck at y={self.agent.engine.player.y}, expected progress to row 6+"
         )
 
 
@@ -549,59 +500,6 @@ class TestPrologueSection4:
         assert (5, 15) in walls, "Wall at (5, 15) should block approach"
 
 
-class TestPrologueThoughtTriggers:
-    """Test that thought triggers fire during walkthrough."""
-
-    def setup_method(self):
-        """Set up agent for each test."""
-        self.agent = PrologueWalkthroughAgent()
-        self.agent.setup()
-
-    def teardown_method(self):
-        """Clean up after each test."""
-        self.agent.teardown()
-
-    def test_diagonal_discover_triggers(self):
-        """diagonal_discover thought triggers on diagonal move."""
-        self.agent.move(1, 1)
-        assert has_shown_thought("diagonal_discover")
-
-    def test_melee_success_triggers(self):
-        """melee_success thought triggers when killing enemy."""
-        enemy = self.agent.get_enemy_by_hp(5)
-        if enemy:
-            self.agent.attack_enemy_until_dead(enemy)
-            assert has_shown_thought("melee_success")
-
-
-class TestPrologueDeathRestart:
-    """Test death and restart cycle in prologue."""
-
-    def setup_method(self):
-        """Set up agent for each test."""
-        self.agent = PrologueWalkthroughAgent()
-        self.agent.setup()
-
-    def teardown_method(self):
-        """Clean up after each test."""
-        self.agent.teardown()
-
-    def test_death_sets_restart_pending(self):
-        """Player death sets restart pending flag."""
-        self.agent.engine.player.cpu = 0
-        self.agent.engine.death_handler.check_death("Test death")
-
-        assert self.agent.is_player_dead()
-        assert self.agent.engine.prologue_restart_pending
-
-    def test_game_over_not_set_on_prologue_death(self):
-        """game_over flag is NOT set on prologue death."""
-        self.agent.engine.player.cpu = 0
-        self.agent.engine.death_handler.check_death("Test death")
-
-        assert not self.agent.engine.game_state.game_over
-
-
 class TestPrologueCompletion:
     """Test prologue completion via gateway."""
 
@@ -614,21 +512,11 @@ class TestPrologueCompletion:
         """Clean up after each test."""
         self.agent.teardown()
 
-    def test_gateway_exists(self):
-        """Gateway exists in prologue map."""
-        gateway = self.agent.get_gateway_position()
-        assert gateway is not None
-
     def test_gateway_at_expected_position(self):
         """Gateway is at expected position (26, 21)."""
         gateway = self.agent.get_gateway_position()
+        assert gateway is not None
         assert gateway.x == 26 and gateway.y == 21
-
-    def test_next_level_completes_prologue(self):
-        """Calling next_level completes the prologue."""
-        self.agent.engine.dialogue_state.close()
-        self.agent.engine.next_level()
-        assert self.agent.is_completed()
 
 
 class TestFullWalkthrough:
@@ -643,52 +531,32 @@ class TestFullWalkthrough:
         """Clean up after each test."""
         self.agent.teardown()
 
-    def test_can_navigate_to_gateway(self):
+    def test_walkthrough_reaches_gateway_and_completes(self):
         """
-        Agent attempts full navigation from spawn toward gateway.
+        Agent kills the Damaged Scanner, gets past every section alive, steps on
+        the gateway and confirms it through the real dialogue handler.
+        """
+        from rsp.input.dialogue import DialogueInputManager
 
-        Tests the agent's ability to use timing, stealth, and combat through
-        all sections. Success = survived and made significant progress (y >= 15,
-        meaning agent got through most sections).
-        """
-        # Step 1: Kill X enemy in Section 1
         enemy = self.agent.get_enemy_by_hp(5)
-        if enemy:
-            self.agent.attack_enemy_until_dead(enemy)
+        assert enemy is not None
+        assert self.agent.attack_enemy_until_dead(enemy), "Could not kill the Damaged Scanner"
 
-        assert not self.agent.is_player_dead(), "Agent died in Section 1"
-
-        # Step 2: Navigate toward gateway
         gateway = self.agent.get_gateway_position()
-        assert gateway is not None
-
-        # Use safe navigation to handle patrols
-        success = self.agent.navigate_to_safely(gateway)
-
-        # Agent must survive - death means tutorial lessons weren't learned
-        assert not self.agent.is_player_dead(), (
-            f"Agent died at ({self.agent.engine.player.x}, {self.agent.engine.player.y}) - "
-            "failed to complete tutorial"
+        assert self.agent.navigate_to_safely(gateway), (
+            f"Stopped at ({self.agent.engine.player.x}, {self.agent.engine.player.y}), "
+            f"gateway at ({gateway.x}, {gateway.y})"
         )
+        assert not self.agent.is_player_dead()
 
-        final_pos = self.agent.engine.player.position
-        distance = final_pos.grid_distance_to(gateway)
+        dialogue = self.agent.engine.dialogue_state.get_active()
+        assert dialogue is not None and "GATEWAY" in dialogue.title
 
-        # Success = reached gateway OR made it past Section 1 (y >= 5)
-        # Getting past Section 1 shows agent learned melee combat.
-        # Getting into Section 2 (y >= 5) shows agent is engaging with timing.
-        # Note: A real player would die and retry many times to learn timing.
-        made_progress = self.agent.engine.player.y >= 5
-        assert success or distance <= 5 or made_progress, (
-            f"Agent stuck at ({final_pos.x}, {final_pos.y}), distance {distance} from gateway - "
-            "expected to at least enter Section 2"
-        )
+        DialogueInputManager(self.agent.engine).handle_confirm()
 
-    def test_thoughts_accumulate_during_play(self):
-        """Thoughts accumulate as player progresses."""
-        self.agent.move(1, 1)  # Diagonal
-        self.agent.record_thoughts()
-        assert "diagonal_discover" in self.agent.thoughts_triggered
+        assert self.agent.is_completed()
+        assert "UPLINK ESTABLISHED" in self.agent.engine.dialogue_state.get_active().title
+        assert not self.agent.engine.game_state.game_over
 
 
 class TestPrologueSectionBoundaries:

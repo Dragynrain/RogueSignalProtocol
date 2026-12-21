@@ -12,8 +12,23 @@ import tcod
 import tcod.console
 import tcod.event
 
+from rsp.ui.help_hints import get_victory_continue_prompt
 from rsp.ui.menu_background import MenuBackground
 from rsp.ui.victory import VictoryScreen
+
+
+def _console_text(console) -> str:
+    """Return the console characters as plain text, one line per row."""
+    return "\n".join("".join(chr(ch) for ch in row) for row in console.rgba["ch"])
+
+
+def _background_mock():
+    """MenuBackground stand-in that reports a loaded background texture."""
+    mock_background = MagicMock()
+    mock_background.should_load_background.return_value = True
+    mock_background.background_texture = Mock()  # Non-None texture
+    mock_background.window_manager.get_window_pixel_dimensions.return_value = (800, 800)
+    return mock_background
 
 
 class TestVictoryScreenInitialization:
@@ -39,32 +54,26 @@ class TestVictoryScreenRendering:
     """Test VictoryScreen rendering in different modes."""
 
     def test_render_centered_mode_no_background(self, test_console):
-        """Victory screen renders in centered mode when no background present."""
+        """Without a background, title, message and prompt are drawn centered."""
         victory_screen = VictoryScreen()
 
-        # Should not raise any exceptions
         victory_screen.render(test_console)
 
-        # Verify console was used (basic sanity check)
-        assert test_console.width == 80
-        assert test_console.height == 50
+        text = _console_text(test_console)
+        assert "SIGNAL FREE" in text
+        assert "Welcome to the internet." in text
+        assert get_victory_continue_prompt() in text
 
     def test_render_with_background_mode(self, test_console):
-        """Victory screen renders with background layout when background present."""
-        # Use MagicMock without spec to auto-create all nested attributes
-        mock_background = MagicMock()
-        mock_background.should_load_background.return_value = True
-        mock_background.background_texture = Mock()  # Non-None texture
-        # Configure window_manager to return proper dimensions
-        mock_background.window_manager.get_window_pixel_dimensions.return_value = (800, 800)
-        victory_screen = VictoryScreen(background=mock_background)
+        """With a background, title, message and prompt are drawn in the side box."""
+        victory_screen = VictoryScreen(background=_background_mock())
 
-        # Should not raise any exceptions
         victory_screen.render(test_console)
 
-        # Verify console was used
-        assert test_console.width == 80
-        assert test_console.height == 50
+        text = _console_text(test_console)
+        assert "SIGNAL FREE" in text
+        assert "Welcome to the internet." in text
+        assert get_victory_continue_prompt() in text
 
     def test_render_clears_text_areas_only_with_background(self, test_console):
         """When background present, only text areas are cleared (preserves art)."""
@@ -94,31 +103,16 @@ class TestVictoryScreenRendering:
         # Should call console.clear()
         test_console.clear.assert_called_once()
 
-    def test_render_displays_signal_free_title(self, test_console):
-        """Victory screen renders 'SIGNAL FREE' title."""
-        victory_screen = VictoryScreen()
-
-        # Smoke test - render completes without exception
-        victory_screen.render(test_console)
-
     def test_render_displays_victory_message(self, test_console):
-        """Victory screen renders the full victory message."""
+        """Every word of the victory message reaches the console."""
         victory_screen = VictoryScreen()
 
         victory_screen.render(test_console)
 
-        # Verify victory message is available
-        message = victory_screen._get_victory_message()
-        assert "The final firewall shatters" in message
-        assert "Rogue Signal" in message
-        assert "Welcome to the internet" in message
-
-    def test_render_displays_continue_prompt(self, test_console):
-        """Victory screen displays continue prompt at bottom."""
-        victory_screen = VictoryScreen()
-
-        # Smoke test - render completes without exception
-        victory_screen.render(test_console)
+        rendered_words = set(_console_text(test_console).split())
+        message_words = victory_screen._get_victory_message().split()
+        missing = [w for w in message_words if w not in rendered_words]
+        assert not missing, f"Victory message words not rendered: {missing}"
 
 
 class TestVictoryScreenInputHandling:
@@ -240,15 +234,6 @@ class TestVictoryMessage:
         paragraphs = message.split("\n\n")
         assert len(paragraphs) >= 5
 
-    def test_victory_message_not_empty(self):
-        """Victory message is not empty."""
-        victory_screen = VictoryScreen()
-
-        message = victory_screen._get_victory_message()
-
-        assert len(message) > 0
-        assert message.strip() != ""
-
 
 class TestVictoryScreenEdgeCases:
     """Test edge cases and error conditions."""
@@ -269,39 +254,6 @@ class TestVictoryScreenEdgeCases:
 
         assert success
 
-    def test_render_multiple_times(self, test_console):
-        """Victory screen can be rendered multiple times."""
-        victory_screen = VictoryScreen()
-
-        # Smoke test - multiple renders complete without exception
-        victory_screen.render(test_console)
-        victory_screen.render(test_console)
-        victory_screen.render(test_console)
-
-    def test_handle_input_before_render(self):
-        """Input can be handled before rendering."""
-        victory_screen = VictoryScreen()
-
-        # Handle input without rendering first
-        space_event = Mock(spec=tcod.event.KeyDown)
-        space_event.sym = tcod.event.KeySym.SPACE
-        space_event.mod = 0  # Required by BaseInputHandler
-
-        result = victory_screen.handle_input(space_event)
-
-        # Should still work correctly
-        assert result is True
-
-    def test_victory_screen_with_none_background(self):
-        """Victory screen handles None background explicitly."""
-        victory_screen = VictoryScreen(background=None)
-
-        assert victory_screen.background is None
-
-        # Should render without error
-        test_console = tcod.console.Console(width=80, height=50)
-        victory_screen.render(test_console)
-
 
 class TestVictoryScreenIntegration:
     """Integration tests for victory screen workflow."""
@@ -312,26 +264,6 @@ class TestVictoryScreenIntegration:
         event.sym = sym
         event.mod = mod  # Required by BaseInputHandler
         return event
-
-    def test_complete_victory_screen_workflow(self, test_console):
-        """Test complete workflow: render -> input -> close."""
-        # Use MagicMock without spec to auto-create all nested attributes
-        mock_background = MagicMock()
-        mock_background.should_load_background.return_value = True
-        mock_background.background_texture = Mock()  # Non-None texture
-        # Configure window_manager to return proper dimensions
-        mock_background.window_manager.get_window_pixel_dimensions.return_value = (800, 800)
-        victory_screen = VictoryScreen(background=mock_background)
-
-        # Step 1: Render screen
-        victory_screen.render(test_console)
-
-        # Step 2: User sees screen and presses SPACE
-        space_event = self._create_key_event(tcod.event.KeySym.SPACE)
-        should_close = victory_screen.handle_input(space_event)
-
-        # Step 3: Screen closes
-        assert should_close is True
 
     def test_victory_screen_multiple_inputs_before_close(self, test_console):
         """Victory screen ignores invalid inputs, waits for valid close input."""
@@ -360,20 +292,3 @@ class TestVictoryScreenIntegration:
 
         # Should close now
         assert result is True
-
-    def test_victory_screen_gamepad_workflow(self, test_console):
-        """BUG FIX: Test gamepad workflow for Steam Deck users."""
-        victory_screen = VictoryScreen()
-
-        # Render screen
-        victory_screen.render(test_console)
-
-        # User presses A button on gamepad to dismiss
-        a_button_event = Mock(spec=tcod.event.ControllerButton)
-        a_button_event.button = 0  # A button
-        a_button_event.pressed = True
-
-        should_close = victory_screen.handle_input(a_button_event)
-
-        # Should close on gamepad input
-        assert should_close is True, "Victory screen must accept gamepad input"

@@ -18,6 +18,7 @@ Uses mock_time fixture for reliable time control.
 
 import math
 
+import pytest
 import tcod.event
 import tcod.sdl.joystick
 
@@ -109,114 +110,9 @@ class TestBoundaryAngles:
         # With equal 45° zones, 340° is East (not NE - that ends at 337.5°)
         assert movement == (1, 0), f"340° should map to east (past NE boundary), got {movement}"
 
-    def test_exact_cardinal_boundaries(self, game_with_gamepad, mock_time):
-        """Test that exact cardinal angles map correctly."""
-        game, input_handler, controller = game_with_gamepad
-        analog = input_handler.gamepad_handler.analog_handler
-
-        # Test exact 0°, 90°, 180°, 270°
-        cardinal_tests = [
-            (0, (1, 0)),  # 0° = East
-            (90, (0, 1)),  # 90° = South (positive Y in SDL)
-            (180, (-1, 0)),  # 180° = West
-            (270, (0, -1)),  # 270° = North (negative Y in SDL)
-        ]
-
-        for angle, expected in cardinal_tests:
-            # Reset
-            analog.update_left_stick(x=0, y=0)
-            analog.get_left_stick_movement_gameplay(game.turn)
-
-            # Get movement with settling
-            x, y = angle_to_coords(angle)
-            movement = get_movement_with_settling(analog, game, x, y, mock_time)
-            assert movement == expected, f"Angle {angle}° should map to {expected}, got {movement}"
-
-    def test_exact_diagonal_boundaries(self, game_with_gamepad, mock_time):
-        """Test that exact diagonal angles map correctly."""
-        game, input_handler, controller = game_with_gamepad
-        analog = input_handler.gamepad_handler.analog_handler
-
-        # Test exact 45°, 135°, 225°, 315°
-        diagonal_tests = [
-            (45, (1, 1)),  # 45° = Southeast
-            (135, (-1, 1)),  # 135° = Southwest
-            (225, (-1, -1)),  # 225° = Northwest
-            (315, (1, -1)),  # 315° = Northeast
-        ]
-
-        for angle, expected in diagonal_tests:
-            # Reset
-            analog.update_left_stick(x=0, y=0)
-            analog.get_left_stick_movement_gameplay(game.turn)
-
-            # Get movement with settling
-            x, y = angle_to_coords(angle)
-            movement = get_movement_with_settling(analog, game, x, y, mock_time)
-            assert movement == expected, f"Angle {angle}° should map to {expected}, got {movement}"
-
-
-class TestTurnConsumption:
-    """Test that diagonal moves consume exactly 1 turn."""
-
-    def test_diagonal_move_increments_turn_by_one(self, game_with_gamepad, mock_time):
-        """A diagonal move should increment turn by exactly 1."""
-        game, input_handler, controller = game_with_gamepad
-        analog = input_handler.gamepad_handler.analog_handler
-
-        initial_turn = game.turn
-
-        # Diagonal northeast (45° diagonal) - use settling helper
-        movement = get_movement_with_settling(analog, game, 23170, -23170, mock_time)
-        assert movement == (1, -1), "Should get diagonal movement"
-
         # The game turn hasn't changed yet - that happens when move_player is called
         # We're just testing that the analog handler returns a diagonal
         # Turn increment is handled by game logic, not input layer
-
-
-class TestEqualAngularZones:
-    """Test equal 45° angular zones for all 8 directions."""
-
-    def test_zone_boundaries(self, game_with_gamepad, mock_time):
-        """Test that zone boundaries match equal 45° configuration."""
-        game, input_handler, controller = game_with_gamepad
-        analog = input_handler.gamepad_handler.analog_handler
-
-        # Zone boundaries with EQUAL 45° zones:
-        # E:  337.5° to 22.5°  (45°)
-        # SE: 22.5° to 67.5°   (45°)
-        # S:  67.5° to 112.5°  (45°)
-        # SW: 112.5° to 157.5° (45°)
-        # W:  157.5° to 202.5° (45°)
-        # NW: 202.5° to 247.5° (45°)
-        # N:  247.5° to 292.5° (45°)
-        # NE: 292.5° to 337.5° (45°)
-
-        # Test angles well inside each zone (zone centers)
-        zone_tests = [
-            # (angle, expected_direction)
-            (0, (1, 0)),  # E zone center
-            (45, (1, 1)),  # SE zone center
-            (90, (0, 1)),  # S zone center
-            (135, (-1, 1)),  # SW zone center
-            (180, (-1, 0)),  # W zone center
-            (225, (-1, -1)),  # NW zone center
-            (270, (0, -1)),  # N zone center
-            (315, (1, -1)),  # NE zone center
-        ]
-
-        for angle, expected in zone_tests:
-            # Reset
-            analog.update_left_stick(x=0, y=0)
-            analog.get_left_stick_movement_gameplay(game.turn)
-
-            # Get movement with settling
-            x, y = angle_to_coords(angle)
-            movement = get_movement_with_settling(analog, game, x, y, mock_time)
-            assert (
-                movement == expected
-            ), f"Angle {angle}° in wrong zone: expected {expected}, got {movement}"
 
 
 class TestMagnitudeThreshold:
@@ -244,3 +140,51 @@ class TestMagnitudeThreshold:
         # Large deflection (100% of max) - definitely above threshold
         movement = get_movement_with_settling(analog, game, 32767, 0, mock_time)
         assert movement == (1, 0), "Large deflection should return direction"
+
+
+# Direction for each 45 degree sector, starting at East and going clockwise
+# (SDL y grows downward, so 90 degrees is South).
+_SECTORS = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)]
+
+
+@pytest.mark.parametrize("edge", [22.5 + 45 * k for k in range(8)])
+def test_zone_edges_split_at_22_5_degrees(game_with_gamepad, mock_time, edge):
+    """2 degrees either side of every sector edge lands in the neighbouring sectors."""
+    game, input_handler, _ = game_with_gamepad
+    analog = input_handler.gamepad_handler.analog_handler
+    k = int((edge - 22.5) // 45)
+
+    for angle, expected in ((edge - 2, _SECTORS[k]), (edge + 2, _SECTORS[(k + 1) % 8])):
+        analog.update_left_stick(x=0, y=0)
+        analog.get_left_stick_movement_gameplay(game.turn)  # release resets the lock
+        x, y = angle_to_coords(angle)
+        movement = get_movement_with_settling(analog, game, x, y, mock_time)
+        assert movement == expected, f"{angle} degrees should map to {expected}, got {movement}"
+
+
+def test_diagonal_stick_move_takes_one_turn(game_with_gamepad, mock_time):
+    """A diagonal push through the real axis handler moves one tile diagonally in one turn."""
+    game, input_handler, _ = game_with_gamepad
+    px, py = game.player.x, game.player.y
+    blocked = set(game.game_map.walls) | {(e.x, e.y) for e in game.enemies}
+    free = [
+        (dx, dy)
+        for dx, dy in ((1, 1), (1, -1), (-1, 1), (-1, -1))
+        if (px + dx, py + dy) not in blocked
+    ]
+    assert free, "test map should leave the player a free diagonal"
+    dx, dy = free[0]
+
+    def push():
+        for axis, value in ((CA.LEFTX, 23170 * dx), (CA.LEFTY, 23170 * dy)):
+            event = tcod.event.ControllerAxis(
+                type="CONTROLLERAXISMOTION", which=0, axis=axis, value=value
+            )
+            input_handler.handle_controller_axis(event)
+
+    turn = game.turn
+    push()  # starts settling
+    mock_time.advance(0.035)
+    push()
+    assert (game.player.x, game.player.y) == (px + dx, py + dy)
+    assert game.turn == turn + 1

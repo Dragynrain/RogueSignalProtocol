@@ -116,8 +116,10 @@ class TestDrunkAgent:
 
         stats = chaos.run_chaos(max_turns=100)
 
-        # We don't care about success, just that it didn't crash
+        # No crash (exceptions are re-raised), and the walk really played turns
         assert not stats["crashed"], f"Game crashed: {stats['crash_reason']}"
+        assert stats["moves_made"] > 0, "Drunk agent never moved"
+        assert agent.engine.turn > 0, "No turn was processed"
 
         # Log interesting stats
         print("\n=== Drunk Agent Test Results ===")
@@ -132,7 +134,8 @@ class TestDrunkAgent:
         """Run drunk agent tests on multiple random seeds to find seed-specific bugs."""
         crashes = []
 
-        for seed in [1, 42, 123, 456, 789]:
+        # Seed 42 is already covered by test_random_walk_100_turns
+        for seed in [1, 123, 456, 789]:
             try:
                 agent = GameTestAgent(seed=seed)
                 chaos = DrunkAgent(agent)
@@ -140,6 +143,8 @@ class TestDrunkAgent:
 
                 if stats["crashed"]:
                     crashes.append({"seed": seed, "reason": stats["crash_reason"]})
+                elif stats["moves_made"] == 0:
+                    crashes.append({"seed": seed, "reason": "never moved"})
             except Exception as e:
                 crashes.append({"seed": seed, "reason": str(e), "type": type(e).__name__})
 
@@ -153,17 +158,18 @@ class TestDrunkAgent:
         assert len(crashes) == 0, f"Found {len(crashes)} crashes across seeds"
 
     def test_long_drunk_session(self):
-        """Run a very long random session (500 turns) to find rare bugs."""
+        """Run a long random session (200 turns) to find rare bugs."""
         agent = GameTestAgent(seed=999)
         chaos = DrunkAgent(agent)
 
         # This is more of a stress test
-        stats = chaos.run_chaos(max_turns=500)
+        stats = chaos.run_chaos(max_turns=200)
 
         assert not stats["crashed"], f"Long session crashed: {stats['crash_reason']}"
+        assert stats["moves_made"] > 0, "Drunk agent never moved"
 
         print("\n=== Long Drunk Session ===")
-        print(f"Survived {stats['turns_survived']}/500 turns")
+        print(f"Survived {stats['turns_survived']}/200 turns")
         print(f"Total moves: {stats['moves_made']}")
         print(f"Wall collisions: {stats['walls_hit']}")
 

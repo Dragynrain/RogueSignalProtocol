@@ -19,8 +19,8 @@ from rsp.systems.achievements import ALL_ACHIEVEMENTS, AchievementManager
 
 
 @pytest.fixture
-def popup_manager():
-    """Create a fresh popup manager."""
+def popup_manager(clean_achievement_state):
+    """Create a fresh popup manager with no pending popups left by earlier tests."""
     return AchievementPopupManager()
 
 
@@ -101,14 +101,20 @@ def test_popup_rendering_no_crash(popup_manager, test_console):
     """Test that rendering a popup doesn't crash."""
     popup_manager.show_popup("speedrunner")
 
-    # Should not raise an exception
     popup_manager.render(test_console)
+
+    text = "\n".join("".join(chr(c) for c in row) for row in test_console.ch)
+    assert "ACHIEVEMENT UNLOCKED" in text
+    assert ALL_ACHIEVEMENTS["speedrunner"].name in text
 
 
 def test_render_no_active_popup(popup_manager, test_console):
     """Test rendering when no popup is active."""
-    # Should not crash
+    before = test_console.ch.copy()
+
     popup_manager.render(test_console)
+
+    assert (test_console.ch == before).all(), "nothing should be drawn without a popup"
 
 
 # ============================================================================

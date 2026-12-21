@@ -26,6 +26,19 @@ from rsp.ui.dialogue import (
 )
 
 
+def _screen_rows(console):
+    return ["".join(chr(c) for c in row) for row in console.ch]
+
+
+def _find_text(console, text):
+    """(x, y) of the first occurrence of text on the console, or None."""
+    for y, row in enumerate(_screen_rows(console)):
+        x = row.find(text)
+        if x >= 0:
+            return x, y
+    return None
+
+
 class TestDialogueBox:
     """Test DialogueBox dataclass."""
 
@@ -244,12 +257,14 @@ class TestUnifiedRenderer:
     """Test UnifiedRenderer."""
 
     def test_render_dialogue_basic(self):
-        """render() creates dialogue box without crashing."""
+        """render() draws the title and the options."""
         console = tcod.console.Console(width=80, height=50)
         dialogue = create_gateway_dialogue()
 
-        # Should not crash
         UnifiedRenderer.render(console, dialogue)
+
+        assert _find_text(console, dialogue.title) is not None
+        assert _find_text(console, dialogue.options[0]) is not None
 
     def test_render_sets_alpha_opaque(self):
         """render() sets dialogue area alpha to 255 (opaque)."""
@@ -267,7 +282,7 @@ class TestUnifiedRenderer:
         assert console.rgba["bg"][center_y, center_x, 3] == 255
 
     def test_render_formats_message(self):
-        """render() formats message with format_data."""
+        """render() fills the message template from format_data."""
         console = tcod.console.Console(width=80, height=50)
 
         dialogue = create_overclock_warning_dialogue(
@@ -278,8 +293,11 @@ class TestUnifiedRenderer:
             max_cpu=20,
         )
 
-        # Should not crash when formatting
         UnifiedRenderer.render(console, dialogue)
+
+        text = "\n".join(_screen_rows(console))
+        assert "Buffer Overflow" in text
+        assert "{" not in text, "unformatted placeholder left in the message"
 
     # NOTE: Text wrapping tests removed - we now use TCOD's built-in console.print()
     # with width parameter for word wrapping, which is well-tested in TCOD itself.
@@ -513,7 +531,7 @@ class TestIntegration:
         for dialogue in dialogues:
             console.clear()
             UnifiedRenderer.render(console, dialogue)
-            # If we get here without exception, rendering succeeded
+            assert _find_text(console, dialogue.title) is not None, dialogue.title
 
 
 class TestDialogueHover:
@@ -539,28 +557,16 @@ class TestDialogueHover:
         )
 
         console = tcod.console.Console(width=80, height=50)
+        UnifiedRenderer.render(console, dialogue)
+        third_x, options_y = _find_text(console, "[D] Don't ask")
+        first_x, _ = _find_text(console, "[Y] Yes")
 
-        # Calculate where the third option should be rendered
-        # Options text: "[Y] Yes  [N] No  [D] Don't ask"
-        options_text = "  ".join(dialogue.options)
-        box_width = max(len(dialogue.title), len(dialogue.message)) + 4
-        box_width = max(box_width, len(options_text) + 4)
-        box_x = (80 - box_width) // 2
-        options_x = box_x + (box_width - len(options_text)) // 2
+        # Render again with the mouse over the third option
+        console.clear()
+        UnifiedRenderer.render(console, dialogue, mouse_tile_x=third_x + 2, mouse_tile_y=options_y)
 
-        # Third option starts after first two + separators
-        third_option_start = options_x + len("[Y] Yes") + 2 + len("[N] No") + 2
-
-        # Calculate options_y (box_y + box_height - 2)
-        lines = dialogue.message.split("\n")
-        box_height = len(lines) + 5
-        box_y = (50 - box_height) // 2
-        options_y = box_y + box_height - 2
-
-        # Render with mouse over the third option
-        UnifiedRenderer.render(
-            console, dialogue, mouse_tile_x=third_option_start + 2, mouse_tile_y=options_y
-        )
-
-        # The test passes if render completes without error
-        # The fix ensures the third option can be hovered (previously impossible)
+        fg = console.rgb["fg"]
+        assert tuple(fg[options_y, third_x]) == tuple(
+            Colors.YELLOW
+        ), "third option should be highlighted"
+        assert tuple(fg[options_y, first_x]) == tuple(Colors.WHITE), "first option should not be"

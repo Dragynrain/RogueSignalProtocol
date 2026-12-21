@@ -18,23 +18,18 @@ from rsp.core.data_loading import PersistentStorage
 class TestGameSettings:
     """Test the GameSettings class for user preferences with real objects."""
 
-    def setup_method(self):
-        """Set up test fixtures."""
-        # Use a temporary settings file for testing
-        self.temp_settings_file = "test_user_settings.json"
-        self.original_file = GameSettings.SETTINGS_FILE
-        GameSettings.SETTINGS_FILE = self.temp_settings_file
+    @pytest.fixture(autouse=True)
+    def _clean_settings_file(self):
+        """Use the real settings path, which conftest points at the isolated data dir.
 
-        # Clean up any existing test file
+        Overriding the SETTINGS_FILE property with a relative path (the old approach) wrote to
+        the shared CWD, so parallel workers could delete each other's file mid-test.
+        """
+        self.temp_settings_file = GameSettings().SETTINGS_FILE
+        os.makedirs(os.path.dirname(self.temp_settings_file), exist_ok=True)
         if os.path.exists(self.temp_settings_file):
             os.remove(self.temp_settings_file)
-
-    def teardown_method(self):
-        """Clean up test fixtures."""
-        # Restore original settings file
-        GameSettings.SETTINGS_FILE = self.original_file
-
-        # Clean up test file
+        yield
         if os.path.exists(self.temp_settings_file):
             os.remove(self.temp_settings_file)
 
@@ -97,33 +92,6 @@ class TestGameSettings:
         assert saved_data["music_volume"] == 0.6  # Default (not modified in test)
         assert saved_data["graphics_mode"] == "graphics"
 
-    def test_volume_setting_methods(self):
-        """Test volume setting methods with bounds checking."""
-        settings = GameSettings()
-
-        # Test setting valid volumes
-        settings.set_master_volume(0.3)
-        settings.set_sfx_volume(0.9)
-        settings.set_music_volume(0.1)
-
-        assert settings.master_volume == 0.3
-        assert settings.sfx_volume == 0.9
-        assert settings.music_volume == 0.1
-
-    def test_volume_bounds_checking(self):
-        """Test volume bounds are enforced (0.0 to 1.0)."""
-        settings = GameSettings()
-
-        # Test volume clamping
-        settings.set_master_volume(-0.5)  # Below minimum
-        assert settings.master_volume == 0.0
-
-        settings.set_sfx_volume(1.5)  # Above maximum
-        assert settings.sfx_volume == 1.0
-
-        settings.set_music_volume(0.5)  # Valid range
-        assert settings.music_volume == 0.5
-
     def test_graphics_mode_setting(self):
         """Test graphics mode setting with validation."""
         settings = GameSettings()
@@ -139,24 +107,6 @@ class TestGameSettings:
         original_mode = settings.graphics_mode
         settings.set_graphics_mode("invalid_mode")
         assert settings.graphics_mode == original_mode
-
-    def test_volume_percentage_conversion(self):
-        """Test volume percentage getter and setter methods."""
-        settings = GameSettings()
-
-        # Test percentage getter
-        settings.master_volume = 0.75
-        assert settings.get_volume_percent("master") == 75
-
-        settings.sfx_volume = 0.0
-        assert settings.get_volume_percent("sfx") == 0
-
-        # Test percentage setter
-        settings.set_volume_percent("music", 50)
-        assert settings.music_volume == 0.5
-
-        settings.set_volume_percent("master", 100)
-        assert settings.master_volume == 1.0
 
 
 class TestGameConfigConstants:

@@ -205,9 +205,12 @@ class TestKeyboardBindingReplace:
         # Now bind SPACE to WAIT instead
         removed = mapper.replace_keyboard_binding(InputAction.WAIT, KS.SPACE, InputContext.GAMEPLAY)
 
-        # CONFIRM should have lost SPACE
-        assert InputAction.CONFIRM in removed or len(removed) > 0
-        # WAIT should have SPACE
+        # CONFIRM lost SPACE, and WAIT has it
+        assert InputAction.CONFIRM in removed
+        confirm_keys = mapper._custom_keyboard_bindings[InputContext.GAMEPLAY].get(
+            InputAction.CONFIRM, []
+        )
+        assert all(binding.key != KS.SPACE for binding in confirm_keys)
         assert InputAction.WAIT in mapper._custom_keyboard_bindings[InputContext.GAMEPLAY]
 
     def test_replace_returns_conflicting_actions(self):
@@ -230,8 +233,8 @@ class TestKeyboardBindingReplace:
             InputAction.WAIT, KS.F5, InputContext.GAMEPLAY  # Unlikely to conflict
         )
 
-        # May include default conflicts, but no custom ones added
-        assert isinstance(removed, list)
+        # F5 is unbound in gameplay, so nothing loses it
+        assert removed == []
 
 
 class TestKeyboardConflicts:
@@ -378,19 +381,11 @@ class TestGamepadBindingReplace:
 
         removed = mapper.replace_gamepad_binding(InputAction.WAIT, CB.A, InputContext.GAMEPLAY)
 
-        # CONFIRM should have lost A button
-        assert InputAction.CONFIRM in removed or len(removed) > 0
-        # WAIT should have A
-        assert CB.A in mapper._custom_gamepad_bindings[InputContext.GAMEPLAY][InputAction.WAIT]
-
-    def test_replace_returns_conflicting_actions(self):
-        """Replace returns list of actions that lost the binding."""
-        mapper = InputMapper()
-        mapper.add_gamepad_binding(InputAction.CONFIRM, CB.A, InputContext.GAMEPLAY)
-
-        removed = mapper.replace_gamepad_binding(InputAction.WAIT, CB.A, InputContext.GAMEPLAY)
-
+        # CONFIRM lost the A button, and WAIT has it
         assert InputAction.CONFIRM in removed
+        gameplay = mapper._custom_gamepad_bindings[InputContext.GAMEPLAY]
+        assert CB.A not in gameplay.get(InputAction.CONFIRM, [])
+        assert CB.A in gameplay[InputAction.WAIT]
 
 
 class TestGamepadConflicts:
@@ -403,8 +398,8 @@ class TestGamepadConflicts:
         # A button in GAMEPLAY is usually WAIT by default
         conflicts = mapper.get_gamepad_conflicts(InputAction.CONFIRM, CB.A, InputContext.GAMEPLAY)
 
-        # Should find WAIT (the default A button mapping)
-        assert isinstance(conflicts, list)
+        # A is WAIT by default in gameplay
+        assert conflicts == [InputAction.WAIT]
 
     def test_no_self_conflict(self):
         """Action doesn't conflict with itself."""

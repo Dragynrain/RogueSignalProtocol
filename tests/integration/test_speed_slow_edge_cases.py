@@ -6,6 +6,8 @@ These tests cover critical interactions between speed boost, inhibitor slow,
 and turn processing that were identified as gaps in test coverage.
 """
 
+import pytest
+
 
 class TestSpeedBoostExpiration:
     """Test that speed boost expiration properly resets speed_moves_remaining."""
@@ -49,38 +51,36 @@ class TestSpeedBoostExpiration:
 class TestBlindedSeekEnemyMovement:
     """Test that blinded SEEK enemies use random movement instead of standing still."""
 
-    def test_blinded_seek_enemy_moves_randomly(self, combat_game_engine):
+    @pytest.mark.parametrize("blinded,expect_moves", [(3, True), (0, False)])
+    def test_blinded_seek_enemy_moves_randomly(self, monkeypatch, blinded, expect_moves):
         """
         SEEK enemies that get blinded should use random movement.
 
         Previously blinded SEEK enemies would stand still because
         _get_current_target returned None and they weren't RANDOM type.
+        Control: an unblinded SEEK enemy with no target keeps an empty queue.
         """
-        from rsp.entities.characters import EnemyMovement, EnemyState
+        from unittest.mock import Mock
 
-        game = combat_game_engine
-        enemy = game.enemies[0]
+        from rsp.entities.base import EnemyMovement, EnemyState, Position
+        from tests.fixtures.simple_fixtures import enemy_builder, map_builder
 
-        # Set up enemy as SEEK type
-        enemy.type_data.movement = EnemyMovement.SEEK
-
-        # Blind the enemy
-        enemy.apply_blind(3)
-
-        # Verify state
-        assert enemy.blinded_turns == 3
+        game_map = map_builder(width=30, height=30)
+        enemy = enemy_builder("bot", pos=(15, 15))
+        monkeypatch.setattr(enemy, "get_movement_type", lambda: EnemyMovement.SEEK)
+        if blinded:
+            enemy.apply_blind(blinded)
         assert enemy.state == EnemyState.UNAWARE
+        player = Mock()
+        player.position = Position(2, 2)
+        player.x, player.y = 2, 2
+        player.is_invisible = Mock(return_value=False)
+        engine = Mock()
+        engine.enemies = [enemy]
 
-        # Clear any existing queue
-        enemy.move_queue.clear()
+        enemy._ensure_queue_full(game_map, player, engine)
 
-        # Have enemy fill its queue
-        enemy._ensure_queue_full(game.game_map, game.player, game)
-
-        # Blinded SEEK enemy should have filled queue with random moves
-        # (If the fix works, queue won't be empty)
-        # Note: Queue might be empty if no valid random moves, but shouldn't fail
-        # The key is that it tried to fill with random moves, not stand still
+        assert (len(enemy.move_queue) > 0) is expect_moves
 
 
 class TestSpecialNodeHelper:

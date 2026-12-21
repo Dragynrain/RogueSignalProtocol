@@ -6,143 +6,105 @@ Tests that narrative methods (trigger_gateway_approach, trigger_overheating)
 are properly called at the right game events.
 """
 
-from unittest.mock import MagicMock
-
 import pytest
 
-from rsp.core.engine import GameEngine
 from rsp.entities.base import Position
 from rsp.utils.narrative import NarrativeManager
 
 
+def _messages(category):
+    """The configured messages for a category, straight from narrative_content.json."""
+    import json
+
+    with open("narrative_content.json", encoding="utf-8") as f:
+        return json.load(f)["environmental_messages"][category]
+
+
+def _logged_text(engine):
+    return " | ".join(str(entry) for entry in engine.message_log.messages)
+
+
 class TestNarrativeTriggers:
-    """Tests for narrative trigger integration."""
+    """NarrativeManager message selection."""
 
-    def setup_method(self):
-        """Set up test fixtures."""
-        # Create a real narrative manager for testing
-        self.narrative_manager = NarrativeManager()
+    def test_trigger_gateway_approach_returns_configured_message(self):
+        msg = NarrativeManager().trigger_gateway_approach()
+        assert msg in _messages("gateway_approach")
 
-    def test_trigger_gateway_approach_returns_message(self):
-        """Verify trigger_gateway_approach returns a message when called."""
-        # First call should return a message
-        msg = self.narrative_manager.trigger_gateway_approach()
+    def test_trigger_overheating_returns_configured_message(self):
+        msg = NarrativeManager().trigger_overheating()
+        assert msg in _messages("overheating")
 
-        # Message should be a non-empty string (or empty if no messages configured)
-        assert isinstance(msg, str)
+    def test_messages_do_not_repeat_until_pool_exhausted(self):
+        """N calls give N distinct messages; call N+1 starts a fresh pass over the pool."""
+        manager = NarrativeManager()
+        pool = _messages("overheating")
 
-    def test_trigger_overheating_returns_message(self):
-        """Verify trigger_overheating returns a message when called."""
-        msg = self.narrative_manager.trigger_overheating()
+        first_pass = [manager.trigger_overheating() for _ in pool]
+        assert sorted(first_pass) == sorted(pool)
 
-        # Message should be a string (empty if no overheating messages configured)
-        assert isinstance(msg, str)
+        assert manager.trigger_overheating() in pool
+        assert len(manager.shown_messages["overheating"]) == 1
 
-    def test_narrative_methods_track_shown_messages(self):
-        """Verify narrative methods track which messages have been shown."""
-        # Get multiple messages from same category
-        msg1 = self.narrative_manager.trigger_overheating()
-        msg2 = self.narrative_manager.trigger_overheating()
-        msg3 = self.narrative_manager.trigger_overheating()
 
-        # All should be strings
-        assert isinstance(msg1, str)
-        assert isinstance(msg2, str)
-        assert isinstance(msg3, str)
+class TestOncePerLevelAndEventMessages:
+    def test_first_combat_fires_once_per_level(self):
+        manager = NarrativeManager()
 
-        # If there are messages, they should eventually repeat (after exhausting pool)
-        # This is expected behavior per the shown_messages tracking
+        assert manager.trigger_first_combat() in _messages("first_combat")
+        assert manager.trigger_first_combat() == ""
+
+        manager.reset_level_flags()
+        assert manager.trigger_first_combat() in _messages("first_combat")
+
+    @pytest.mark.parametrize(
+        "trigger,category",
+        [
+            ("trigger_stealth_kill", "stealth_kill"),
+            ("trigger_enemy_spotted_you", "enemy_spotted_you"),
+        ],
+    )
+    def test_event_message_from_pool(self, trigger, category):
+        assert getattr(NarrativeManager(), trigger)() in _messages(category)
 
 
 class TestGatewayApproachIntegration:
-    """Integration tests for gateway approach narrative trigger."""
+    """Stepping onto the gateway logs a gateway_approach message (engine.move_player)."""
 
-    @pytest.fixture
-    def mock_engine(self):
-        """Create a mock engine with narrative manager."""
-        engine = MagicMock(spec=GameEngine)
-        engine.narrative_manager = NarrativeManager()
-        engine.message_log = MagicMock()
-        engine.sound_manager = MagicMock()
-        engine.dialogue_state = MagicMock()
-        engine.dialogue_state.should_show_dialogue = MagicMock(return_value=True)
-        engine.game_map = MagicMock()
-        engine.game_map.gateway = Position(10, 10)
-        engine.player = MagicMock()
-        engine.player.position = Position(10, 10)
-        engine.player.position.grid_distance_to = MagicMock(return_value=0)
-        return engine
+    def test_gateway_approach_triggers_narrative(self, basic_game_engine):
+        engine = basic_game_engine
+        target = Position(engine.player.x + 1, engine.player.y)
+        engine.game_map.walls.discard((target.x, target.y))
+        engine.game_map.invalidate_transparency_cache()
+        engine.enemies.clear()
+        engine.game_map.gateway = target
 
-    def test_gateway_approach_triggers_narrative(self, mock_engine):
-        """Verify reaching gateway triggers narrative message."""
-        # Mock the narrative method to track calls
-        mock_engine.narrative_manager.trigger_gateway_approach = MagicMock(
-            return_value="You've found the gateway."
-        )
+        engine.move_player(1, 0)
 
-        # Simulate what move_player does when reaching gateway
-        gateway_msg = mock_engine.narrative_manager.trigger_gateway_approach()
-        if gateway_msg:
-            mock_engine.message_log.add_message(gateway_msg)
-
-        # Verify narrative was triggered
-        mock_engine.narrative_manager.trigger_gateway_approach.assert_called_once()
-        mock_engine.message_log.add_message.assert_called_with("You've found the gateway.")
+        assert engine.player.position == target
+        assert any(m in _logged_text(engine) for m in _messages("gateway_approach"))
 
 
 class TestOverheatNarrativeIntegration:
-    """Integration tests for overheat narrative trigger."""
+    """An exploit that pushes heat over max logs an overheating message."""
 
-    @pytest.fixture
-    def mock_game(self):
-        """Create a mock game with narrative manager."""
-        game = MagicMock()
-        game.narrative_manager = NarrativeManager()
-        game.message_log = MagicMock()
-        game.sound_manager = MagicMock()
-        game.death_handler = MagicMock()
-        game.player = MagicMock()
-        game.player.heat = 80
-        game.player.max_heat = 100
-        game.player.cpu = 100
-        return game
+    def test_overheat_triggers_narrative(self, basic_game_engine):
+        engine = basic_game_engine
+        engine.player.heat = engine.player.max_heat - 1  # the scan cost pushes it over max
+        engine.player.cpu = engine.player.max_cpu
+        engine.overclock_confirmation = True  # as if the player accepted the overclock warning
 
-    def test_overheat_triggers_narrative(self, mock_game):
-        """Verify overheating triggers narrative message."""
-        # Mock the narrative method to track calls
-        mock_game.narrative_manager.trigger_overheating = MagicMock(
-            return_value="System temperature critical!"
-        )
+        assert engine.exploit_system.execute_exploit("threat_scan", engine.player.position)
 
-        # Simulate overheat scenario
-        new_heat = 120  # Over max of 100
-        if new_heat > mock_game.player.max_heat:
-            # This is what the code does when overheat damage is applied
-            overheat_msg = mock_game.narrative_manager.trigger_overheating()
-            if overheat_msg:
-                mock_game.message_log.add_message(overheat_msg)
+        assert any(m in _logged_text(engine) for m in _messages("overheating"))
 
-        # Verify narrative was triggered
-        mock_game.narrative_manager.trigger_overheating.assert_called_once()
-        mock_game.message_log.add_message.assert_called_with("System temperature critical!")
+    def test_no_narrative_when_no_overheat(self, basic_game_engine):
+        engine = basic_game_engine
+        engine.player.heat = 0
 
-    def test_no_narrative_when_no_overheat(self, mock_game):
-        """Verify narrative not triggered when heat is within limits."""
-        # Mock the narrative method to track calls
-        mock_game.narrative_manager.trigger_overheating = MagicMock(
-            return_value="System temperature critical!"
-        )
+        assert engine.exploit_system.execute_exploit("threat_scan", engine.player.position)
 
-        # Heat within limits
-        new_heat = 90  # Under max of 100
-
-        if new_heat > mock_game.player.max_heat:
-            overheat_msg = mock_game.narrative_manager.trigger_overheating()
-            if overheat_msg:
-                mock_game.message_log.add_message(overheat_msg)
-
-        # Verify narrative was NOT triggered
-        mock_game.narrative_manager.trigger_overheating.assert_not_called()
+        assert not any(m in _logged_text(engine) for m in _messages("overheating"))
 
 
 class TestNarrativeMessageContent:
@@ -152,9 +114,9 @@ class TestNarrativeMessageContent:
         """Verify NarrativeManager loads messages from data."""
         manager = NarrativeManager()
 
-        # Should have loaded message categories
-        assert hasattr(manager, "messages")
-        assert isinstance(manager.messages, dict)
+        # Every category in narrative_content.json is loaded with its messages
+        assert manager.messages["gateway_approach"] == _messages("gateway_approach")
+        assert set(manager.shown_messages) == set(manager.messages)
 
     def test_get_message_with_unknown_category(self):
         """Verify get_message returns empty string for unknown category."""

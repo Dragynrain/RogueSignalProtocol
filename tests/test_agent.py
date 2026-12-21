@@ -49,9 +49,11 @@ class GameTestAgent:
         if self.engine.dialogue_state.is_active():
             self.engine.dialogue_state.close()
 
-        # Set level if different from default
+        # Start on a later level by generating it through the real level coordinator,
+        # so the map, enemies and items match that level.
         if level != 1:
             self.engine.level = level
+            self.engine.game_session.level_coordinator.generate_procedural_level()
 
     @property
     def player(self):
@@ -134,7 +136,37 @@ class GameTestAgent:
         """Get enemy at position (helper for move_player)."""
         return self.engine._get_enemy_at(position)
 
-    def move_to(self, x: int, y: int, max_steps: int = 100, debug: bool = False) -> bool:
+    def step_toward(self, x: int, y: int) -> bool:
+        """
+        Take one pathfinding step toward (x, y).
+
+        Returns:
+            True if the player moved or bump-attacked, False if there is no path
+            or the step was blocked.
+        """
+        import numpy as np
+        import tcod
+
+        if self.player.x == x and self.player.y == y:
+            return False
+
+        # TCOD cost map: 0 = blocked, positive = walkable
+        cost = np.ones((GameConfig.MAP_HEIGHT, GameConfig.MAP_WIDTH), dtype=np.uint8)
+        for wall_x, wall_y in self.game_map.walls:
+            cost[wall_y, wall_x] = 0
+
+        graph = tcod.path.SimpleGraph(cost=cost, cardinal=2, diagonal=3)
+        pathfinder = tcod.path.Pathfinder(graph)
+        # TCOD pathfinding uses (y, x) and includes the start as path[0]
+        pathfinder.add_root((self.player.y, self.player.x))
+        path = pathfinder.path_to((y, x)).tolist()[1:]
+        if not path:
+            return False
+
+        next_y, next_x = path[0]
+        return self.move_player(next_x - self.player.x, next_y - self.player.y)
+
+    def move_to(self, x: int, y: int, max_steps: int = 100) -> bool:
         """
         Move player to absolute position using pathfinding.
 
@@ -142,83 +174,16 @@ class GameTestAgent:
             x: Target x coordinate
             y: Target y coordinate
             max_steps: Maximum number of steps to take (prevents infinite loops)
-            debug: Enable debug logging for pathfinding diagnostics
 
         Returns:
-            True if made progress (moved or attacked), False if blocked
-            Note: Returns True even if destination not reached (when max_steps < full path)
+            True only if the player ends on (x, y)
         """
-        import logging
-
-        import numpy as np
-        import tcod
-
-        made_progress = False
-
-        for step in range(max_steps):
+        for _ in range(max_steps):
             if self.player.x == x and self.player.y == y:
                 return True
-
-            # Build cost map from walls
-            # TCOD expects: 0 or negative = blocked, positive = walkable with that cost
-            # But pathfinder seems to prefer LOW costs, so use high values for walls
-            cost = np.ones((GameConfig.MAP_HEIGHT, GameConfig.MAP_WIDTH), dtype=np.uint8)
-            for wall_x, wall_y in self.game_map.walls:
-                cost[wall_y, wall_x] = 0  # Blocked (0 or negative)
-
-            if debug:
-                logging.debug(
-                    f"[PATHFIND] Step {step}: ({self.player.x},{self.player.y}) -> ({x},{y})"
-                )
-                # Check for obvious problems
-                if cost[y, x] == 0:
-                    logging.warning(f"[PATHFIND] Target ({x},{y}) is a wall!")
-                if cost[self.player.y, self.player.x] == 0:
-                    logging.warning(
-                        f"[PATHFIND] Player at ({self.player.x},{self.player.y}) is in a wall!"
-                    )
-
-            graph = tcod.path.SimpleGraph(cost=cost, cardinal=2, diagonal=3)
-            pathfinder = tcod.path.Pathfinder(graph)
-
-            # CRITICAL: TCOD pathfinding uses (y, x) coordinates, not (x, y)!
-            pathfinder.add_root((self.player.y, self.player.x))
-            path = pathfinder.path_to((y, x))
-
-            if len(path) == 0:
-                if debug:
-                    logging.debug(
-                        f"[PATHFIND] No path found from ({self.player.x},{self.player.y}) to ({x},{y})"
-                    )
-                return made_progress  # Return True if we made any progress before this
-
-            # TCOD includes starting position as first element - skip it
-            # Path returns (y, x) coordinates, so we need to swap them
-            path_to_walk = [p for p in path if tuple(p) != (self.player.y, self.player.x)]
-
-            if len(path_to_walk) == 0:
-                # Already at destination (path only contains current position)
-                return True
-
-            # Path returns (y, x), swap to (x, y)
-            next_y, next_x = path_to_walk[0]
-            dx = next_x - self.player.x
-            dy = next_y - self.player.y
-
-            move_success = self.move_player(dx, dy)
-
-            if debug and not move_success:
-                logging.debug(
-                    f"[PATHFIND] Move blocked at ({self.player.x},{self.player.y}) with delta ({dx},{dy})"
-                )
-
-            if not move_success:
-                return made_progress  # Return True if we made progress before getting blocked
-
-            made_progress = True  # Successfully moved or attacked
-
-        # Reached max steps but made progress
-        return made_progress
+            if not self.step_toward(x, y):
+                break
+        return self.player.x == x and self.player.y == y
 
     def wait(self, turns: int = 1):
         """
@@ -298,20 +263,6 @@ class GameTestAgent:
     def clear_messages(self):
         """Clear the message log."""
         self.message_log.messages.clear()
-
-    def get_exploit_targets(self, exploit_name: str) -> list[tuple[int, int]]:
-        """
-        Get valid targets for an exploit.
-
-        Args:
-            exploit_name: Name of the exploit
-
-        Returns:
-            List of (x, y) coordinates of valid targets
-        """
-        # This would integrate with the exploit system
-        # For now, return enemy positions as potential targets
-        return [(e.x, e.y) for e in self.enemies]
 
     def assert_no_errors(self):
         """Assert that no error messages are in the log."""

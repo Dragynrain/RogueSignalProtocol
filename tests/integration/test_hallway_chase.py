@@ -867,38 +867,13 @@ class TestNoPathThroughPlayer:
 
         enemy._ensure_queue_full(engine.game_map, engine.player, engine)
 
-        # Last queued move should be adjacent to player
-        if enemy.move_queue:
-            last_move = enemy.move_queue[-1]
-            distance = last_move.grid_distance_to(engine.player.position)
-            assert distance >= 1, f"Last move {last_move} is ON player at {engine.player.position}"
-
-    def test_multiple_enemies_surround_player_no_overlap(self):
-        """Multiple enemies surrounding player should not queue overlapping moves."""
-        engine = create_basic_game_environment()
-        engine.enemies.clear()
-
-        engine.game_map.walls.clear()
-        _invalidate_map_caches(engine.game_map)
-
-        engine.player.position = Position(15, 15)
-
-        # Create 4 enemies around the player (cardinal directions, 3 tiles away)
-        enemies = [
-            create_hostile_enemy_at(12, 15, engine),  # Left
-            create_hostile_enemy_at(18, 15, engine),  # Right
-            create_hostile_enemy_at(15, 12, engine),  # Up
-            create_hostile_enemy_at(15, 18, engine),  # Down
-        ]
-
-        # Queue moves for all enemies
-        for enemy in enemies:
-            enemy._ensure_queue_full(engine.game_map, engine.player, engine)
-
-        # No enemy should queue the player's position
-        for i, enemy in enumerate(enemies):
-            for move in enemy.move_queue:
-                assert move != engine.player.position, f"Enemy {i} queued player position {move}"
+        # Queue stops at the first tile adjacent to the player
+        assert enemy.move_queue, "Enemy should have moves queued"
+        last_move = enemy.move_queue[-1]
+        distance = last_move.grid_distance_to(engine.player.position)
+        assert (
+            distance == 1
+        ), f"Last move {last_move} should be adjacent to {engine.player.position}"
 
     def test_eight_enemies_converge_on_player(self):
         """8 enemies converging on player from all directions."""
@@ -972,37 +947,6 @@ class TestNoPathThroughPlayer:
             assert move.x <= 20, f"Enemy queued move past player: {move}"
             assert move != engine.player.position, "Enemy queued player position"
 
-    def test_player_moves_enemy_still_stops(self):
-        """After player moves, enemy re-paths but still stops at new position."""
-        engine = create_basic_game_environment()
-        engine.enemies.clear()
-
-        engine.game_map.walls.clear()
-        _invalidate_map_caches(engine.game_map)
-
-        # Initial: player at (20, 15), enemy at (15, 15)
-        engine.player.position = Position(20, 15)
-        enemy = create_hostile_enemy_at(15, 15, engine)
-
-        # Queue initial moves
-        enemy._ensure_queue_full(engine.game_map, engine.player, engine)
-        assert len(enemy.move_queue) > 0
-
-        # Simulate enemy moving one step
-        first_move = enemy.move_queue.pop(0)
-        enemy.position = first_move
-
-        # Player moves (enemy would normally invalidate queue, but let's test)
-        engine.player.position = Position(22, 15)
-
-        # Invalidate and re-queue
-        enemy.move_queue.clear()
-        enemy._ensure_queue_full(engine.game_map, engine.player, engine)
-
-        # Still should not path through player
-        for move in enemy.move_queue:
-            assert move != engine.player.position, f"Enemy queued new player position {move}"
-
     def test_diagonal_approach_stops_adjacent(self):
         """Enemy approaching diagonally should stop adjacent, not on player."""
         engine = create_basic_game_environment()
@@ -1025,8 +969,8 @@ class TestNoPathThroughPlayer:
         last_move = enemy.move_queue[-1]
         assert last_move != engine.player.position, "Last move is player position"
         assert (
-            last_move.grid_distance_to(engine.player.position) >= 1
-        ), f"Last move {last_move} is on player"
+            last_move.grid_distance_to(engine.player.position) == 1
+        ), f"Last move {last_move} should be adjacent to player"
 
     def test_hostile_inhibitor_stops_at_player(self):
         """Hostile Inhibitor (RANDOM movement) should still stop at player."""

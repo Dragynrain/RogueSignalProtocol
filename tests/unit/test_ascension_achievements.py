@@ -356,10 +356,9 @@ class TestLifetimeMetricsAscension:
         from rsp.systems.metrics import LifetimeMetrics
 
         metrics = LifetimeMetrics()
-        assert hasattr(metrics, "ascension_victories")
-        assert isinstance(metrics.ascension_victories, dict) or hasattr(
-            metrics.ascension_victories, "__getitem__"
-        )
+        assert metrics.ascension_victories == {}
+        metrics.ascension_victories[5] += 1  # Counter: missing levels start at 0
+        assert metrics.ascension_victories[5] == 1
 
     def test_lifetime_metrics_has_highest_ascension_completed(self):
         """LifetimeMetrics should have highest_ascension_completed field."""
@@ -397,54 +396,3 @@ class TestLifetimeMetricsAscension:
         # Counter has string keys from JSON (int keys coerced to strings)
         assert metrics.ascension_victories["5"] == 2
         assert metrics.ascension_victories["7"] == 1
-
-
-class TestSessionMetricsAscension:
-    """Test SessionMetrics has required ascension fields."""
-
-    def test_session_metrics_has_ascension_level(self):
-        """SessionMetrics should have ascension_level field."""
-        from rsp.systems.metrics import SessionMetrics
-
-        session = SessionMetrics(session_id="test", timestamp_start=0.0)
-        assert hasattr(session, "ascension_level")
-        assert session.ascension_level == 0
-
-    def test_session_metrics_has_last_exploit_used(self):
-        """SessionMetrics should have last_exploit_used field."""
-        from rsp.systems.metrics import SessionMetrics
-
-        session = SessionMetrics(session_id="test", timestamp_start=0.0)
-        assert hasattr(session, "last_exploit_used")
-
-    def test_session_metrics_has_admin_kills(self):
-        """SessionMetrics should have admin_kills field."""
-        from rsp.systems.metrics import SessionMetrics
-
-        session = SessionMetrics(session_id="test", timestamp_start=0.0)
-        assert hasattr(session, "admin_kills")
-        assert session.admin_kills == 0
-
-    def test_session_metrics_has_final_cpu(self):
-        """SessionMetrics should have final_cpu field."""
-        from rsp.systems.metrics import SessionMetrics
-
-        session = SessionMetrics(session_id="test", timestamp_start=0.0)
-        assert hasattr(session, "final_cpu")
-        assert session.final_cpu == 0
-
-    def test_session_metrics_has_restoration_nodes_used(self):
-        """SessionMetrics should have restoration_nodes_used field."""
-        from rsp.systems.metrics import SessionMetrics
-
-        session = SessionMetrics(session_id="test", timestamp_start=0.0)
-        assert hasattr(session, "restoration_nodes_used")
-        assert session.restoration_nodes_used == 0
-
-    def test_session_metrics_has_full_floor_clears(self):
-        """SessionMetrics should have full_floor_clears field."""
-        from rsp.systems.metrics import SessionMetrics
-
-        session = SessionMetrics(session_id="test", timestamp_start=0.0)
-        assert hasattr(session, "full_floor_clears")
-        assert session.full_floor_clears == 0

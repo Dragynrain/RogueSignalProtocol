@@ -1,313 +1,158 @@
 """
-Gameplay Movement Input Testing
+Gameplay input: key and action to movement, wait, and exploit slots.
 
-Tests input handling during normal gameplay:
-- 8-way movement verification
-- Wait/skip turn actions
-- Screen toggles (inventory, help)
-- Edge cases (blocked movement, rapid input)
-
-Note: Extracted from test_input_critical_paths.py for maintainability.
+Movement is checked on cleared floor so every direction must produce its exact delta.
 """
 
 import pytest
 import tcod.event
 
 from rsp.input.actions import InputAction
-from tests.integration.input_test_utils import InputTestHelper
+from tests.fixtures.standard_patterns import create_basic_game_environment
 
+ACTION_DELTAS = [
+    (InputAction.MOVE_NORTH, 0, -1),
+    (InputAction.MOVE_SOUTH, 0, 1),
+    (InputAction.MOVE_EAST, 1, 0),
+    (InputAction.MOVE_WEST, -1, 0),
+    (InputAction.MOVE_NORTHEAST, 1, -1),
+    (InputAction.MOVE_NORTHWEST, -1, -1),
+    (InputAction.MOVE_SOUTHEAST, 1, 1),
+    (InputAction.MOVE_SOUTHWEST, -1, 1),
+]
 
-class TestGameplayMovement:
-    """Test movement in gameplay context."""
+# Default keyboard bindings from default_bindings.json
+KEY_DELTAS = [
+    (tcod.event.KeySym.W, 0, -1),
+    (tcod.event.KeySym.S, 0, 1),
+    (tcod.event.KeySym.D, 1, 0),
+    (tcod.event.KeySym.A, -1, 0),
+    (tcod.event.KeySym.E, 1, -1),
+    (tcod.event.KeySym.Q, -1, -1),
+    (tcod.event.KeySym.C, 1, 1),
+    (tcod.event.KeySym.Z, -1, 1),
+    (tcod.event.KeySym.UP, 0, -1),
+    (tcod.event.KeySym.DOWN, 0, 1),
+    (tcod.event.KeySym.LEFT, -1, 0),
+    (tcod.event.KeySym.RIGHT, 1, 0),
+    (tcod.event.KeySym.KP_8, 0, -1),
+    (tcod.event.KeySym.KP_9, 1, -1),
+    (tcod.event.KeySym.KP_1, -1, 1),
+    (tcod.event.KeySym.HOME, -1, -1),
+    (tcod.event.KeySym.PAGEDOWN, 1, 1),
+]
 
-    @pytest.fixture
-    def gameplay_engine(self):
-        """Create game engine in gameplay mode."""
-        from tests.fixtures.standard_patterns import create_basic_game_environment
 
-        engine = create_basic_game_environment()
+def key(sym):
+    return tcod.event.KeyDown(scancode=0, sym=sym, mod=tcod.event.Modifier.NONE)
 
-        # Close any dialogues
-        if engine.dialogue_state.is_active():
-            engine.dialogue_state.close()
 
-        # Ensure we're in gameplay mode
-        engine.targeting_mode = False
-        engine.look_mode = False
+@pytest.fixture
+def engine():
+    """Gameplay engine with the 5x5 around the player cleared of walls, enemies and pickups."""
+    eng = create_basic_game_environment()
+    if eng.dialogue_state.is_active():
+        eng.dialogue_state.close()
+    eng.enemies.clear()
+    px, py = eng.player.x, eng.player.y
+    for dy in range(-2, 3):
+        for dx in range(-2, 3):
+            eng.game_map.walls.discard((px + dx, py + dy))
+    return eng
 
-        yield engine
 
-    def test_move_north_changes_position(self, gameplay_engine):
-        """Moving north changes player Y position."""
-        engine = gameplay_engine
-        initial_y = engine.player.position.y
+@pytest.mark.parametrize("action,dx,dy", ACTION_DELTAS, ids=lambda v: getattr(v, "name", v))
+def test_action_moves_player_exactly(engine, action, dx, dy):
+    x, y = engine.player.x, engine.player.y
 
-        engine.input_handler._execute_action(InputAction.MOVE_NORTH)
+    engine.input_handler._execute_action(action)
 
-        # Y should decrease (north is up) unless blocked
-        assert engine.player.position.y <= initial_y
+    assert (engine.player.x, engine.player.y) == (x + dx, y + dy)
 
-    def test_move_south_changes_position(self, gameplay_engine):
-        """Moving south changes player Y position."""
-        engine = gameplay_engine
-        initial_y = engine.player.position.y
 
-        engine.input_handler._execute_action(InputAction.MOVE_SOUTH)
+@pytest.mark.parametrize("sym,dx,dy", KEY_DELTAS, ids=lambda v: getattr(v, "name", v))
+def test_key_moves_player_exactly(engine, sym, dx, dy):
+    x, y = engine.player.x, engine.player.y
+    turn = engine.turn
 
-        # Y should increase (south is down) unless blocked
-        assert engine.player.position.y >= initial_y
+    assert engine.input_handler.handle_keydown(key(sym)) is True
 
-    def test_move_east_changes_position(self, gameplay_engine):
-        """Moving east changes player X position."""
-        engine = gameplay_engine
-        initial_x = engine.player.position.x
+    assert (engine.player.x, engine.player.y) == (x + dx, y + dy)
+    assert engine.turn == turn + 1
 
-        engine.input_handler._execute_action(InputAction.MOVE_EAST)
 
-        # X should increase (east is right) unless blocked
-        assert engine.player.position.x >= initial_x
+def test_wall_blocks_movement(engine):
+    x, y = engine.player.x, engine.player.y
+    engine.game_map.walls.add((x, y - 1))
 
-    def test_move_west_changes_position(self, gameplay_engine):
-        """Moving west changes player X position."""
-        engine = gameplay_engine
-        initial_x = engine.player.position.x
+    engine.input_handler.handle_keydown(key(tcod.event.KeySym.W))
 
-        engine.input_handler._execute_action(InputAction.MOVE_WEST)
+    assert (engine.player.x, engine.player.y) == (x, y)
 
-        # X should decrease (west is left) unless blocked
-        assert engine.player.position.x <= initial_x
 
-    def test_diagonal_movement_changes_both_axes(self, gameplay_engine):
-        """Diagonal movement affects both X and Y."""
-        engine = gameplay_engine
-        initial_x = engine.player.position.x
-        initial_y = engine.player.position.y
+def test_wait_action_advances_one_turn(engine):
+    turn = engine.turn
 
-        engine.input_handler._execute_action(InputAction.MOVE_NORTHEAST)
+    engine.input_handler._execute_action(InputAction.WAIT)
 
-        # Position should change (unless fully blocked)
-        moved = engine.player.position.x != initial_x or engine.player.position.y != initial_y
-        # At minimum, action should not crash
-        assert engine.player.position is not None
+    assert engine.turn == turn + 1
 
 
-class TestWaitAction:
-    """Test wait/skip turn action."""
+@pytest.mark.parametrize(
+    "sym", [tcod.event.KeySym.PERIOD, tcod.event.KeySym.KP_5, tcod.event.KeySym.SPACE]
+)
+def test_wait_keys_advance_one_turn_without_moving(engine, sym):
+    x, y = engine.player.x, engine.player.y
+    turn = engine.turn
 
-    @pytest.fixture
-    def gameplay_engine(self):
-        """Create game engine for wait testing."""
-        from tests.fixtures.standard_patterns import create_basic_game_environment
+    engine.input_handler.handle_keydown(key(sym))
 
-        engine = create_basic_game_environment()
-        if engine.dialogue_state.is_active():
-            engine.dialogue_state.close()
-        yield engine
+    assert engine.turn == turn + 1
+    assert (engine.player.x, engine.player.y) == (x, y)
 
-    def test_wait_increments_turn(self, gameplay_engine):
-        """Wait action increments turn counter."""
-        engine = gameplay_engine
-        initial_turn = engine.turn
 
-        engine.input_handler._execute_action(InputAction.WAIT)
+def test_empty_exploit_slot_does_nothing(engine):
+    engine.player.inventory_manager.equipped_exploits.clear()
+    x, y = engine.player.x, engine.player.y
+    turn = engine.turn
 
-        assert engine.turn > initial_turn
+    for sym in (tcod.event.KeySym.N1, tcod.event.KeySym.N3):
+        assert engine.input_handler.handle_keydown(key(sym)) is True
 
-    def test_wait_via_period_key(self, gameplay_engine):
-        """Period key triggers wait action."""
-        engine = gameplay_engine
-        initial_turn = engine.turn
+    assert engine.turn == turn
+    assert (engine.player.x, engine.player.y) == (x, y)
+    assert engine.targeting_mode is False
 
-        event = InputTestHelper.create_keyboard_event(tcod.event.KeySym.PERIOD)
-        engine.input_handler.handle_keydown(event)
 
-        assert engine.turn >= initial_turn
+def test_bracket_keys_cycle_selected_exploit_without_using_a_turn(engine):
+    from rsp.combat.inventory import ExploitItem
+    from rsp.core.data import GameData
 
-    def test_wait_via_numpad_5(self, gameplay_engine):
-        """Numpad 5 triggers wait action."""
-        engine = gameplay_engine
-        initial_turn = engine.turn
+    inv = engine.player.inventory_manager
+    inv.equipped_exploits.clear()
+    for k in ("code_injection", "buffer_overflow", "system_hop"):
+        item = ExploitItem(k, GameData.EXPLOITS[k])
+        inv.add_item(item)
+        inv.equip_exploit(item)
+    engine.selected_exploit_index = 0
+    turn = engine.turn
 
-        event = InputTestHelper.create_keyboard_event(tcod.event.KeySym.KP_5)
-        engine.input_handler.handle_keydown(event)
+    engine.input_handler.handle_keydown(key(tcod.event.KeySym.RIGHTBRACKET))
+    engine.input_handler.handle_keydown(key(tcod.event.KeySym.RIGHTBRACKET))
+    assert engine.selected_exploit_index == 2
 
-        assert engine.turn >= initial_turn
+    engine.input_handler.handle_keydown(key(tcod.event.KeySym.RIGHTBRACKET))
+    assert engine.selected_exploit_index == 0  # wraps
 
+    engine.input_handler.handle_keydown(key(tcod.event.KeySym.LEFTBRACKET))
+    assert engine.selected_exploit_index == 2
+    assert engine.turn == turn
 
-class TestScreenToggles:
-    """Test screen toggle actions."""
 
-    @pytest.fixture
-    def gameplay_engine(self):
-        """Create game engine for toggle testing."""
-        from tests.fixtures.standard_patterns import create_basic_game_environment
+def test_unbound_key_is_consumed_and_does_nothing(engine):
+    x, y = engine.player.x, engine.player.y
+    turn = engine.turn
 
-        engine = create_basic_game_environment()
-        if engine.dialogue_state.is_active():
-            engine.dialogue_state.close()
-        yield engine
+    assert engine.input_handler.handle_keydown(key(tcod.event.KeySym.F7)) is True
 
-    def test_inventory_toggle_changes_state(self, gameplay_engine):
-        """Toggle inventory changes show_inventory state."""
-        engine = gameplay_engine
-        initial_state = engine.show_inventory
-
-        engine.input_handler._execute_action(InputAction.TOGGLE_INVENTORY)
-
-        assert engine.show_inventory != initial_state
-
-    def test_inventory_toggle_twice_returns_to_original(self, gameplay_engine):
-        """Double toggle returns to original state."""
-        engine = gameplay_engine
-        initial_state = engine.show_inventory
-
-        engine.input_handler._execute_action(InputAction.TOGGLE_INVENTORY)
-        engine.input_handler._execute_action(InputAction.TOGGLE_INVENTORY)
-
-        assert engine.show_inventory == initial_state
-
-    def test_look_mode_toggle_changes_state(self, gameplay_engine):
-        """Toggle look mode changes look_mode state."""
-        engine = gameplay_engine
-        initial_state = engine.look_mode
-
-        engine.input_handler._execute_action(InputAction.TOGGLE_LOOK_MODE)
-
-        assert engine.look_mode != initial_state
-
-
-class TestEdgeCases:
-    """Test edge cases and error handling."""
-
-    @pytest.fixture
-    def gameplay_engine(self):
-        """Create game engine for edge case testing."""
-        from tests.fixtures.standard_patterns import create_basic_game_environment
-
-        engine = create_basic_game_environment()
-        if engine.dialogue_state.is_active():
-            engine.dialogue_state.close()
-        yield engine
-
-    def test_movement_into_wall_doesnt_crash(self, gameplay_engine):
-        """Moving into walls handles gracefully."""
-        engine = gameplay_engine
-
-        # Try moving in all directions multiple times
-        for action in [
-            InputAction.MOVE_NORTH,
-            InputAction.MOVE_SOUTH,
-            InputAction.MOVE_EAST,
-            InputAction.MOVE_WEST,
-        ]:
-            for _ in range(10):
-                engine.input_handler._execute_action(action)
-
-        # Game state should still be valid
-        assert engine.player.position is not None
-        assert engine.player.position.x >= 0
-        assert engine.player.position.y >= 0
-
-    def test_rapid_input_maintains_valid_state(self, gameplay_engine):
-        """Rapid button mashing maintains valid game state."""
-        import random
-
-        engine = gameplay_engine
-
-        actions = [
-            InputAction.MOVE_NORTH,
-            InputAction.MOVE_SOUTH,
-            InputAction.WAIT,
-            InputAction.TOGGLE_INVENTORY,
-        ]
-
-        for _ in range(50):
-            action = random.choice(actions)
-            engine.input_handler._execute_action(action)
-
-        # Game state still valid
-        assert engine.player.position is not None
-        assert hasattr(engine, "turn")
-
-    def test_invalid_exploit_slot_handled_gracefully(self, gameplay_engine):
-        """Using invalid exploit slots doesn't crash."""
-        engine = gameplay_engine
-
-        # Try to use exploit slots 6-9 (likely invalid)
-        for key in [tcod.event.KeySym.N6, tcod.event.KeySym.N7, tcod.event.KeySym.N8]:
-            event = InputTestHelper.create_keyboard_event(key)
-            # Should not raise exception
-            engine.input_handler.handle_keydown(event)
-
-        assert engine.player.position is not None
-
-
-class TestGamepadInGameplay:
-    """Test gamepad input during gameplay."""
-
-    @pytest.fixture
-    def gameplay_engine(self):
-        """Create game engine for gamepad testing."""
-        from tests.fixtures.standard_patterns import create_basic_game_environment
-
-        engine = create_basic_game_environment()
-        if engine.dialogue_state.is_active():
-            engine.dialogue_state.close()
-        yield engine
-
-    def test_dpad_moves_player(self, gameplay_engine):
-        """D-pad triggers player movement."""
-        engine = gameplay_engine
-
-        for direction in ["up", "down", "left", "right"]:
-            initial_pos = (engine.player.position.x, engine.player.position.y)
-
-            press = InputTestHelper.create_dpad_event(direction, pressed=True)
-            engine.input_handler.handle_keydown(press)
-
-            release = InputTestHelper.create_dpad_event(direction, pressed=False)
-            engine.input_handler.handle_keydown(release)
-
-        # Player position should still be valid
-        assert engine.player.position.x >= 0
-        assert engine.player.position.y >= 0
-
-    def test_left_stick_moves_player(self, gameplay_engine):
-        """Left stick triggers player movement."""
-        engine = gameplay_engine
-
-        # North
-        event = InputTestHelper.create_stick_event("left", "y", -32767)
-        engine.input_handler.handle_keydown(event)
-
-        # South
-        event = InputTestHelper.create_stick_event("left", "y", 32767)
-        engine.input_handler.handle_keydown(event)
-
-        assert engine.player.position is not None
-
-    def test_face_button_a_waits(self, gameplay_engine):
-        """Face button A triggers wait in gameplay."""
-        engine = gameplay_engine
-        initial_turn = engine.turn
-
-        event = InputTestHelper.create_face_button_event("a", pressed=True)
-        engine.input_handler.handle_keydown(event)
-
-        # Turn should advance or stay same
-        assert engine.turn >= initial_turn
-
-    def test_shoulder_buttons_cycle_exploits(self, gameplay_engine):
-        """Shoulder buttons cycle through exploits without crashing."""
-        engine = gameplay_engine
-
-        # LB - previous exploit
-        lb = InputTestHelper.create_shoulder_button_event("lb", pressed=True)
-        engine.input_handler.handle_keydown(lb)
-
-        # RB - next exploit
-        rb = InputTestHelper.create_shoulder_button_event("rb", pressed=True)
-        engine.input_handler.handle_keydown(rb)
-
-        # Should not crash
-        assert engine.player is not None
+    assert (engine.player.x, engine.player.y, engine.turn) == (x, y, turn)

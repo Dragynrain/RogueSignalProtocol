@@ -86,59 +86,37 @@ class TestMainMenuAutoRepeatReal:
 
     def test_left_stick_auto_repeat_via_polling(self, main_menu_with_gamepad, mock_time):
         """
-        CRITICAL: Left stick auto-repeat must work via polling loop.
+        A held left stick keeps moving the selection through the game loop's menu poll.
 
-        This test would have FAILED before the fix because there was NO
-        analog stick polling in handle_menu_navigation().
+        The axis event only fires once, so every repeat must come from
+        loop._poll_menu_gamepad(), which handle_menu_navigation() calls each frame.
         """
-        menu = main_menu_with_gamepad
-        initial_selection = menu.selected_option
+        from rsp.core import loop
 
-        # Simulate pushing left stick down (axis event updates analog handler)
+        menu = main_menu_with_gamepad
+        settings = GameSettings.get_instance()
+        count = len(menu.options)
+        start = menu.selected_option
+
         axis_event = tcod.event.ControllerAxis(
             type="CONTROLLERAXISMOTION",
             which=0,
             axis=tcod.sdl.joystick.ControllerAxis.LEFTY,
             value=32767,  # Full down
         )
-
-        # First event: Updates analog handler state
         menu.handle_input(axis_event)
+        assert menu.selected_option == (start + 1) % count, "First analog move is immediate"
 
-        # Should move immediately (first move has no delay)
-        first_move = menu.selected_option
-        assert first_move == (initial_selection + 1) % len(
-            menu.options
-        ), "First analog move should be immediate"
+        loop._poll_menu_gamepad(menu, settings)
+        assert menu.selected_option == (start + 1) % count, "No repeat before the initial delay"
 
-        # Wait past initial delay (0.4s + buffer)
-        mock_time.advance(0.45)
+        mock_time.advance(0.45)  # Past the 0.4s initial delay
+        loop._poll_menu_gamepad(menu, settings)
+        assert menu.selected_option == (start + 2) % count, "Held stick repeats via polling"
 
-        # CRITICAL: Simulate polling loop calling analog handler
-        # This is what game_loop.py should do but WASN'T doing!
-        movement = menu.gamepad_handler.analog_handler.get_left_stick_movement_menu()
-
-        assert movement is not None, (
-            "After initial delay, analog handler should return movement! "
-            "BUG: Left stick doesn't repeat because there's NO POLLING in game loop!"
-        )
-
-        # If movement exists, execute it
-        if movement:
-            dx, dy = movement
-            if dy > 0:
-                from rsp.input.actions import InputAction
-
-                menu.execute_action(InputAction.NAVIGATE_DOWN)
-                second_move = menu.selected_option
-                assert (
-                    second_move != first_move
-                ), "Polling should trigger another move (auto-repeat)"
-
-        # Test that repeat continues if stick is still held
-        mock_time.advance(0.16)  # Wait past repeat rate (150ms + buffer)
-        movement2 = menu.gamepad_handler.analog_handler.get_left_stick_movement_menu()
-        assert movement2 is not None, "Should continue repeating while held"
+        mock_time.advance(0.16)  # Past the 0.15s repeat rate
+        loop._poll_menu_gamepad(menu, settings)
+        assert menu.selected_option == (start + 3) % count, "Repeat continues while held"
 
     def test_dpad_and_stick_use_same_timing(self, main_menu_with_gamepad):
         """
@@ -203,58 +181,6 @@ class TestMainMenuAutoRepeatReal:
                 f"Button {direction} state must be cleared on BUTTONUP! "
                 f"Otherwise it scrolls forever!"
             )
-
-
-class TestGameLoopPollingIntegration:
-    """
-    Test that game_loop.py handle_menu_navigation() actually polls analog sticks.
-
-    These tests verify the INTEGRATION between menu and game loop.
-    """
-
-    def test_game_loop_has_analog_stick_polling(self):
-        """
-        Verify that handle_menu_navigation() has analog stick polling code.
-
-        This is a code inspection test - checks that the fix exists.
-        """
-        import inspect
-
-        import rsp.core.loop as game_loop
-
-        # Get source code of handle_menu_navigation
-        source = inspect.getsource(game_loop.handle_menu_navigation)
-
-        # Verify it has analog stick polling
-        assert "get_left_stick_movement_menu()" in source, (
-            "handle_menu_navigation MUST call get_left_stick_movement_menu() for auto-repeat! "
-            "BUG: Left stick doesn't repeat because there's NO POLLING!"
-        )
-
-        assert "analog_handler" in source, "Must access analog_handler to poll stick state"
-
-        # Verify it handles the movement result
-        assert (
-            "NAVIGATE_UP" in source or "NAVIGATE_DOWN" in source
-        ), "Must convert stick movement to navigation actions"
-
-    def test_game_loop_handles_buttonup_events(self):
-        """
-        Verify that handle_menu_navigation() routes BUTTONUP events to menu.
-
-        This ensures button state gets cleared.
-        """
-        import inspect
-
-        import rsp.core.loop as game_loop
-
-        source = inspect.getsource(game_loop.handle_menu_navigation)
-
-        # Verify it handles CONTROLLERBUTTONUP
-        assert "CONTROLLERBUTTONUP" in source, (
-            "handle_menu_navigation must handle CONTROLLERBUTTONUP events! "
-            "Otherwise button state never clears!"
-        )
 
 
 if __name__ == "__main__":

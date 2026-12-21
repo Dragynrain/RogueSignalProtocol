@@ -135,28 +135,17 @@ class ChaosAgent:
         Returns:
             True if game should continue, False if exited
         """
-        # Create a fake KeyDown event
-
         for _ in range(hold_duration):
-            # Create mock event with the key and modifier
-            class MockKeyEvent:
-                def __init__(self, sym, mod):
-                    self.sym = sym
-                    self.mod = mod
-
-            event = MockKeyEvent(key_sym, modifier)
-
-            # Check if game has an input handler
-            if hasattr(self.agent.engine, "input_handler"):
-                # Use the actual input handler
-                try:
-                    result = self.agent.engine.input_handler.handle_keydown(event)
-                    if not result:
-                        return False  # Game wants to exit
-                except Exception as e:
-                    # Log but don't crash - we're trying to find bugs!
-                    print(f"Key press caused exception: {e}")
-                    raise  # Re-raise for test framework to catch
+            # A real tcod KeyDown: the input handlers check isinstance(event, KeyDown),
+            # so a stand-in object would be silently ignored
+            event = tcod.event.KeyDown(
+                scancode=tcod.event.KeySym(key_sym).scancode,
+                sym=key_sym,
+                mod=tcod.event.Modifier(modifier),
+            )
+            result = self.agent.engine.input_handler.handle_keydown(event)
+            if not result:
+                return False  # Game wants to exit
 
             # Game might be over
             if self.agent.engine.game_over:
@@ -259,70 +248,40 @@ class ChaosAgent:
         return stats
 
 
+def _run(seed: int, actions: int):
+    agent = GameTestAgent(seed=seed)
+    start_pos = (agent.player.x, agent.player.y)
+    start_turn = agent.engine.turn
+    chaos = ChaosAgent(agent)
+    stats = chaos.run_chaos(max_actions=actions)  # any crash is re-raised
+    return agent, chaos, stats, start_pos, start_turn
+
+
 class TestChaosAgent:
     """Tests using true chaos/keyboard fuzzing agents."""
 
     def test_random_keyspam_200_actions(self):
-        """Random key spam for 200 actions should not crash."""
-        agent = GameTestAgent(seed=42)
-        chaos = ChaosAgent(agent)
+        """Random key spam for 200 actions plays real turns without crashing."""
+        agent, chaos, stats, start_pos, start_turn = _run(seed=42, actions=200)
 
-        stats = chaos.run_chaos(max_actions=200)
-
-        # We don't care about success, just that it didn't crash
-        assert not stats["crashed"], f"Game crashed: {stats['crash_reason']}"
-
-        # Log interesting stats
-        print("\n=== Chaos Agent Test Results ===")
-        print(f"Completed {stats['actions_taken']} actions")
-        print(f"Pressed {stats['key_presses']} keys total")
-        print(f"Used {stats['unique_keys_count']} unique keys")
-        print(f"Modifiers: {stats['modifiers_used']}")
-        print(f"Menu toggles: {stats['menus_toggled']}")
-        print(f"Final HP: {stats['final_state']['player_hp']}")
-        print(f"Game Over: {stats['final_state']['game_over']}")
-
-    def test_chaos_with_different_seeds(self):
-        """Run chaos tests on multiple random seeds to find seed-specific bugs."""
-        crashes = []
-
-        for seed in [1, 42, 123, 456, 789]:
-            try:
-                agent = GameTestAgent(seed=seed)
-                chaos = ChaosAgent(agent)
-                stats = chaos.run_chaos(max_actions=100)
-
-                if stats["crashed"]:
-                    crashes.append({"seed": seed, "reason": stats["crash_reason"]})
-            except Exception as e:
-                crashes.append({"seed": seed, "reason": str(e), "type": type(e).__name__})
-
-        # Report crashes
-        if crashes:
-            print("\n=== Crashes Found ===")
-            for crash in crashes:
-                print(f"Seed {crash['seed']}: {crash.get('type', 'Unknown')} - {crash['reason']}")
-
-        # We expect NO crashes
-        assert len(crashes) == 0, f"Found {len(crashes)} crashes across seeds"
-
-    def test_long_chaos_session(self):
-        """Run a very long chaos session (1000 actions) to find rare bugs."""
-        agent = GameTestAgent(seed=999)
-        chaos = ChaosAgent(agent)
-
-        # This is an endurance test
-        stats = chaos.run_chaos(max_actions=1000)
-
-        assert not stats["crashed"], f"Long session crashed: {stats['crash_reason']}"
-
-        print("\n=== Long Chaos Session ===")
-        print(f"Completed {stats['actions_taken']}/1000 actions")
-        print(f"Total key presses: {stats['key_presses']}")
-        print(f"Unique keys used: {stats['unique_keys_count']}")
+        # The keys must reach the game: turns pass and the player moves around
+        assert agent.engine.turn > start_turn, "No key press advanced a turn"
+        visited = {a["player_pos"] for a in chaos.actions_taken}
+        assert len(visited) > 1, f"Player never moved from {start_pos}"
         print(
-            f"Final state: HP={stats['final_state']['player_hp']}, Game Over={stats['final_state']['game_over']}"
+            f"\nChaos seed 42: {stats['actions_taken'] + 1} actions, turn {agent.engine.turn}, "
+            f"{len(visited)} tiles, game_over={agent.engine.game_over}"
         )
+
+    @pytest.mark.parametrize("seed", [1, 123, 456])
+    def test_chaos_with_different_seeds(self, seed):
+        """Chaos on other seeds (other maps) also plays real turns without crashing."""
+        agent, chaos, stats, start_pos, start_turn = _run(seed=seed, actions=100)
+
+        assert agent.engine.turn > start_turn, f"Seed {seed}: no key press advanced a turn"
+        assert (agent.player.x, agent.player.y) != start_pos or len(
+            {a["player_pos"] for a in chaos.actions_taken}
+        ) > 1, f"Seed {seed}: player never moved"
 
 
 if __name__ == "__main__":

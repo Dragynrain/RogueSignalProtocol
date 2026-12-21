@@ -81,6 +81,12 @@ class VersionBumper:
 
             if content != original:
                 file_path.write_text(content, encoding=encoding)
+            else:
+                # The old version string is not in this file, so it was left unchanged.
+                # Report it: a silent skip leaves the file on a stale version.
+                self.errors.append(
+                    f"No old version string found in {rel_path} (looked for '{patterns[0][0]}'), file not updated"
+                )
 
             return total_count
 

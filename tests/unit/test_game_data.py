@@ -85,19 +85,14 @@ class TestGameDataEnemyTypes:
         # Check for duplicates
         assert len(symbols) == len(set(symbols)), "Duplicate enemy symbols found"
 
-    def test_standard_enemy_types_exist(self, real_game_data):
-        """Standard enemy types should exist in ENEMY_TYPES."""
-        # Check for common enemy types (based on typical game content)
-        # At minimum we expect some basic enemy types to exist
-        assert len(GameData.ENEMY_TYPES) > 0, "No enemy types loaded"
-
 
 class TestGameDataExploits:
     """Test exploit definitions."""
 
     def test_exploits_dict_exists(self):
-        """GameData.EXPLOITS should be a non-empty dict."""
-        assert GameData.EXPLOITS is not None
+        """GameData.EXPLOITS should be a non-empty dict (guards the per-exploit loops below)."""
+        assert isinstance(GameData.EXPLOITS, dict)
+        assert len(GameData.EXPLOITS) > 0
         assert isinstance(GameData.EXPLOITS, dict)
         assert len(GameData.EXPLOITS) > 0
 
@@ -220,31 +215,9 @@ class TestGameUpgrades:
         # Should still have the same upgrades
         assert GameUpgrades.UPGRADES == initial_upgrades
 
-    def test_standard_upgrade_types_exist(self, real_game_data):
-        """At least one upgrade of each stat type should exist."""
-        stat_types = set(upgrade.stat_type for upgrade in GameUpgrades.UPGRADES.values())
-
-        # Should have variety of upgrade types
-        assert (
-            "ram" in stat_types or "cpu" in stat_types or "heat" in stat_types
-        ), "No standard upgrade types found"
-
 
 class TestGameBalanceConfiguration:
     """Test GameBalance configuration access."""
-
-    def test_balance_class_attributes_exist(self, real_game_data):
-        """GameConfigBalance should have configuration as class attributes."""
-        # game_config.GameBalance uses class attributes loaded from JSON
-        assert hasattr(GameConfigBalance, "CPU_RESTORE_MIN")
-        assert hasattr(GameConfigBalance, "CPU_RESTORE_MAX")
-        assert hasattr(GameConfigBalance, "HEAT_REDUCTION_NORMAL")
-
-    def test_cpu_restore_values_exist(self, real_game_data):
-        """CPU restore min/max values should exist as class attributes."""
-        # Should be positive values
-        assert GameConfigBalance.CPU_RESTORE_MIN > 0
-        assert GameConfigBalance.CPU_RESTORE_MAX >= GameConfigBalance.CPU_RESTORE_MIN
 
     def test_player_stats_section_exists(self, real_game_data):
         """Balance config should have player-related stat attributes."""
@@ -261,16 +234,6 @@ class TestGameBalanceConfiguration:
 
 class TestGameDataIntegrity:
     """Test overall data integrity and consistency."""
-
-    def test_enemy_types_and_exploits_loaded_together(self, real_game_data):
-        """Both enemy types and exploits should be loaded."""
-        assert len(GameData.ENEMY_TYPES) > 0
-        assert len(GameData.EXPLOITS) > 0
-
-    def test_enemy_types_and_upgrades_loaded_together(self, real_game_data):
-        """Both enemy types and upgrades should be loaded."""
-        assert len(GameData.ENEMY_TYPES) > 0
-        assert len(GameUpgrades.UPGRADES) > 0
 
     def test_no_duplicate_enemy_type_names(self, real_game_data):
         """Enemy type names should be unique."""

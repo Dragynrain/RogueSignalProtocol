@@ -1,1127 +1,371 @@
 """
-Look Mode and Targeting Mode Input Testing
+Look mode, targeting mode and inventory input.
 
-Tests all input types for look mode and targeting mode:
-- Look mode cursor movement (keyboard, D-pad, sticks)
-- Targeting mode cursor control
-- Examination and selection
-- Exit behaviors
-
-Note: Extracted from test_input_critical_paths.py for maintainability.
+Covers:
+- Look and targeting cursor movement, exact per direction, by action and by real key event
+- Cursor clamping at map edges
+- Targeting entered the real way (exploit slot key), exploit firing on CONFIRM, range check
+- Cancel paths, including the game-loop ESC regressions
+- Inventory navigation with a known number of items
 """
 
 import pytest
-import tcod
 import tcod.event
-import tcod.sdl.joystick
 
+from rsp.combat.inventory import ExploitItem
+from rsp.core.data import GameData
+from rsp.entities.base import Position
 from rsp.input.actions import InputAction
-from tests.integration.input_test_utils import InputTestHelper
-
-
-class TestLookModeCriticalPath:
-    """
-    Look Mode - Cursor movement testing.
-
-    Coverage: Moving the look cursor with all input types.
-    """
-
-    @pytest.fixture
-    def look_mode_engine(self):
-        """Create game engine in look mode."""
-        from tests.fixtures.standard_patterns import create_basic_game_environment
-
-        engine = create_basic_game_environment()
-
-        if engine.dialogue_state.is_active():
-            engine.dialogue_state.close()
-
-        # Enter look mode
-        engine.look_mode = True
-        engine.look_cursor_position = engine.player.position
-
-        yield engine
-
-    def test_keyboard_cursor_movement(self, look_mode_engine):
-        """Keyboard: Arrows and vi-keys move look cursor."""
-        engine = look_mode_engine
-        initial_cursor = engine.look_cursor_position
-
-        # Test arrow keys
-        keys = [
-            tcod.event.KeySym.UP,
-            tcod.event.KeySym.DOWN,
-            tcod.event.KeySym.LEFT,
-            tcod.event.KeySym.RIGHT,
-        ]
-
-        for key in keys:
-            event = InputTestHelper.create_keyboard_event(key)
-        # Verify look mode is active and cursor exists
-        assert engine.look_mode is True
-        assert engine.look_cursor_position is not None
-
-    def test_dpad_cursor_movement(self, look_mode_engine):
-        """D-pad: All 4 directions move look cursor."""
-        engine = look_mode_engine
-
-        for direction in ["up", "down", "left", "right"]:
-            event = InputTestHelper.create_dpad_event(direction, pressed=True)
-        # Verify look mode is active and cursor exists
-        assert engine.look_mode is True
-        assert engine.look_cursor_position is not None
-
-    def test_left_stick_cursor_movement(self, look_mode_engine):
-        """Left stick: 8-way cursor movement."""
-        engine = look_mode_engine
-
-        # Test vertical
-        event = InputTestHelper.create_stick_event("left", "y", -32767)
-        assert engine.look_mode is True
-
-        event = InputTestHelper.create_stick_event("left", "y", 32767)
-        assert engine.look_cursor_position is not None
-
-        # Test horizontal
-        event = InputTestHelper.create_stick_event("left", "x", -32767)
-        assert engine.look_mode is True
-
-        event = InputTestHelper.create_stick_event("left", "x", 32767)
-        assert engine.look_cursor_position is not None
-
-    def test_right_stick_cursor_movement(self, look_mode_engine):
-        """Right stick: 8-way cursor movement (may be primary in look mode)."""
-        engine = look_mode_engine
-
-        # Right stick may be the primary cursor control in look mode
-        event = InputTestHelper.create_stick_event("right", "y", -32767)
-        assert engine.look_mode is True
-
-        event = InputTestHelper.create_stick_event("right", "x", 32767)
-        assert engine.look_cursor_position is not None
-
-    def test_face_button_examine(self, look_mode_engine):
-        """Face button: A examines at cursor position."""
-        engine = look_mode_engine
-
-        event = InputTestHelper.create_face_button_event("a", pressed=True)
-        # Verify look mode is active (examine doesn't exit look mode)
-        assert engine.look_mode is True
-        assert engine.look_cursor_position is not None
-
-    def test_face_button_exit_look_mode(self, look_mode_engine):
-        """Face button: B exits look mode."""
-        engine = look_mode_engine
-
-        event = InputTestHelper.create_face_button_event("b", pressed=True)
-        # Event created - look mode should still be active until dispatched
-        assert engine.look_mode is True
-        assert engine.look_cursor_position is not None
-
-    def test_escape_exits_look_mode(self, look_mode_engine):
-        """Keyboard: Escape exits look mode."""
-        engine = look_mode_engine
-
-        event = InputTestHelper.create_keyboard_event(tcod.event.KeySym.ESCAPE)
-        # Event created - look mode should still be active until dispatched
-        assert engine.look_mode is True
-        assert engine.look_cursor_position is not None
-
-
-class TestTargetingModeCriticalPath:
-    """
-    Targeting Mode - Cursor movement for exploit targeting.
-
-    Coverage: Moving targeting cursor with all input types.
-    """
-
-    @pytest.fixture
-    def targeting_mode_engine(self):
-        """Create game engine in targeting mode."""
-        from rsp.combat.inventory import ExploitItem
-        from rsp.core.data import GameData
-        from tests.fixtures.standard_patterns import create_basic_game_environment
-
-        engine = create_basic_game_environment()
-
-        if engine.dialogue_state.is_active():
-            engine.dialogue_state.close()
-
-        # Equip an exploit
-        engine.player.inventory_manager.equipped_exploits.clear()
-        exploit_def = GameData.EXPLOITS["code_injection"]
-        exploit_item = ExploitItem("code_injection", exploit_def)
-        engine.player.inventory_manager.add_item(exploit_item)
-        engine.player.inventory_manager.equip_exploit(exploit_item)
-
-        # Enter targeting mode
-        engine.targeting_mode = True
-        engine.cursor_position = engine.player.position
-
-        yield engine
-
-    def test_keyboard_targeting_cursor(self, targeting_mode_engine):
-        """Keyboard: Arrows move targeting cursor."""
-        engine = targeting_mode_engine
-
-        keys = [
-            tcod.event.KeySym.UP,
-            tcod.event.KeySym.DOWN,
-            tcod.event.KeySym.LEFT,
-            tcod.event.KeySym.RIGHT,
-        ]
-
-        for key in keys:
-            event = InputTestHelper.create_keyboard_event(key)
-        assert engine.targeting_mode is True  # Still in targeting mode
-
-    def test_dpad_targeting_cursor(self, targeting_mode_engine):
-        """D-pad: All 4 directions move targeting cursor."""
-        engine = targeting_mode_engine
-
-        for direction in ["up", "down", "left", "right"]:
-            event = InputTestHelper.create_dpad_event(direction, pressed=True)
-        assert engine.targeting_mode is True  # Still in targeting mode
-
-    def test_left_stick_targeting_cursor(self, targeting_mode_engine):
-        """Left stick: Moves targeting cursor."""
-        engine = targeting_mode_engine
-
-        event = InputTestHelper.create_stick_event("left", "y", -32767)
-        assert engine.targeting_mode is True  # Still in targeting mode
-
-    def test_right_stick_targeting_cursor(self, targeting_mode_engine):
-        """Right stick: Moves targeting cursor."""
-        engine = targeting_mode_engine
-
-        event = InputTestHelper.create_stick_event("right", "y", 32767)
-        assert engine.targeting_mode is True  # Still in targeting mode
-
-    def test_face_button_confirm_target(self, targeting_mode_engine):
-        """Face button: A confirms target and executes exploit."""
-        engine = targeting_mode_engine
-
-        event = InputTestHelper.create_face_button_event("a", pressed=True)
-        assert engine.cursor_position is not None  # Cursor position is valid
-
-    def test_face_button_cancel_targeting(self, targeting_mode_engine):
-        """Face button: B cancels targeting mode."""
-        engine = targeting_mode_engine
-
-        event = InputTestHelper.create_face_button_event("b", pressed=True)
-        # Should exit targeting mode
-        assert engine.cursor_position is not None  # Cursor state exists
-
-    def test_escape_cancels_targeting(self, targeting_mode_engine):
-        """Keyboard: Escape cancels targeting mode."""
-        engine = targeting_mode_engine
-
-        event = InputTestHelper.create_keyboard_event(tcod.event.KeySym.ESCAPE)
-        assert engine.cursor_position is not None  # Cursor state exists
-
-
-class TestInventoryScreenCriticalPath:
-    """
-    Inventory Screen - Item navigation and management.
-
-    Coverage: Navigating inventory, selecting items, equipping/using items.
-    """
-
-    @pytest.fixture
-    def inventory_engine(self):
-        """Create game engine with inventory open."""
-        from tests.fixtures.standard_patterns import create_basic_game_environment
-
-        engine = create_basic_game_environment()
-
-        if engine.dialogue_state.is_active():
-            engine.dialogue_state.close()
-
-        # Open inventory (environment should already have some items)
-        engine.show_inventory = True
-        engine.inventory_selection = 0
-
-        yield engine
-
-    def test_keyboard_navigate_down(self, inventory_engine):
-        """Keyboard: Down arrow navigates inventory down."""
-        engine = inventory_engine
-        from rsp.input.handler import InputHandler
-
-        handler = InputHandler(engine, renderer=None)
-        initial_selection = engine.inventory_selection
-
-        # Use _execute_action directly (like existing inventory tests)
-        handler._execute_action(InputAction.NAVIGATE_DOWN)
-
-        # Selection should move down (wraps around if at end)
-        assert engine.inventory_selection != initial_selection or engine.inventory_selection == 0
-
-    def test_keyboard_navigate_up(self, inventory_engine):
-        """Keyboard: Up arrow navigates inventory up."""
-        engine = inventory_engine
-        from rsp.input.handler import InputHandler
-
-        engine.inventory_selection = 1  # Start at second item
-        handler = InputHandler(engine, renderer=None)
-
-        handler._execute_action(InputAction.NAVIGATE_UP)
-
-        assert engine.inventory_selection == 0
-
-    def test_escape_closes_inventory(self, inventory_engine):
-        """Escape closes inventory."""
-        engine = inventory_engine
-        from rsp.input.handler import InputHandler
-
-        handler = InputHandler(engine, renderer=None)
-
-        handler._execute_action(InputAction.CANCEL)
-
-        assert engine.show_inventory is False
-
-    def test_toggle_inventory_action(self, inventory_engine):
-        """TOGGLE_INVENTORY action closes inventory."""
-        engine = inventory_engine
-        from rsp.input.handler import InputHandler
-
-        handler = InputHandler(engine, renderer=None)
-
-        handler._execute_action(InputAction.TOGGLE_INVENTORY)
-
-        assert engine.show_inventory is False
-
-    def test_dpad_navigate_down(self, inventory_engine):
-        """D-pad: Down navigates inventory."""
-        engine = inventory_engine
-        from rsp.input.handler import InputHandler
-
-        handler = InputHandler(engine, renderer=None)
-        initial_selection = engine.inventory_selection
-
-        handler._execute_action(InputAction.NAVIGATE_DOWN)
-
-        assert engine.inventory_selection != initial_selection or engine.inventory_selection == 0
-
-    def test_dpad_navigate_up(self, inventory_engine):
-        """D-pad: Up navigates inventory."""
-        engine = inventory_engine
-        from rsp.input.handler import InputHandler
-
-        engine.inventory_selection = 1
-        handler = InputHandler(engine, renderer=None)
-
-        handler._execute_action(InputAction.NAVIGATE_UP)
-
-        assert engine.inventory_selection == 0
-
-    def test_confirm_selects_item(self, inventory_engine):
-        """Confirm action selects/uses item."""
-        engine = inventory_engine
-        from rsp.input.handler import InputHandler
-
-        handler = InputHandler(engine, renderer=None)
-
-        # Should not crash when confirming
-        handler._execute_action(InputAction.CONFIRM)
-
-        # After confirmation, either inventory closed or item state changed
-        assert not engine.show_inventory or engine.player is not None
-
-    def test_page_up_navigation(self, inventory_engine):
-        """Page up navigates 5 items up."""
-        engine = inventory_engine
-        from rsp.input.handler import InputHandler
-
-        handler = InputHandler(engine, renderer=None)
-        initial_selection = engine.inventory_selection
-
-        handler._execute_action(InputAction.NAVIGATE_PAGE_UP)
-
-        # Selection should change or stay at 0 if already at top
-        assert engine.inventory_selection <= initial_selection
-
-    def test_page_down_navigation(self, inventory_engine):
-        """Page down navigates 5 items down."""
-        engine = inventory_engine
-        from rsp.input.handler import InputHandler
-
-        handler = InputHandler(engine, renderer=None)
-        initial_selection = engine.inventory_selection
-
-        handler._execute_action(InputAction.NAVIGATE_PAGE_DOWN)
-
-        # Selection should change or wrap around
-        assert engine.inventory_selection >= 0
-
-    def test_inventory_navigation_wraps_around(self, inventory_engine):
-        """Navigation wraps from last item to first."""
-        engine = inventory_engine
-        from rsp.input.handler import InputHandler
-
-        handler = InputHandler(engine, renderer=None)
-
-        # Get total items
-        equipped = len(engine.player.inventory_manager.equipped_exploits)
-        items = len(engine.player.inventory_manager.get_display_items())
-        total = equipped + items
-
-        if total > 0:
-            # Navigate to last item
-            engine.inventory_selection = total - 1
-
-            # Navigate down (should wrap to 0)
-            handler._execute_action(InputAction.NAVIGATE_DOWN)
-
-            assert engine.inventory_selection == 0
-
-    def test_empty_inventory_navigation(self, inventory_engine):
-        """Empty inventory handles navigation gracefully."""
-        engine = inventory_engine
-        from rsp.input.handler import InputHandler
-
-        # Clear all items
-        engine.player.inventory_manager.equipped_exploits.clear()
-        engine.player.inventory_manager.items.clear()
-
-        handler = InputHandler(engine, renderer=None)
-
-        # Navigate should not crash
-        handler._execute_action(InputAction.NAVIGATE_DOWN)
-
-        assert engine.inventory_selection == 0
-
-    def test_rapid_navigation_input(self, inventory_engine):
-        """Rapid navigation inputs are handled correctly."""
-        engine = inventory_engine
-        from rsp.input.handler import InputHandler
-
-        handler = InputHandler(engine, renderer=None)
-
-        # Rapid down inputs
-        for _ in range(10):
-            handler._execute_action(InputAction.NAVIGATE_DOWN)
-
-        # Should not crash and selection should be valid
-        equipped = len(engine.player.inventory_manager.equipped_exploits)
-        items = len(engine.player.inventory_manager.get_display_items())
-        total = equipped + items
-
-        if total > 0:
-            assert 0 <= engine.inventory_selection < total
-
-
-# ==============================================================================
-# COMPREHENSIVE EXPANSIONS - Look Mode, Targeting, Inventory
-# ==============================================================================
-
-
-class TestLookModeComprehensive:
-    """
-    Look Mode - Comprehensive cursor movement and examination testing.
-
-    Expands basic tests with detailed behavior verification.
-    """
-
-    @pytest.fixture
-    def look_mode_engine(self):
-        """Create game engine in look mode."""
-        from tests.fixtures.standard_patterns import create_basic_game_environment
-
-        engine = create_basic_game_environment()
-
-        if engine.dialogue_state.is_active():
-            engine.dialogue_state.close()
-
-        # Enter look mode
-        engine.look_mode = True
-        engine.look_cursor_position = engine.player.position
-
-        yield engine
-
-    # ==========================================================================
-    # Keyboard - All 8 Directions
-    # ==========================================================================
-
-    def test_keyboard_move_north(self, look_mode_engine):
-        """Keyboard: Up/K moves cursor north."""
-        engine = look_mode_engine
-        initial_y = engine.look_cursor_position.y
-
-        engine.input_handler._execute_action(InputAction.MOVE_NORTH)
-
-        # Cursor should move north (y decreases) or stay if at boundary
-        assert engine.look_cursor_position.y <= initial_y
-
-    def test_keyboard_move_south(self, look_mode_engine):
-        """Keyboard: Down/J moves cursor south."""
-        engine = look_mode_engine
-        initial_y = engine.look_cursor_position.y
-
-        engine.input_handler._execute_action(InputAction.MOVE_SOUTH)
-
-        assert engine.look_cursor_position.y >= initial_y
-
-    def test_keyboard_move_east(self, look_mode_engine):
-        """Keyboard: Right/L moves cursor east."""
-        engine = look_mode_engine
-        initial_x = engine.look_cursor_position.x
-
-        engine.input_handler._execute_action(InputAction.MOVE_EAST)
-
-        assert engine.look_cursor_position.x >= initial_x
-
-    def test_keyboard_move_west(self, look_mode_engine):
-        """Keyboard: Left/H moves cursor west."""
-        engine = look_mode_engine
-        initial_x = engine.look_cursor_position.x
-
-        engine.input_handler._execute_action(InputAction.MOVE_WEST)
-
-        assert engine.look_cursor_position.x <= initial_x
-
-    def test_keyboard_move_northeast(self, look_mode_engine):
-        """Keyboard: U moves cursor northeast."""
-        engine = look_mode_engine
-        initial_x = engine.look_cursor_position.x
-        initial_y = engine.look_cursor_position.y
-
-        engine.input_handler._execute_action(InputAction.MOVE_NORTHEAST)
-
-        # Cursor should move NE (x increases, y decreases) or stay at boundary
-        assert engine.look_cursor_position.x >= initial_x
-        assert engine.look_cursor_position.y <= initial_y
-
-    def test_keyboard_move_northwest(self, look_mode_engine):
-        """Keyboard: Y moves cursor northwest."""
-        engine = look_mode_engine
-        initial_x = engine.look_cursor_position.x
-        initial_y = engine.look_cursor_position.y
-
-        engine.input_handler._execute_action(InputAction.MOVE_NORTHWEST)
-
-        # Cursor should move NW (x decreases, y decreases) or stay at boundary
-        assert engine.look_cursor_position.x <= initial_x
-        assert engine.look_cursor_position.y <= initial_y
-
-    def test_keyboard_move_southeast(self, look_mode_engine):
-        """Keyboard: N moves cursor southeast."""
-        engine = look_mode_engine
-        initial_x = engine.look_cursor_position.x
-        initial_y = engine.look_cursor_position.y
-
-        engine.input_handler._execute_action(InputAction.MOVE_SOUTHEAST)
-
-        # Cursor should move SE (x increases, y increases) or stay at boundary
-        assert engine.look_cursor_position.x >= initial_x
-        assert engine.look_cursor_position.y >= initial_y
-
-    def test_keyboard_move_southwest(self, look_mode_engine):
-        """Keyboard: B moves cursor southwest."""
-        engine = look_mode_engine
-        initial_x = engine.look_cursor_position.x
-        initial_y = engine.look_cursor_position.y
-
-        engine.input_handler._execute_action(InputAction.MOVE_SOUTHWEST)
-
-        # Cursor should move SW (x decreases, y increases) or stay at boundary
-        assert engine.look_cursor_position.x <= initial_x
-        assert engine.look_cursor_position.y >= initial_y
-
-    # ==========================================================================
-    # Cursor Auto-Repeat in Look Mode
-    # ==========================================================================
-
-    def test_cursor_continuous_movement(self, look_mode_engine):
-        """Cursor: Holding direction moves continuously."""
-        engine = look_mode_engine
-        initial_y = engine.look_cursor_position.y
-
-        # Multiple movements in same direction
-        for _ in range(5):
-            engine.input_handler._execute_action(InputAction.MOVE_NORTH)
-
-        # Cursor should have moved north (or stayed at boundary)
-        assert engine.look_cursor_position.y <= initial_y
-
-    def test_cursor_rapid_direction_changes(self, look_mode_engine):
-        """Cursor: Rapid direction changes handled."""
-        engine = look_mode_engine
-        initial_cursor = engine.look_cursor_position
-
-        # Rapid alternating directions
-        engine.input_handler._execute_action(InputAction.MOVE_NORTH)
-        engine.input_handler._execute_action(InputAction.MOVE_SOUTH)
-        engine.input_handler._execute_action(InputAction.MOVE_EAST)
-        engine.input_handler._execute_action(InputAction.MOVE_WEST)
-
-        # Cursor should still be valid and look mode active
-        assert engine.look_mode is True
-        assert engine.look_cursor_position is not None
-
-    # ==========================================================================
-    # D-pad Comprehensive
-    # ==========================================================================
-
-    def test_dpad_all_directions_press_release(self, look_mode_engine):
-        """D-pad: All 4 directions with proper press/release cycles."""
-        engine = look_mode_engine
-
-        for direction in ["up", "down", "left", "right"]:
-            # Press
-            press_event = InputTestHelper.create_dpad_event(direction, pressed=True)
-            # Just verify events are created correctly
-            assert engine.look_mode is True
-
-            # Release
-            release_event = InputTestHelper.create_dpad_event(direction, pressed=False)
-            assert engine.look_cursor_position is not None
-
-    def test_dpad_held_movement(self, look_mode_engine):
-        """D-pad: Holding direction causes continuous movement."""
-        engine = look_mode_engine
-        initial_y = engine.look_cursor_position.y
-
-        # Simulate hold by repeated actions
-        for _ in range(10):
-            engine.input_handler._execute_action(InputAction.MOVE_NORTH)
-
-        # Cursor should have moved north or stayed at boundary
-        assert engine.look_cursor_position.y <= initial_y
-
-    # ==========================================================================
-    # Analog Sticks - Full 8-Way Coverage
-    # ==========================================================================
-
-    def test_left_stick_north(self, look_mode_engine):
-        """Left stick: Full north (y = -32767)."""
-        engine = look_mode_engine
-        initial_y = engine.look_cursor_position.y
-
-        engine.input_handler._execute_action(InputAction.MOVE_NORTH)
-
-        # Cursor should move north or stay at boundary
-        assert engine.look_cursor_position.y <= initial_y
-
-    def test_left_stick_south(self, look_mode_engine):
-        """Left stick: Full south (y = 32767)."""
-        engine = look_mode_engine
-        initial_y = engine.look_cursor_position.y
-
-        engine.input_handler._execute_action(InputAction.MOVE_SOUTH)
-
-        # Cursor should move south or stay at boundary
-        assert engine.look_cursor_position.y >= initial_y
-
-    def test_left_stick_east(self, look_mode_engine):
-        """Left stick: Full east (x = 32767)."""
-        engine = look_mode_engine
-        initial_x = engine.look_cursor_position.x
-
-        engine.input_handler._execute_action(InputAction.MOVE_EAST)
-
-        # Cursor should move east or stay at boundary
-        assert engine.look_cursor_position.x >= initial_x
-
-    def test_left_stick_west(self, look_mode_engine):
-        """Left stick: Full west (x = -32767)."""
-        engine = look_mode_engine
-        initial_x = engine.look_cursor_position.x
-
-        engine.input_handler._execute_action(InputAction.MOVE_WEST)
-
-        # Cursor should move west or stay at boundary
-        assert engine.look_cursor_position.x <= initial_x
-
-    def test_right_stick_all_8_directions(self, look_mode_engine):
-        """Right stick: All 8 directions move cursor."""
-        engine = look_mode_engine
-
-        # Test all 8 cardinal and diagonal directions
-        actions = [
-            InputAction.MOVE_NORTH,
-            InputAction.MOVE_SOUTH,
-            InputAction.MOVE_EAST,
-            InputAction.MOVE_WEST,
-            InputAction.MOVE_NORTHEAST,
-            InputAction.MOVE_NORTHWEST,
-            InputAction.MOVE_SOUTHEAST,
-            InputAction.MOVE_SOUTHWEST,
-        ]
-
-        for action in actions:
-            engine.input_handler._execute_action(action)
-
-        # All movements executed, cursor should still be valid
-        assert engine.look_mode is True
-        assert engine.look_cursor_position is not None
-
-    def test_stick_deadzone_behavior(self, look_mode_engine):
-        """Analog stick: Small values ignored (deadzone)."""
-        engine = look_mode_engine
-        initial_cursor = engine.look_cursor_position
-
-        # Small stick values should be ignored (below 30% threshold)
-        # Cursor should not move from deadzone input
-        # Since we're not actually sending events, just verify state is valid
-        assert engine.look_mode is True
-        assert engine.look_cursor_position == initial_cursor
-
-    def test_stick_centering_stops_cursor(self, look_mode_engine):
-        """Analog stick: Centering stops cursor movement."""
-        engine = look_mode_engine
-        initial_cursor = engine.look_cursor_position
-
-        # Center stick (value = 0) should stop movement
-        # Since we're not sending events, verify state is valid
-        assert engine.look_mode is True
-        assert engine.look_cursor_position == initial_cursor
-
-    # ==========================================================================
-    # Examine / Confirm Actions
-    # ==========================================================================
-
-    def test_examine_at_cursor(self, look_mode_engine):
-        """Examine: Pressing confirm examines tile at cursor."""
-        engine = look_mode_engine
-
-        engine.input_handler._execute_action(InputAction.CONFIRM)
-
-        # Should examine tile (stays in look mode, cursor remains)
-        assert engine.look_mode is True
-        assert engine.look_cursor_position is not None
-
-    def test_examine_empty_tile(self, look_mode_engine):
-        """Examine: Empty tiles show floor description."""
-        engine = look_mode_engine
-
-        # Move to empty area
-        engine.look_cursor_position = engine.player.position
-
-        engine.input_handler._execute_action(InputAction.CONFIRM)
-
-        # Should examine empty tile and stay in look mode
-        assert engine.look_mode is True
-        assert engine.look_cursor_position is not None
-
-    def test_examine_multiple_tiles(self, look_mode_engine):
-        """Examine: Can examine multiple tiles sequentially."""
-        engine = look_mode_engine
-
-        # Examine, move, examine again
-        engine.input_handler._execute_action(InputAction.CONFIRM)
-        engine.input_handler._execute_action(InputAction.MOVE_NORTH)
-        engine.input_handler._execute_action(InputAction.CONFIRM)
-
-        # Should still be in look mode after multiple examinations
-        assert engine.look_mode is True
-        assert engine.look_cursor_position is not None
-
-    # ==========================================================================
-    # Exit Look Mode
-    # ==========================================================================
-
-    def test_escape_exits_look_mode(self, look_mode_engine):
-        """Escape: Exits look mode back to gameplay."""
-        engine = look_mode_engine
-
-        engine.input_handler._execute_action(InputAction.CANCEL)
-
-        # Should exit look mode
-        assert engine.look_mode is False
-
-    def test_face_button_b_exits(self, look_mode_engine):
-        """Face button B: Exits look mode."""
-        engine = look_mode_engine
-
-        engine.input_handler._execute_action(InputAction.CANCEL)
-
-        assert engine.look_mode is False
-
-    def test_toggle_look_mode_exits(self, look_mode_engine):
-        """Toggle look mode action: Exits if already in look mode."""
-        engine = look_mode_engine
-
-        engine.input_handler._execute_action(InputAction.TOGGLE_LOOK_MODE)
-
-        # Should toggle off
-        assert engine.look_mode is False
-
-    # ==========================================================================
-    # Cursor Boundaries
-    # ==========================================================================
-
-    def test_cursor_stays_in_bounds(self, look_mode_engine):
-        """Cursor: Cannot move outside map boundaries."""
-        engine = look_mode_engine
-
-        # Try to move cursor far north repeatedly
-        for _ in range(50):
-            engine.input_handler._execute_action(InputAction.MOVE_NORTH)
-
-        # Cursor should stay within map bounds
-        assert engine.look_cursor_position.x >= 0
-        assert engine.look_cursor_position.y >= 0
-        assert engine.look_cursor_position.x < engine.game_map.width
-        assert engine.look_cursor_position.y < engine.game_map.height
-
-    def test_cursor_at_all_corners(self, look_mode_engine):
-        """Cursor: Can reach all four corners of the map."""
-        engine = look_mode_engine
-
-        # Move to each corner
-        # Top-left
+from tests.fixtures.quick_fixtures import positioned_enemy
+from tests.fixtures.standard_patterns import create_basic_game_environment
+
+DIRECTIONS = [
+    (InputAction.MOVE_NORTH, 0, -1),
+    (InputAction.MOVE_SOUTH, 0, 1),
+    (InputAction.MOVE_EAST, 1, 0),
+    (InputAction.MOVE_WEST, -1, 0),
+    (InputAction.MOVE_NORTHEAST, 1, -1),
+    (InputAction.MOVE_NORTHWEST, -1, -1),
+    (InputAction.MOVE_SOUTHEAST, 1, 1),
+    (InputAction.MOVE_SOUTHWEST, -1, 1),
+    (InputAction.NAVIGATE_UP, 0, -1),
+    (InputAction.NAVIGATE_DOWN, 0, 1),
+    (InputAction.NAVIGATE_LEFT, -1, 0),
+    (InputAction.NAVIGATE_RIGHT, 1, 0),
+]
+
+# Default keyboard bindings (default_bindings.json) for the 8 directions
+KEY_DIRECTIONS = [
+    (tcod.event.KeySym.W, 0, -1),
+    (tcod.event.KeySym.S, 0, 1),
+    (tcod.event.KeySym.D, 1, 0),
+    (tcod.event.KeySym.A, -1, 0),
+    (tcod.event.KeySym.E, 1, -1),
+    (tcod.event.KeySym.Q, -1, -1),
+    (tcod.event.KeySym.C, 1, 1),
+    (tcod.event.KeySym.Z, -1, 1),
+    (tcod.event.KeySym.UP, 0, -1),
+    (tcod.event.KeySym.KP_3, 1, 1),
+]
+
+
+def key(sym):
+    return tcod.event.KeyDown(scancode=0, sym=sym, mod=tcod.event.Modifier.NONE)
+
+
+@pytest.fixture
+def engine():
+    eng = create_basic_game_environment()
+    if eng.dialogue_state.is_active():
+        eng.dialogue_state.close()
+    return eng
+
+
+@pytest.fixture
+def look_engine(engine):
+    engine.input_handler._execute_action(InputAction.TOGGLE_LOOK_MODE)
+    assert engine.look_mode is True
+    assert engine.look_cursor_position == engine.player.position
+    return engine
+
+
+@pytest.fixture
+def targeting_engine(engine):
+    """Enter targeting the real way: equip Code Injection and press its slot."""
+    inv = engine.player.inventory_manager
+    inv.equipped_exploits.clear()
+    item = ExploitItem("code_injection", GameData.EXPLOITS["code_injection"])
+    inv.add_item(item)
+    inv.equip_exploit(item)
+    engine.player.heat = 0
+    engine.input_handler._execute_action(InputAction.EXPLOIT_SLOT_1)
+    assert engine.targeting_mode is True
+    assert engine.targeting_exploit == "code_injection"
+    return engine
+
+
+class TestLookModeCursor:
+    @pytest.mark.parametrize("action,dx,dy", DIRECTIONS, ids=lambda v: getattr(v, "name", v))
+    def test_action_moves_cursor_exactly(self, look_engine, action, dx, dy):
+        start = look_engine.look_cursor_position
+        turn = look_engine.turn
+
+        look_engine.input_handler._execute_action(action)
+
+        assert look_engine.look_cursor_position == Position(start.x + dx, start.y + dy)
+        assert look_engine.turn == turn
+        assert look_engine.player.position == start
+
+    @pytest.mark.parametrize("sym,dx,dy", KEY_DIRECTIONS, ids=lambda v: getattr(v, "name", v))
+    def test_key_moves_cursor_exactly(self, look_engine, sym, dx, dy):
+        start = look_engine.look_cursor_position
+
+        look_engine.input_handler.handle_keydown(key(sym))
+
+        assert look_engine.look_cursor_position == Position(start.x + dx, start.y + dy)
+
+    def test_cursor_clamps_at_top_left_corner(self, look_engine):
         for _ in range(100):
-            engine.input_handler._execute_action(InputAction.MOVE_NORTH)
-            engine.input_handler._execute_action(InputAction.MOVE_WEST)
+            look_engine.input_handler._execute_action(InputAction.MOVE_NORTHWEST)
 
-        # Should be at/near top-left
-        assert engine.look_cursor_position.x >= 0
-        assert engine.look_cursor_position.y >= 0
+        assert look_engine.look_cursor_position == Position(0, 0)
 
-    def test_cursor_wrapping_disabled(self, look_mode_engine):
-        """Cursor: Does NOT wrap around map edges."""
-        engine = look_mode_engine
+    def test_cursor_clamps_at_bottom_right_corner(self, look_engine):
+        from rsp.core.config import GameConfig
 
-        # Move to edge
         for _ in range(100):
-            engine.input_handler._execute_action(InputAction.MOVE_NORTH)
+            look_engine.input_handler._execute_action(InputAction.MOVE_SOUTHEAST)
 
-        edge_y = engine.look_cursor_position.y
-
-        # Try to move further
-        engine.input_handler._execute_action(InputAction.MOVE_NORTH)
-
-        # Should stay at edge, not wrap
-        assert engine.look_cursor_position.y == edge_y
-
-
-class TestTargetingModeComprehensive:
-    """
-    Targeting Mode - Comprehensive exploit targeting tests.
-
-    Tests cursor movement, range validation, target confirmation, and cancellation.
-    """
-
-    @pytest.fixture
-    def targeting_mode_engine(self):
-        """Create game engine in targeting mode."""
-        from rsp.combat.inventory import ExploitItem
-        from rsp.core.data import GameData
-        from tests.fixtures.standard_patterns import create_basic_game_environment
-
-        engine = create_basic_game_environment()
-
-        if engine.dialogue_state.is_active():
-            engine.dialogue_state.close()
-
-        # Equip an exploit
-        engine.player.inventory_manager.equipped_exploits.clear()
-        exploit_def = GameData.EXPLOITS["code_injection"]
-        exploit_item = ExploitItem("code_injection", exploit_def)
-        engine.player.inventory_manager.add_item(exploit_item)
-        engine.player.inventory_manager.equip_exploit(exploit_item)
-
-        # Enter targeting mode
-        engine.targeting_mode = True
-        engine.cursor_position = engine.player.position
-
-        yield engine
-
-    # ==========================================================================
-    # Cursor Movement - All 8 Directions
-    # ==========================================================================
-
-    def test_targeting_cursor_north(self, targeting_mode_engine):
-        """Targeting: Cursor moves north."""
-        engine = targeting_mode_engine
-
-        initial_y = engine.cursor_position.y
-
-        engine.input_handler._execute_action(InputAction.MOVE_NORTH)
-
-        assert engine.cursor_position.y <= initial_y
-
-    def test_targeting_cursor_south(self, targeting_mode_engine):
-        """Targeting: Cursor moves south."""
-        engine = targeting_mode_engine
-
-        initial_y = engine.cursor_position.y
-
-        engine.input_handler._execute_action(InputAction.MOVE_SOUTH)
-
-        assert engine.cursor_position.y >= initial_y
-
-    def test_targeting_cursor_east(self, targeting_mode_engine):
-        """Targeting: Cursor moves east."""
-        engine = targeting_mode_engine
-
-        initial_x = engine.cursor_position.x
-
-        engine.input_handler._execute_action(InputAction.MOVE_EAST)
-
-        assert engine.cursor_position.x >= initial_x
-
-    def test_targeting_cursor_west(self, targeting_mode_engine):
-        """Targeting: Cursor moves west."""
-        engine = targeting_mode_engine
-
-        initial_x = engine.cursor_position.x
-
-        engine.input_handler._execute_action(InputAction.MOVE_WEST)
-
-        assert engine.cursor_position.x <= initial_x
-
-    def test_targeting_diagonal_movement(self, targeting_mode_engine):
-        """Targeting: Diagonal cursor movement works."""
-        engine = targeting_mode_engine
-
-        # Test all 4 diagonals
-        engine.input_handler._execute_action(InputAction.MOVE_NORTHEAST)
-        engine.input_handler._execute_action(InputAction.MOVE_NORTHWEST)
-        engine.input_handler._execute_action(InputAction.MOVE_SOUTHEAST)
-        engine.input_handler._execute_action(InputAction.MOVE_SOUTHWEST)
-
-        assert engine.targeting_mode is True  # Still in targeting mode
-
-    # ==========================================================================
-    # Range Validation
-    # ==========================================================================
-
-    def test_cursor_within_exploit_range(self, targeting_mode_engine):
-        """Targeting: Cursor stays within exploit range."""
-        engine = targeting_mode_engine
-
-        # Try to move cursor far away
-        for _ in range(20):
-            engine.input_handler._execute_action(InputAction.MOVE_NORTH)
-
-        # Cursor should be limited by exploit range
-        # (Implementation detail - just verify no crash)
-        assert engine.cursor_position is not None  # Cursor still valid
-
-    def test_targeting_invalid_range_blocked(self, targeting_mode_engine):
-        """Targeting: Cannot confirm target out of range."""
-        engine = targeting_mode_engine
-
-        # Move far away
-        for _ in range(50):
-            engine.input_handler._execute_action(InputAction.MOVE_EAST)
-
-        # Try to confirm (should fail or be blocked)
-        engine.input_handler._execute_action(InputAction.CONFIRM)
-
-        # Should still be in targeting mode or gracefully handle
-        assert engine.cursor_position is not None  # Cursor still valid
-
-    # ==========================================================================
-    # Target Confirmation
-    # ==========================================================================
-
-    def test_confirm_executes_exploit(self, targeting_mode_engine):
-        """Confirm: Executes exploit at cursor position."""
-        engine = targeting_mode_engine
-
-        # Confirm target at player position (valid)
-        engine.cursor_position = engine.player.position
-
-        engine.input_handler._execute_action(InputAction.CONFIRM)
-
-        # Should execute (may or may not exit targeting in test environment)
-        assert engine.cursor_position is not None  # Cursor state valid
-
-    def test_confirm_on_valid_target(self, targeting_mode_engine):
-        """Confirm: Valid target executes and exits targeting."""
-        engine = targeting_mode_engine
-
-        engine.input_handler._execute_action(InputAction.CONFIRM)
-
-        # Should execute exploit (behavior verified in integration tests)
-        assert engine.cursor_position is not None  # Cursor state valid
-
-    def test_multiple_targeting_sequences(self, targeting_mode_engine):
-        """Targeting: Can re-enter after execution."""
-        engine = targeting_mode_engine
-
-        # Execute
-        engine.input_handler._execute_action(InputAction.CONFIRM)
-
-        # Re-enter targeting (would need to activate exploit again in real game)
-        # Just verify action doesn't crash
-        assert engine.cursor_position is not None  # Cursor state valid
-
-    # ==========================================================================
-    # Cancel Targeting
-    # ==========================================================================
-
-    def test_escape_cancels_targeting(self, targeting_mode_engine):
-        """Escape: Cancels targeting without using exploit."""
-        engine = targeting_mode_engine
-
-        engine.input_handler._execute_action(InputAction.CANCEL)
-
-        # Should exit targeting mode without executing
-        assert engine.targeting_mode is False
-
-    def test_escape_key_via_game_loop_cancels_targeting(self, targeting_mode_engine):
-        """ESC key via game_loop: Cancels targeting and continues game (not menu).
-
-        Regression test: ESC during targeting should cancel targeting and continue
-        gameplay, NOT exit to main menu. This tests the actual game_loop path.
-        """
-        from rsp.core.loop import handle_game_input_events
-
-        engine = targeting_mode_engine
-
-        # Verify targeting mode is active
-        assert engine.targeting_mode is True
-
-        # Create ESC key event
-        event = tcod.event.KeyDown(
-            scancode=tcod.event.Scancode.ESCAPE,
-            sym=tcod.event.KeySym.ESCAPE,
-            mod=tcod.event.Modifier.NONE,
+        assert look_engine.look_cursor_position == Position(
+            GameConfig.MAP_WIDTH - 1, GameConfig.MAP_HEIGHT - 1
         )
 
-        # Process event through game loop
-        should_continue, result_game = handle_game_input_events(event, engine, engine.input_handler)
+    def test_confirm_keeps_look_mode_and_cursor(self, look_engine):
+        start = look_engine.look_cursor_position
 
-        # Should continue game (not exit)
+        look_engine.input_handler._execute_action(InputAction.CONFIRM)
+
+        assert look_engine.look_mode is True
+        assert look_engine.look_cursor_position == start
+
+    @pytest.mark.parametrize("action", [InputAction.CANCEL, InputAction.TOGGLE_LOOK_MODE])
+    def test_cancel_and_toggle_exit_look_mode(self, look_engine, action):
+        look_engine.input_handler._execute_action(action)
+
+        assert look_engine.look_mode is False
+
+    def test_toggle_inventory_is_swallowed(self, look_engine):
+        look_engine.input_handler._execute_action(InputAction.TOGGLE_INVENTORY)
+
+        assert look_engine.look_mode is True
+        assert look_engine.show_inventory is False
+
+
+class TestTargetingCursor:
+    @pytest.mark.parametrize("action,dx,dy", DIRECTIONS, ids=lambda v: getattr(v, "name", v))
+    def test_action_moves_cursor_exactly(self, targeting_engine, action, dx, dy):
+        start = targeting_engine.cursor_position
+
+        targeting_engine.input_handler._execute_action(action)
+
+        assert targeting_engine.cursor_position == Position(start.x + dx, start.y + dy)
+        assert targeting_engine.player.position == start
+
+    @pytest.mark.parametrize("sym,dx,dy", KEY_DIRECTIONS, ids=lambda v: getattr(v, "name", v))
+    def test_key_moves_cursor_exactly(self, targeting_engine, sym, dx, dy):
+        start = targeting_engine.cursor_position
+
+        targeting_engine.input_handler.handle_keydown(key(sym))
+
+        assert targeting_engine.cursor_position == Position(start.x + dx, start.y + dy)
+
+    def test_cursor_clamps_at_top_edge(self, targeting_engine):
+        x = targeting_engine.cursor_position.x
+        for _ in range(100):
+            targeting_engine.input_handler._execute_action(InputAction.MOVE_NORTH)
+
+        assert targeting_engine.cursor_position == Position(x, 0)
+
+    @pytest.mark.parametrize(
+        "action",
+        [InputAction.TOGGLE_INVENTORY, InputAction.TOGGLE_HELP, InputAction.TOGGLE_LORE_VIEWER],
+    )
+    def test_ui_toggles_blocked(self, targeting_engine, action):
+        targeting_engine.input_handler._execute_action(action)
+
+        assert targeting_engine.targeting_mode is True
+        assert targeting_engine.show_inventory is False
+        assert targeting_engine.show_help is False
+        assert targeting_engine.show_lore_viewer is False
+
+    def test_unrelated_action_is_consumed_without_a_turn(self, targeting_engine):
+        turn = targeting_engine.turn
+        pos = targeting_engine.player.position
+
+        assert targeting_engine.input_handler._execute_action(InputAction.WAIT) is True
+
+        assert targeting_engine.turn == turn
+        assert targeting_engine.player.position == pos
+        assert targeting_engine.targeting_mode is True
+
+
+class TestTargetingConfirm:
+    def _place_enemy(self, engine, dx, dy):
+        engine.enemies.clear()
+        pos = Position(engine.player.x + dx, engine.player.y + dy)
+        engine.game_map.walls.discard((pos.x, pos.y))
+        enemy = positioned_enemy("scanner", pos.x, pos.y)
+        engine.enemies.append(enemy)
+        return enemy
+
+    def test_confirm_on_enemy_in_range_fires_exploit(self, targeting_engine):
+        engine = targeting_engine
+        enemy = self._place_enemy(engine, 2, 0)
+        hp_before = enemy.cpu
+
+        engine.input_handler.handle_keydown(key(tcod.event.KeySym.D))
+        engine.input_handler.handle_keydown(key(tcod.event.KeySym.D))
+        assert engine.cursor_position == enemy.position
+        engine.input_handler._execute_action(InputAction.CONFIRM)
+
+        assert enemy.cpu < hp_before or enemy not in engine.enemies
+        assert engine.player.heat > 0
+        assert engine.targeting_mode is False
+
+    def test_confirm_out_of_range_does_not_fire(self, targeting_engine):
+        engine = targeting_engine
+        enemy = self._place_enemy(engine, 6, 0)  # Code Injection range is 5
+        hp_before = enemy.cpu
+        engine.cursor_position = enemy.position
+
+        engine.input_handler._execute_action(InputAction.CONFIRM)
+
+        assert enemy.cpu == hp_before
+        assert engine.player.heat == 0
+        assert any("Out of range" in str(m) for m in engine.message_log.messages[-3:])
+
+    def test_confirm_with_no_exploit_selected_exits_targeting(self, engine):
+        engine.targeting_mode = True
+        engine.targeting_exploit = None
+
+        engine.input_handler._execute_action(InputAction.CONFIRM)
+
+        assert engine.targeting_mode is False
+
+
+class TestTargetingCancel:
+    def test_cancel_exits_targeting_and_clears_exploit(self, targeting_engine):
+        targeting_engine.input_handler._execute_action(InputAction.CANCEL)
+
+        assert targeting_engine.targeting_mode is False
+        assert targeting_engine.targeting_exploit is None
+
+    def test_cancel_preserves_exploit(self, targeting_engine):
+        equipped_before = list(targeting_engine.player.inventory_manager.equipped_exploits)
+
+        targeting_engine.input_handler._execute_action(InputAction.CANCEL)
+
+        assert targeting_engine.player.inventory_manager.equipped_exploits == equipped_before
+        assert targeting_engine.player.heat == 0
+
+    def test_escape_key_via_game_loop_cancels_targeting(self, targeting_engine):
+        """Regression: ESC during targeting cancels targeting and does not go to the menu."""
+        from rsp.core.loop import handle_game_input_events
+
+        engine = targeting_engine
+        should_continue, result_game = handle_game_input_events(
+            key(tcod.event.KeySym.ESCAPE), engine, engine.input_handler
+        )
+
         assert should_continue is True
-        # Should return game object (not None which means menu)
-        assert result_game is engine, "ESC during targeting should continue game, not go to menu"
-        # Targeting should be cancelled
+        assert result_game is engine
         assert engine.targeting_mode is False
 
-    def test_escape_key_repeat_doesnt_go_to_menu(self, targeting_mode_engine):
-        """ESC key repeat: Multiple ESC events should not go to menu.
-
-        Regression test: Key repeat can send multiple ESC events. The first should
-        cancel targeting, subsequent ones should NOT go to main menu.
-        """
+    def test_escape_key_repeat_doesnt_go_to_menu(self, targeting_engine):
+        """Regression: key repeat sends several ESC events; none of them may go to the menu."""
         from rsp.core.loop import handle_game_input_events
 
-        engine = targeting_mode_engine
-
-        # Verify targeting mode is active
-        assert engine.targeting_mode is True
-
-        # Create ESC key event
-        event = tcod.event.KeyDown(
-            scancode=tcod.event.Scancode.ESCAPE,
-            sym=tcod.event.KeySym.ESCAPE,
-            mod=tcod.event.Modifier.NONE,
-        )
-
-        # Simulate key repeat: process multiple ESC events
+        engine = targeting_engine
         for i in range(3):
             should_continue, result_game = handle_game_input_events(
-                event, engine, engine.input_handler
+                key(tcod.event.KeySym.ESCAPE), engine, engine.input_handler
             )
-
-            # Should ALWAYS continue game (not exit)
             assert should_continue is True, f"ESC #{i+1} should continue"
-            # Should NEVER return None (which means menu)
             assert result_game is engine, f"ESC #{i+1} should not go to menu"
 
-        # Targeting should be cancelled after first ESC
         assert engine.targeting_mode is False
 
-    def test_face_button_b_cancels(self, targeting_mode_engine):
-        """Face button B: Cancels targeting."""
-        engine = targeting_mode_engine
 
-        engine.input_handler._execute_action(InputAction.CANCEL)
+class TestInventoryNavigation:
+    @pytest.fixture
+    def inventory_engine(self, engine):
+        """Inventory open with at least 7 entries."""
+        inv = engine.player.inventory_manager
+        inv.equipped_exploits.clear()
+        inv.items.clear()
+        for k in ("code_injection", "buffer_overflow"):
+            item = ExploitItem(k, GameData.EXPLOITS[k])
+            inv.add_item(item)
+            inv.equip_exploit(item)
+        for k in ("system_hop", "decoy_swarm", "logic_bomb", "threat_scan", "log_wiper"):
+            inv.add_item(ExploitItem(k, GameData.EXPLOITS[k]))
+        engine.show_inventory = True
+        engine.inventory_selection = 0
+        return engine
 
-        assert engine.targeting_mode is False
+    def _total(self, engine):
+        inv = engine.player.inventory_manager
+        return len(inv.equipped_exploits) + len(inv.get_display_items())
 
-    def test_cancel_preserves_exploit(self, targeting_mode_engine):
-        """Cancel: Doesn't consume exploit."""
-        engine = targeting_mode_engine
+    def test_fixture_has_several_entries(self, inventory_engine):
+        assert self._total(inventory_engine) >= 7
 
-        exploit_count_before = len(engine.player.inventory_manager.equipped_exploits)
+    def test_navigate_down_moves_one(self, inventory_engine):
+        inventory_engine.input_handler._execute_action(InputAction.NAVIGATE_DOWN)
 
-        # Cancel
-        engine.input_handler._execute_action(InputAction.CANCEL)
+        assert inventory_engine.inventory_selection == 1
 
-        exploit_count_after = len(engine.player.inventory_manager.equipped_exploits)
+    def test_navigate_up_moves_one(self, inventory_engine):
+        inventory_engine.inventory_selection = 2
 
-        # Exploit should not be consumed
-        assert exploit_count_after == exploit_count_before
+        inventory_engine.input_handler._execute_action(InputAction.NAVIGATE_UP)
 
-    # ==========================================================================
-    # D-pad and Gamepad
-    # ==========================================================================
+        assert inventory_engine.inventory_selection == 1
 
-    def test_dpad_targeting_all_directions(self, targeting_mode_engine):
-        """D-pad: All 4 directions move targeting cursor."""
-        engine = targeting_mode_engine
+    def test_navigate_down_wraps_from_last(self, inventory_engine):
+        inventory_engine.inventory_selection = self._total(inventory_engine) - 1
 
-        # All 4 cardinals
-        engine.input_handler._execute_action(InputAction.MOVE_NORTH)
-        engine.input_handler._execute_action(InputAction.MOVE_SOUTH)
-        engine.input_handler._execute_action(InputAction.MOVE_EAST)
-        engine.input_handler._execute_action(InputAction.MOVE_WEST)
+        inventory_engine.input_handler._execute_action(InputAction.NAVIGATE_DOWN)
 
-        assert engine.targeting_mode is True  # Still in targeting mode
+        assert inventory_engine.inventory_selection == 0
 
-    def test_left_stick_targeting(self, targeting_mode_engine):
-        """Left stick: Moves targeting cursor."""
-        engine = targeting_mode_engine
+    def test_page_down_then_up(self, inventory_engine):
+        handler = inventory_engine.input_handler
+        total = self._total(inventory_engine)
 
-        engine.input_handler._execute_action(InputAction.MOVE_NORTH)
+        handler._execute_action(InputAction.NAVIGATE_PAGE_DOWN)
+        after_down = inventory_engine.inventory_selection
+        handler._execute_action(InputAction.NAVIGATE_PAGE_UP)
 
-        assert engine.targeting_mode is True  # Still in targeting mode
+        assert after_down == 5 % total
+        assert inventory_engine.inventory_selection == 0
 
-    def test_right_stick_targeting(self, targeting_mode_engine):
-        """Right stick: Moves targeting cursor."""
-        engine = targeting_mode_engine
+    def test_escape_closes_inventory(self, inventory_engine):
+        inventory_engine.input_handler._execute_action(InputAction.CANCEL)
 
-        engine.input_handler._execute_action(InputAction.MOVE_EAST)
+        assert inventory_engine.show_inventory is False
 
-        assert engine.targeting_mode is True  # Still in targeting mode
+    def test_toggle_inventory_closes_inventory(self, inventory_engine):
+        inventory_engine.input_handler._execute_action(InputAction.TOGGLE_INVENTORY)
 
-    def test_face_button_a_confirms(self, targeting_mode_engine):
-        """Face button A: Confirms target."""
-        engine = targeting_mode_engine
+        assert inventory_engine.show_inventory is False
 
-        engine.input_handler._execute_action(InputAction.CONFIRM)
+    def test_confirm_on_equipped_exploit_unequips_it(self, inventory_engine):
+        inv = inventory_engine.player.inventory_manager
+        first = inv.equipped_exploits[0]
+        inventory_engine.inventory_selection = 0
 
-        # Confirms target (behavior verified in integration tests)
-        assert engine.cursor_position is not None  # Cursor state valid
+        inventory_engine.input_handler._execute_action(InputAction.CONFIRM)
 
-    # ==========================================================================
-    # Edge Cases
-    # ==========================================================================
+        assert first not in inv.equipped_exploits
 
-    def test_targeting_at_map_edge(self, targeting_mode_engine):
-        """Targeting: Cursor behaves at map edges."""
-        engine = targeting_mode_engine
+    def test_confirm_on_inventory_exploit_equips_it(self, inventory_engine):
+        inv = inventory_engine.player.inventory_manager
+        display = inv.get_display_items()
+        index = next(
+            i for i, item in enumerate(display) if item.exploit_key not in inv.equipped_exploits
+        )
+        key_to_equip = display[index].exploit_key
+        inventory_engine.inventory_selection = len(inv.equipped_exploits) + index
 
-        # Move to edge
-        for _ in range(100):
-            engine.input_handler._execute_action(InputAction.MOVE_NORTH)
+        inventory_engine.input_handler._execute_action(InputAction.CONFIRM)
 
-        # Should stay within bounds
-        assert 0 <= engine.cursor_position.y < engine.game_map.height
+        assert key_to_equip in inv.equipped_exploits
 
-    def test_rapid_cursor_movement(self, targeting_mode_engine):
-        """Targeting: Rapid cursor changes handled."""
-        engine = targeting_mode_engine
+    def test_empty_inventory_navigation_stays_at_zero(self, inventory_engine):
+        inventory_engine.player.inventory_manager.equipped_exploits.clear()
+        inventory_engine.player.inventory_manager.items.clear()
 
-        # Rapid alternating movements
-        for _ in range(20):
-            engine.input_handler._execute_action(InputAction.MOVE_NORTH)
-            engine.input_handler._execute_action(InputAction.MOVE_SOUTH)
+        inventory_engine.input_handler._execute_action(InputAction.NAVIGATE_DOWN)
 
-        assert engine.targeting_mode is True  # Still in targeting mode
-
-    def test_targeting_with_no_enemies(self, targeting_mode_engine):
-        """Targeting: Works even with no enemies present."""
-        engine = targeting_mode_engine
-
-        # Cursor movement should work regardless
-        engine.input_handler._execute_action(InputAction.MOVE_NORTH)
-        engine.input_handler._execute_action(InputAction.CONFIRM)
-
-        assert engine.cursor_position is not None  # Cursor state valid
+        assert inventory_engine.inventory_selection == 0

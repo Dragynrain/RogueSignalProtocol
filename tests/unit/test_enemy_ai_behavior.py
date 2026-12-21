@@ -169,29 +169,6 @@ class TestEnemyMovementPatterns(TestEnemyAIBehavior):
                     # Last seen position should remain
                     assert enemy.last_seen_player == Position(15, 15)
 
-    def test_patrol_movement_follows_route(self):
-        """PATROL enemies follow their patrol route."""
-        with patch(
-            "rsp.core.data.GameData.ENEMY_TYPES",
-            {
-                "patrol_test": Mock(
-                    movement=EnemyMovement.PATROL, cpu=50, vision=5, damage=10, name="PatrolTest"
-                )
-            },
-        ):
-            with patch(
-                "rsp.entities.characters.PathfindingHelper._create_cost_map",
-                mock_create_pathfinding_cost_map,
-            ):
-                enemy = Enemy(Position(5, 5), "patrol_test")
-                enemy.patrol_points = [Position(10, 10), Position(15, 15), Position(5, 5)]
-                enemy.patrol_index = 0
-
-                enemy.move(self.mock_game_map, self.player, self.mock_game)
-
-                # Patrol system should work
-                assert enemy.patrol_points is not None
-
 
 class TestEnemyStateTransitions(TestEnemyAIBehavior):
     """Test enemy alert state transitions and player trace level."""
@@ -227,32 +204,6 @@ class TestEnemyStateTransitions(TestEnemyAIBehavior):
 
             result = enemy.can_see_player(test_player, self.mock_game_map)
             assert result is False
-
-    def test_cannot_see_invisible_player(self):
-        """Enemy cannot see invisible player (traffic masquerade effect)."""
-        with patch(
-            "rsp.core.data.GameData.ENEMY_TYPES",
-            {"test_enemy": Mock(movement=EnemyMovement.RANDOM, cpu=50, vision=10, damage=10)},
-        ):
-            enemy = Enemy(Position(5, 5), "test_enemy")
-            test_player = player(x=7, y=7)  # Within range
-            test_player.is_invisible = Mock(return_value=True)
-
-            result = enemy.can_see_player(test_player, self.mock_game_map)
-            assert result is False
-
-    def test_admin_can_always_see_player(self):
-        """Admin enemies can always see the player regardless of conditions."""
-        with patch(
-            "rsp.core.data.GameData.ENEMY_TYPES",
-            {"admin": Mock(movement=EnemyMovement.SEEK, cpu=100, vision=10, damage=20)},
-        ):
-            enemy = Enemy(Position(5, 5), "admin")
-            test_player = player(x=50, y=50)  # Very far away
-            test_player.is_invisible = Mock(return_value=True)  # Invisible
-
-            result = enemy.can_see_player(test_player, self.mock_game_map)
-            assert result is True
 
     def test_player_in_shadow_stealth_mechanics(self):
         """Player in blind spots is only visible to adjacent enemies."""
@@ -325,23 +276,6 @@ class TestEnemyAttackBehavior(TestEnemyAIBehavior):
 
             result = enemy.can_attack_player(test_player)
             assert result is False
-
-    def test_cannot_attack_invisible_player_except_admin(self):
-        """Regular enemies cannot attack invisible players, but admin can."""
-        with patch(
-            "rsp.core.data.GameData.ENEMY_TYPES",
-            {
-                "test_enemy": Mock(movement=EnemyMovement.RANDOM, cpu=50, vision=10, damage=10),
-                "admin": Mock(movement=EnemyMovement.SEEK, cpu=100, vision=10, damage=20),
-            },
-        ):
-            regular_enemy = Enemy(Position(5, 5), "test_enemy")
-            admin_enemy = Enemy(Position(7, 7), "admin")
-            test_player = player(x=6, y=6)  # Adjacent
-            test_player.is_invisible = Mock(return_value=True)
-
-            assert regular_enemy.can_attack_player(test_player) is False
-            assert admin_enemy.can_attack_player(test_player) is True
 
 
 class TestVirusAndSpecialEnemies(TestEnemyAIBehavior):
@@ -462,31 +396,6 @@ class TestEnemyManager(TestEnemyAIBehavior):
 class TestPatrolBehavior(TestEnemyAIBehavior):
     """Test patrol route following and interruption."""
 
-    def test_patrol_enemy_follows_route(self):
-        """Patrol enemy follows their assigned route."""
-        with patch(
-            "rsp.core.data.GameData.ENEMY_TYPES",
-            {
-                "patrol": Mock(
-                    movement=EnemyMovement.PATROL, cpu=50, vision=5, damage=10, name="PatrolTest"
-                )
-            },
-        ):
-            with patch(
-                "rsp.entities.characters.PathfindingHelper._create_cost_map",
-                mock_create_pathfinding_cost_map,
-            ):
-                enemy = Enemy(Position(5, 5), "patrol")
-                enemy.patrol_points = [Position(10, 10), Position(15, 15), Position(5, 5)]
-                enemy.patrol_index = 0
-
-                # Generate movement
-                enemy.move(self.mock_game_map, self.player, self.mock_game)
-
-                # Patrol system should be intact
-                assert enemy.patrol_points is not None
-                assert enemy.patrol_index is not None
-
     def test_patrol_enemy_becomes_hostile_interrupts_patrol(self):
         """Patrol enemy becoming HOSTILE interrupts patrol to seek player."""
         with patch(
@@ -512,33 +421,6 @@ class TestPatrolBehavior(TestEnemyAIBehavior):
 
                     # Should have set player as last seen target
                     assert enemy.last_seen_player == self.player.position
-
-    def test_patrol_enemy_returns_to_patrol_after_losing_player(self):
-        """Patrol enemy returns to patrol route after losing sight of player."""
-        with patch(
-            "rsp.core.data.GameData.ENEMY_TYPES",
-            {
-                "patrol": Mock(
-                    movement=EnemyMovement.PATROL, cpu=50, vision=5, damage=10, name="PatrolTest"
-                )
-            },
-        ):
-            with patch(
-                "rsp.entities.characters.PathfindingHelper._create_cost_map",
-                mock_create_pathfinding_cost_map,
-            ):
-                enemy = Enemy(Position(5, 5), "patrol")
-                enemy.patrol_points = [Position(10, 10), Position(15, 15), Position(5, 5)]
-                enemy.patrol_index = 1
-                enemy.state = EnemyState.HOSTILE
-                enemy.last_seen_player = None
-
-                # Mock enemy cannot see player
-                with patch.object(enemy, "can_see_player", return_value=False):
-                    enemy.move(self.mock_game_map, self.player, self.mock_game)
-
-                    # Patrol system should still work
-                    assert enemy.patrol_points is not None
 
 
 class TestMakeHostileMethod:

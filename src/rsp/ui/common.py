@@ -74,7 +74,7 @@ def render_char_safe(console, x, y, char, fg=None, bg=None) -> None:
         import logging
 
         logging.error(
-            f"render_char_safe failed at ({x}, {y}): char={repr(char)}, fg={fg}, bg={bg}, error={e}"
+            f"render_char_safe failed at ({x}, {y}): char={ascii(char)}, fg={fg}, bg={bg}, error={e}"
         )
         # Try fallback with simple ASCII
         try:

@@ -68,12 +68,15 @@ class TestSwapSticksGameplayMovement:
         analog._settling_start_time = time.time() - 0.1
 
         # Second call should produce action
+        start = (game.player.x, game.player.y)
         result2 = input_handler.handle_controller_axis(event)
 
         # Should be handled (True) and have triggered movement action
         assert (
             result2 is True
         ), f"RIGHT stick should be handled in gameplay with swap=True, got {result2}"
+        if (start[0], start[1] + 1) not in game.game_map.walls:
+            assert (game.player.x, game.player.y) == (start[0], start[1] + 1), "moved south"
 
     def test_left_stick_triggers_look_mode_full_path(self, game_with_swap_sticks):
         """
@@ -177,7 +180,10 @@ class TestSwapSticksLookModeCursor:
             type="CONTROLLERAXISMOTION", axis=CA.RIGHTY, value=25000, which=0
         )
 
-        result = input_handler.handle_controller_axis(event)
+        input_handler.handle_controller_axis(event)
+        # Let any settling finish so a second event could move the cursor if it used this stick
+        analog._cursor_settling_start_time = time.time() - 0.1
+        input_handler.handle_controller_axis(event)
 
         # Cursor should NOT have moved
         assert game.look_cursor_position.y == initial_cursor_y, (

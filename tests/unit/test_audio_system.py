@@ -24,7 +24,7 @@ from unittest.mock import patch
 import numpy as np
 
 from rsp.core.config import GameSettings
-from rsp.systems.audio import SoundManager
+from rsp.systems.audio import SoundManager, _MusicVoice, _Voice
 
 
 def _make_disabled_manager(settings):
@@ -380,6 +380,126 @@ class TestAssetFileCaseSensitivity(unittest.TestCase):
                     filename.lower(),
                     f"Music file '{filename}' should be lowercase for Linux compatibility",
                 )
+
+
+def _const_samples(frames, value):
+    """A (frames, 2) int16 buffer filled with one value, so mixed output is easy to predict."""
+    return np.full((frames, 2), value, dtype=np.int16)
+
+
+class TestMixerRender(unittest.TestCase):
+    """SoundManager._render is the device-free mixer: test it directly on numpy buffers."""
+
+    def setUp(self):
+        self.sm = _make_disabled_manager(GameSettings())
+
+    def tearDown(self):
+        SoundManager._music_owner = None
+
+    def test_render_zero_frames_returns_empty_block(self):
+        self.assertEqual(self.sm._render(0).shape, (0, 2))
+
+    def test_voice_mixed_with_gain_and_removed_when_finished(self):
+        self.sm._voices = [_Voice(_const_samples(4, 1000), gain=0.5)]
+
+        block = self.sm._render(6)
+
+        self.assertEqual(block.dtype, np.int16)
+        self.assertEqual(block.shape, (6, 2))
+        self.assertTrue(np.all(block[:4] == 500))
+        self.assertTrue(np.all(block[4:] == 0))
+        self.assertEqual(self.sm._voices, [], "finished voice should be dropped")
+
+    def test_unfinished_voice_is_kept_with_advanced_playhead(self):
+        voice = _Voice(_const_samples(10, 100), gain=1.0)
+        self.sm._voices = [voice]
+
+        self.sm._render(4)
+
+        self.assertEqual(self.sm._voices, [voice])
+        self.assertEqual(voice.pos, 4)
+
+    def test_overlapping_voices_clip_to_int16_range(self):
+        self.sm._voices = [
+            _Voice(_const_samples(4, 30000), gain=1.0),
+            _Voice(_const_samples(4, 30000), gain=1.0),
+        ]
+
+        block = self.sm._render(4)
+
+        self.assertTrue(np.all(block == 32767))
+
+    def test_infinite_music_loops_back_to_start(self):
+        music = _MusicVoice(_const_samples(4, 200), gain=1.0, loops=-1)
+        self.sm._music = music
+        self.sm.music_playing = True
+
+        block = self.sm._render(10)
+
+        self.assertTrue(np.all(block == 200), "looping music fills the whole block")
+        self.assertEqual(music.pos, 2)  # 10 frames over a 4-frame track
+        self.assertIs(self.sm._music, music)
+        self.assertTrue(self.sm.music_playing)
+
+    def test_one_shot_music_finishes_and_clears_state(self):
+        self.sm._music = _MusicVoice(_const_samples(4, 200), gain=1.0, loops=0)
+        self.sm.music_playing = True
+        self.sm.current_music = "track.ogg"
+
+        block = self.sm._render(6)
+
+        self.assertTrue(np.all(block[:4] == 200))
+        self.assertTrue(np.all(block[4:] == 0))
+        self.assertIsNone(self.sm._music)
+        self.assertFalse(self.sm.music_playing)
+        self.assertIsNone(self.sm.current_music)
+
+    def test_counted_loops_play_track_n_plus_one_times(self):
+        music = _MusicVoice(_const_samples(2, 100), gain=1.0, loops=1)
+        self.sm._music = music
+
+        block = self.sm._render(6)
+
+        self.assertTrue(np.all(block[:4] == 100), "loops=1 plays the 2-frame track twice")
+        self.assertTrue(np.all(block[4:] == 0))
+        self.assertIsNone(self.sm._music)
+
+    def test_completed_fade_out_removes_music(self):
+        music = _MusicVoice(_const_samples(1000, 100), gain=1.0, loops=-1)
+        music.stopping = True
+        music.start_fade(1.0, 0.0, fade_ms=0)  # fade_total == 0: fade already complete
+        self.sm._music = music
+        self.sm.music_playing = True
+
+        self.sm._render(4)
+
+        self.assertIsNone(self.sm._music)
+        self.assertFalse(self.sm.music_playing)
+
+    def test_fade_applies_decreasing_gain_per_block(self):
+        music = _MusicVoice(_const_samples(100000, 1000), gain=1.0, loops=-1)
+        music.start_fade(1.0, 0.0, fade_ms=100)  # 2205 frames
+        self.sm._music = music
+
+        first = int(self.sm._render(1000)[0, 0])
+        second = int(self.sm._render(1000)[0, 0])
+
+        self.assertEqual(first, 1000)
+        self.assertLess(second, first)
+
+
+class TestSoundCooldownSetting(unittest.TestCase):
+    def tearDown(self):
+        SoundManager._music_owner = None
+
+    def test_sound_cooldown_configurable_and_clamped(self):
+        sm = _make_disabled_manager(GameSettings())
+        sm.set_sound_cooldown(0.1)
+        self.assertEqual(sm._sound_cooldown, 0.1)
+        sm.set_sound_cooldown(0.0)
+        self.assertEqual(sm._sound_cooldown, 0.0)
+        sm.set_sound_cooldown(-1.0)
+        self.assertEqual(sm._sound_cooldown, 0.0)
 
 
 if __name__ == "__main__":

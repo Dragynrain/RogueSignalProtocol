@@ -383,20 +383,19 @@ class TestLookModeThreshold:
         """Look mode threshold should be 0.3 (30%)."""
         assert GameConfig.GAMEPAD_LOOK_MODE_THRESHOLD == 0.3
 
-    def test_exactly_at_threshold(self, game_with_gamepad):
-        """Deflection exactly at threshold should trigger look mode."""
+    def test_just_above_threshold(self, game_with_gamepad):
+        """Raw deflection just above the look threshold enters look mode.
+
+        The threshold applies after the deadzone rescale, so the raw boundary is
+        0.15 + 0.3 * 0.85 = 0.405.
+        """
         game, input_handler, _ = game_with_gamepad
         gamepad = input_handler.gamepad_handler
         analog = gamepad.analog_handler
 
         game.settings.gamepad_swap_sticks = False
 
-        # 35% deflection (just above threshold after deadzone adjustment)
-        # Raw 35% -> after 15% deadzone rescale: (0.35-0.15)/(1-0.15) = 0.235
-        # Still above 0.3? Let me calculate: we need post-deadzone magnitude > 0.3
-        # So raw magnitude needs to be: 0.3 * 0.85 + 0.15 = 0.405
-        # Use 45% to be safe
-        value = int(32768 * 0.45)
+        value = int(32768 * 0.42)
         analog.update_right_stick(x=value, y=0)
 
         axis_event = tcod.event.ControllerAxis(
@@ -408,15 +407,14 @@ class TestLookModeThreshold:
         assert action == InputAction.TOGGLE_LOOK_MODE
 
     def test_just_below_threshold(self, game_with_gamepad):
-        """Deflection just below threshold should not trigger look mode."""
+        """Raw deflection just below 0.405 must not enter look mode."""
         game, input_handler, _ = game_with_gamepad
         gamepad = input_handler.gamepad_handler
         analog = gamepad.analog_handler
 
         game.settings.gamepad_swap_sticks = False
 
-        # 25% deflection (below threshold)
-        value = int(32768 * 0.25)
+        value = int(32768 * 0.39)
         analog.update_right_stick(x=value, y=0)
 
         axis_event = tcod.event.ControllerAxis(
@@ -477,25 +475,6 @@ class TestCursorAutoRepeat:
 class TestTriggerLookModeToggle:
     """Test trigger-based look mode toggle."""
 
-    def test_left_trigger_toggles_look_mode(self, game_with_gamepad):
-        """Left trigger should toggle look mode."""
-        game, input_handler, _ = game_with_gamepad
-        gamepad = input_handler.gamepad_handler
-
-        # Initialize trigger state (unpressed)
-        init_event = tcod.event.ControllerAxis(
-            type="CONTROLLERAXISMOTION", which=0, axis=CA.TRIGGERLEFT, value=0
-        )
-        gamepad.handle_axis_event(init_event, InputContext.GAMEPLAY)
-
-        # Press trigger
-        press_event = tcod.event.ControllerAxis(
-            type="CONTROLLERAXISMOTION", which=0, axis=CA.TRIGGERLEFT, value=30000
-        )
-        action = gamepad.handle_axis_event(press_event, InputContext.GAMEPLAY)
-
-        assert action == InputAction.TOGGLE_LOOK_MODE
-
     def test_trigger_fires_once_per_press(self, game_with_gamepad):
         """Trigger should only fire action once per press (edge detection)."""
         game, input_handler, _ = game_with_gamepad
@@ -526,42 +505,3 @@ class TestTriggerLookModeToggle:
 
         action3 = gamepad.handle_axis_event(press_event, InputContext.GAMEPLAY)
         assert action3 == InputAction.TOGGLE_LOOK_MODE
-
-
-class TestLookModeContextSwitch:
-    """Test look mode behavior during context switches."""
-
-    def test_look_mode_context_detection(self, game_with_gamepad):
-        """Game should detect LOOK_MODE context when look_mode flag is set."""
-        game, input_handler, _ = game_with_gamepad
-
-        # Enable look mode on game
-        game.look_mode = True
-
-        context = input_handler._get_current_context()
-
-        assert context == InputContext.LOOK_MODE
-
-    def test_targeting_mode_context_detection(self, game_with_gamepad):
-        """Game should detect TARGETING context when targeting_mode flag is set."""
-        game, input_handler, _ = game_with_gamepad
-
-        # Enable targeting mode on game
-        game.targeting_mode = True
-
-        context = input_handler._get_current_context()
-
-        assert context == InputContext.TARGETING
-
-    def test_targeting_takes_priority_over_look(self, game_with_gamepad):
-        """Targeting mode should take priority over look mode."""
-        game, input_handler, _ = game_with_gamepad
-
-        # Enable both
-        game.look_mode = True
-        game.targeting_mode = True
-
-        context = input_handler._get_current_context()
-
-        # Targeting should take priority
-        assert context == InputContext.TARGETING

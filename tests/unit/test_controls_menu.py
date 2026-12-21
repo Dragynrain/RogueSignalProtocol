@@ -43,6 +43,11 @@ def console():
     return tcod.console.Console(80, 50)
 
 
+def _screen_text(console):
+    """All console rows joined, for checking that a string was drawn."""
+    return "\n".join("".join(chr(c) for c in row) for row in console.ch)
+
+
 # =============================================================================
 # Helper Function Tests
 # =============================================================================
@@ -223,40 +228,8 @@ class TestControlsMenuHub:
         from rsp.ui.menu_controls import ControlsMenuHub
 
         hub = ControlsMenuHub(settings, None)
-        hub.render(console)  # Should not raise
-
-    def test_instructions_fit_within_box_bounds(self, settings):
-        """Instructions text should fit within the menu box width."""
-        from rsp.ui.menu_controls import ControlsMenuHub
-
-        hub = ControlsMenuHub(settings, None)
-
-        # Test glyph mode (no background) - box width is 50
-        glyph_layout = {
-            "use_background_layout": False,
-            "layout_zone": "center",
-        }
-        glyph_box_width = 50
-
-        # Test graphics mode (with background) - box width is 28
-        graphics_layout = {
-            "use_background_layout": True,
-            "layout_zone": "right",
-        }
-        graphics_box_width = 28
-
-        # Check glyph mode instructions fit
-        glyph_instructions = "Arrows | Enter:Select | ESC:Back"
-        assert (
-            len(glyph_instructions) < glyph_box_width
-        ), f"Glyph instructions ({len(glyph_instructions)} chars) exceed box width ({glyph_box_width})"
-
-        # Check graphics mode instructions fit (must be MUCH shorter - box is 28, content is 26)
-        graphics_instructions = "D-Pad | A:Ok | B:Back"
-        graphics_content_width = graphics_box_width - 2  # Account for box borders
-        assert (
-            len(graphics_instructions) < graphics_content_width
-        ), f"Graphics instructions ({len(graphics_instructions)} chars) exceed content width ({graphics_content_width})"
+        hub.render(console)
+        assert "CONTROLS" in _screen_text(console)
 
 
 # =============================================================================
@@ -343,6 +316,7 @@ class TestKeyboardBindingsMenu:
 
         menu = KeyboardBindingsMenu(settings, input_mapper, None)
         menu.render(console)
+        assert "KEYBOARD BINDINGS" in _screen_text(console)
 
     def test_render_binding_mode(self, settings, input_mapper, console):
         """Render should complete in binding mode."""
@@ -352,6 +326,9 @@ class TestKeyboardBindingsMenu:
         menu.binding_mode = True
         menu.binding_action = InputAction.MOVE_NORTH
         menu.render(console)
+        text = _screen_text(console)
+        assert "PRESS KEY TO BIND" in text
+        assert "ESC to cancel  |  DEL to clear all" in text
 
     def test_render_conflict_mode(self, settings, input_mapper, console):
         """Render should complete in conflict dialog mode."""
@@ -362,6 +339,7 @@ class TestKeyboardBindingsMenu:
         menu.pending_key = tcod.event.KeySym.W
         menu.conflict_actions = [InputAction.MOVE_NORTH]
         menu.render(console)
+        assert "[W] is already bound to:" in _screen_text(console)
 
 
 # =============================================================================
@@ -472,6 +450,7 @@ class TestGamepadSettingsMenu:
 
         menu = GamepadSettingsMenu(settings, None)
         menu.render(console)
+        assert "GAMEPAD SETTINGS" in _screen_text(console)
 
 
 # =============================================================================
@@ -533,6 +512,7 @@ class TestGamepadBindingsMenu:
 
         menu = GamepadBindingsMenu(settings, input_mapper, None)
         menu.render(console)
+        assert "GAMEPAD BINDINGS" in _screen_text(console)
 
     def test_render_binding_mode(self, settings, input_mapper, console):
         """Render should complete in binding mode."""
@@ -542,6 +522,7 @@ class TestGamepadBindingsMenu:
         menu.binding_mode = True
         menu.binding_action = InputAction.WAIT
         menu.render(console)
+        assert "PRESS BUTTON TO BIND" in _screen_text(console)
 
     def test_get_bindings_for_action(self, settings, input_mapper):
         """Should return button names for an action."""
@@ -604,6 +585,7 @@ class TestKeyboardBindingModeInput:
 
         assert menu.binding_mode is False
         assert menu.binding_action is None
+        assert not input_mapper.has_custom_keyboard_bindings(InputAction.WAIT)
 
     def test_reserved_key_rejected(self, settings, input_mapper):
         """Reserved keys (ESC, F12) should not be bindable."""
@@ -897,6 +879,10 @@ class TestGamepadBindingModeInput:
         """DELETE key should clear gamepad bindings."""
         from rsp.ui.menu_controls import GamepadBindingsMenu
 
+        CB = tcod.sdl.joystick.ControllerButton
+        input_mapper.add_gamepad_binding(InputAction.WAIT, CB.X, InputContext.GAMEPLAY)
+        assert input_mapper.has_custom_gamepad_bindings(InputAction.WAIT, InputContext.GAMEPLAY)
+
         menu = GamepadBindingsMenu(settings, input_mapper, None)
         menu.binding_mode = True
         menu.binding_action = InputAction.WAIT
@@ -911,6 +897,7 @@ class TestGamepadBindingModeInput:
 
         assert menu.binding_mode is False
         assert menu.binding_action is None
+        assert not input_mapper.has_custom_gamepad_bindings(InputAction.WAIT, InputContext.GAMEPLAY)
 
 
 # =============================================================================
@@ -937,6 +924,7 @@ class TestGamepadButtonActionsInKeyboardMenu:
 
         assert menu.binding_mode is False
         assert menu.binding_action is None
+        assert not input_mapper.has_custom_keyboard_bindings(InputAction.WAIT)
 
     def test_y_button_resets_all_bindings(self, settings, input_mapper):
         """Y button should reset all keyboard bindings to defaults."""
@@ -976,6 +964,7 @@ class TestGamepadButtonActionsInGamepadMenu:
 
         assert menu.binding_mode is False
         assert menu.binding_action is None
+        assert not input_mapper.has_custom_gamepad_bindings(InputAction.WAIT, InputContext.GAMEPLAY)
 
     def test_y_button_resets_all_bindings(self, settings, input_mapper):
         """Y button should reset all gamepad bindings to defaults."""
@@ -1191,8 +1180,20 @@ class TestModifierKeyHandling:
         # Should exit binding mode and create a binding
         assert menu.binding_mode is False
         assert menu.binding_action is None
-        # Binding should have been added
+        # The binding keeps the Shift modifier: Shift+/ opens help, plain / does not
         assert input_mapper.has_custom_keyboard_bindings(InputAction.TOGGLE_HELP)
+        assert (
+            input_mapper.get_action_for_key(
+                tcod.event.KeySym.SLASH, InputContext.GAMEPLAY, tcod.event.Modifier.SHIFT
+            )
+            == InputAction.TOGGLE_HELP
+        )
+        assert (
+            input_mapper.get_action_for_key(
+                tcod.event.KeySym.SLASH, InputContext.GAMEPLAY, tcod.event.Modifier.NONE
+            )
+            != InputAction.TOGGLE_HELP
+        )
 
     def test_normal_key_without_modifier_still_works(self, settings, input_mapper):
         """Normal key presses without modifiers should still work."""

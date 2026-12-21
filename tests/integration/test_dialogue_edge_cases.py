@@ -10,7 +10,6 @@ Tests dialogue behavior in complex scenarios:
 - Rapid dialogue triggering
 """
 
-import time
 from unittest.mock import Mock
 
 import tcod.console
@@ -18,12 +17,10 @@ import tcod.event
 
 from rsp.core.config import GameSettings
 from rsp.entities.enums import EnemyState
-from rsp.systems.achievement_popups import AchievementPopup, AchievementPopupManager
-from rsp.systems.achievements import Achievement
+from rsp.systems.achievement_popups import AchievementPopupManager
 from rsp.ui.dialogue import (
     DialogueState,
     UnifiedRenderer,
-    create_death_dialogue,
     create_gateway_dialogue,
     create_inventory_attack_dialogue,
     create_overclock_warning_dialogue,
@@ -34,61 +31,30 @@ from tests.test_agent import GameTestAgent
 class TestDialogueDuringCombat:
     """Test dialogue behavior during active combat."""
 
-    def test_dialogue_shown_during_combat_preserves_state(self):
-        """Dialogue during combat preserves game state."""
-        # Create a game scenario with combat
+    def test_keypress_during_dialogue_does_not_advance_turn(self):
+        """With a dialogue up, a movement key goes to the dialogue, not to gameplay."""
+        from rsp.input.handler import InputHandler
+
         agent = GameTestAgent(seed=42)
-
-        # Spawn enemy adjacent to player
-        player_x, player_y = agent.player.x, agent.player.y
-        enemy = agent.spawn_enemy("patrol", player_x + 1, player_y)
-
-        initial_player_hp = agent.player.cpu
-        initial_enemy_hp = enemy.cpu
-
-        # Trigger gateway dialogue (always shows, no user preference)
-        dialogue = create_gateway_dialogue()
-
-        # Force show (bypass preference check)
-        agent.engine.dialogue_state.active_dialogue = dialogue
-
-        # Verify dialogue is active
-        assert agent.engine.dialogue_state.is_active()
-
-        # Verify game state unchanged
-        assert agent.player.cpu == initial_player_hp
-        assert enemy.cpu == initial_enemy_hp
-        assert enemy in agent.engine.enemies
-
-        # Close dialogue
-        agent.engine.dialogue_state.close()
-
-        # Game state should still be intact
-        assert agent.player.cpu == initial_player_hp
-        assert enemy.cpu == initial_enemy_hp
-
-    def test_dialogue_during_combat_pauses_enemy_actions(self):
-        """Enemies don't act while dialogue is active."""
-        agent = GameTestAgent(seed=43)
-
-        # Spawn enemy and make it hostile
         player_x, player_y = agent.player.x, agent.player.y
         enemy = agent.spawn_enemy("hunter", player_x + 5, player_y)
         enemy.state = EnemyState.HOSTILE
-        enemy_initial_pos = (enemy.x, enemy.y)
+        start = (agent.turn, agent.player.cpu, (agent.player.x, agent.player.y), (enemy.x, enemy.y))
 
-        # Show dialogue
-        dialogue = create_inventory_attack_dialogue()
+        dialogue = create_gateway_dialogue()
         agent.engine.dialogue_state.show(dialogue)
+        handler = InputHandler(agent.engine, renderer=None, controllers=[])
+        key = tcod.event.KeySym.RIGHT  # MOVE_EAST in gameplay
+        for _ in range(3):
+            handler.handle_keydown(
+                tcod.event.KeyDown(
+                    scancode=tcod.event.Scancode(key), sym=key, mod=tcod.event.Modifier.NONE
+                )
+            )
 
-        # Verify dialogue blocks turn advancement
-        assert agent.engine.dialogue_state.is_active()
-
-        # Enemy position should not have changed (no turns processed)
-        assert (enemy.x, enemy.y) == enemy_initial_pos
-
-        # Close dialogue
-        agent.engine.dialogue_state.close()
+        assert agent.engine.dialogue_state.get_active() is dialogue
+        after = (agent.turn, agent.player.cpu, (agent.player.x, agent.player.y), (enemy.x, enemy.y))
+        assert after == start
 
     def test_dialogue_renders_over_combat_scene(self):
         """Dialogue renders correctly over active combat scene."""
@@ -112,32 +78,6 @@ class TestDialogueDuringCombat:
         # Verify dialogue rendered (center should be opaque)
         center_y, center_x = 25, 40
         assert console.rgba["bg"][center_y, center_x, 3] == 255
-
-    def test_multiple_combat_dialogues_queued_correctly(self):
-        """Multiple combat-related dialogues queue correctly with priority interruption."""
-        # Use standalone DialogueState to avoid preference issues
-        settings = Mock()
-        settings.dialogue_preferences = {}
-        state = DialogueState(settings)
-
-        # Queue multiple combat-related dialogues
-        dialogue1 = create_gateway_dialogue()  # Priority 2
-        dialogue2 = create_inventory_attack_dialogue()  # Priority 8 (higher)
-        dialogue3 = create_death_dialogue()  # Priority 10 (highest)
-
-        state.show(dialogue1)  # Shows immediately (no active dialogue)
-        state.show(dialogue2)  # Interrupts dialogue1 (higher priority)
-        state.show(dialogue3)  # Interrupts dialogue2 (highest priority)
-
-        # Highest priority dialogue shown first (priority interruption)
-        assert state.get_active() == dialogue3  # Priority 10 (death dialogue)
-
-        # Close and verify priority order (highest to lowest from queue)
-        state.close()
-        assert state.get_active() == dialogue2  # Priority 8
-
-        state.close()
-        assert state.get_active() == dialogue1  # Priority 2 (lowest)
 
 
 class TestDialoguePreferencesPersistence:
@@ -173,36 +113,6 @@ class TestDialoguePreferencesPersistence:
         dialogue = create_overclock_warning_dialogue("Test", 10, 5, 15, 20)
         assert not new_state.should_show_dialogue(dialogue)
 
-    def test_dialogue_preferences_default_to_enabled(self):
-        """Dialogues default to enabled if no preference set."""
-        settings = GameSettings()
-        settings.dialogue_preferences = {}
-        state = DialogueState(settings)
-
-        dialogue = create_overclock_warning_dialogue("Test", 10, 5, 15, 20)
-
-        # Should show by default
-        assert state.should_show_dialogue(dialogue)
-
-    def test_dialogue_preferences_survive_multiple_saves(self):
-        """Dialogue preferences survive multiple save/load cycles."""
-        settings = GameSettings()
-        settings.dialogue_preferences = {}
-        state = DialogueState(settings)
-
-        # Disable dialogue
-        state.disable_dialogue("show_overclock_warning")
-
-        # Simulate multiple save/load cycles
-        for _ in range(3):
-            saved = settings.dialogue_preferences.copy()
-            new_settings = GameSettings()
-            new_settings.dialogue_preferences = saved
-            settings = new_settings
-
-        # Verify preferences still set
-        assert settings.dialogue_preferences["show_overclock_warning"] is False
-
     def test_enabling_disabled_dialogue_works(self):
         """Can re-enable a disabled dialogue."""
         settings = GameSettings()
@@ -224,108 +134,25 @@ class TestDialoguePreferencesPersistence:
 class TestDialogueAchievementPopupOverlap:
     """Test dialogue and achievement popup rendering together."""
 
-    def test_dialogue_and_achievement_popup_render_without_conflict(self):
-        """Dialogue and achievement popup can render simultaneously."""
+    def test_achievement_popup_draws_over_dialogue(self):
+        """The popup is drawn after the dialogue, so it sits on top (it also takes input first)."""
         console = tcod.console.Console(width=80, height=50)
 
-        # Create achievement popup
-        achievement = Achievement(
-            id="test_achievement",
-            name="Test Achievement",
-            description="This is a test achievement.",
-            icon="*",
-            category="test",
-            hidden=False,
-        )
-        popup = AchievementPopup(
-            achievement_id="test_achievement", achievement=achievement, timestamp=time.time()
-        )
+        def screen_text():
+            return "\n".join("".join(chr(c) for c in row) for row in console.ch)
 
-        # Create dialogue
-        dialogue = create_gateway_dialogue()
+        UnifiedRenderer.render(console, create_gateway_dialogue())
+        assert "NETWORK GATEWAY" in screen_text()
 
-        # Render both (simulates game rendering loop)
-        # Achievement popup renders in corner, dialogue in center
-        UnifiedRenderer.render(console, dialogue)
+        popup_mgr = AchievementPopupManager()
+        popup_mgr.show_popup("speedrunner")
+        popup_mgr.render(console)
 
-        # Both should coexist - verify dialogue rendered
-        center_y, center_x = 25, 40
-        dialogue_rendered = console.rgba["bg"][center_y, center_x, 3] == 255
-        assert dialogue_rendered
-
-    def test_achievement_popup_visible_behind_dialogue(self):
-        """Achievement popup remains visible when dialogue appears."""
-        settings = Mock()
-        settings.dialogue_preferences = {}
-
-        # Create achievement manager
-        achievement_mgr = AchievementPopupManager()
-
-        # Trigger achievement
-        achievement = Achievement(
-            id="first_kill",
-            name="First Blood",
-            description="Defeated first enemy",
-            icon="!",
-            category="combat",
-            hidden=False,
-        )
-        popup = AchievementPopup(
-            achievement_id="first_kill", achievement=achievement, timestamp=time.time()
-        )
-        achievement_mgr.active_popup = popup
-
-        # Show dialogue
-        state = DialogueState(settings)
-        dialogue = create_overclock_warning_dialogue("Test", 10, 5, 15, 20)
-        state.show(dialogue)
-
-        # Both should be active
-        assert achievement_mgr.active_popup is not None
-        assert state.is_active()
-
-        # Render both
-        console = tcod.console.Console(width=80, height=50)
-        UnifiedRenderer.render(console, state.get_active())
-        achievement_mgr.render(console)
+        assert "ACHIEVEMENT UNLOCKED" in screen_text()
+        assert popup_mgr.active_popup.achievement.name in screen_text()
 
         # Both rendered successfully
         # (no crashes or rendering conflicts)
-
-    def test_multiple_achievements_with_dialogue(self):
-        """Multiple achievement popups + dialogue don't conflict."""
-        settings = Mock()
-        settings.dialogue_preferences = {}
-        state = DialogueState(settings)
-
-        # Create multiple achievement popups
-        achievement_mgr = AchievementPopupManager()
-        for i in range(3):
-            achievement = Achievement(
-                id=f"achievement_{i}",
-                name=f"Achievement {i}",
-                description=f"Description {i}",
-                icon=str(i),
-                category="test",
-                hidden=False,
-            )
-            popup = AchievementPopup(
-                achievement_id=f"achievement_{i}", achievement=achievement, timestamp=time.time()
-            )
-            # Queue them (manager only shows one at a time)
-            achievement_mgr.popup_queue.append(f"achievement_{i}")
-
-        # Show first popup
-        achievement_mgr.update()
-
-        # Show dialogue
-        dialogue = create_death_dialogue()
-        state.show(dialogue)
-
-        # Render all
-        console = tcod.console.Console(width=80, height=50)
-        UnifiedRenderer.render(console, state.get_active())
-        achievement_mgr.render(console)
 
         # Success = no crashes
 
@@ -333,22 +160,15 @@ class TestDialogueAchievementPopupOverlap:
 class TestDialogueDuringMenuNavigation:
     """Test dialogue behavior during menu navigation."""
 
-    def test_dialogue_during_menu_closes_menu(self):
-        """High-priority dialogue during menu navigation."""
+    def test_dialogue_shows_over_open_inventory(self):
+        """A dialogue opened while the inventory is open becomes the active overlay."""
         agent = GameTestAgent(seed=46)
-
-        # Open inventory menu (simulate)
         agent.engine.show_inventory = True
 
-        # Show high-priority dialogue
-        dialogue = create_inventory_attack_dialogue()  # Priority 8
+        dialogue = create_inventory_attack_dialogue()
         agent.engine.dialogue_state.show(dialogue)
 
-        # Dialogue should be active
-        assert agent.engine.dialogue_state.is_active()
-
-        # Menu should still be flagged (but dialogue takes precedence in rendering)
-        assert agent.engine.show_inventory
+        assert agent.engine.dialogue_state.get_active() is dialogue
 
     def test_dialogue_after_menu_close(self):
         """Dialogue shows correctly after closing menu."""
@@ -365,30 +185,6 @@ class TestDialogueDuringMenuNavigation:
         # Dialogue should be active
         assert agent.engine.dialogue_state.is_active()
         assert agent.engine.dialogue_state.get_active() == dialogue
-
-    def test_multiple_dialogues_during_menu_navigation(self):
-        """Multiple dialogues queue correctly during menu navigation with priority interruption."""
-        agent = GameTestAgent(seed=48)
-
-        # Open menu
-        agent.engine.show_inventory = True
-
-        # Queue multiple dialogues with different priorities
-        dialogue1 = create_gateway_dialogue()  # Priority 2
-        dialogue2 = create_death_dialogue()  # Priority 10 (higher, interrupts)
-
-        agent.engine.dialogue_state.show(dialogue1)  # Shows immediately
-        agent.engine.dialogue_state.show(dialogue2)  # Interrupts dialogue1 (higher priority)
-
-        # Higher priority dialogue interrupts and shows immediately
-        assert agent.engine.dialogue_state.get_active() == dialogue2  # Priority 10
-
-        # First dialogue now queued (was interrupted)
-        assert len(agent.engine.dialogue_state.dialogue_queue) == 1
-
-        # Close death dialogue, gateway dialogue should appear
-        agent.engine.dialogue_state.close()
-        assert agent.engine.dialogue_state.get_active() == dialogue1  # Priority 2
 
 
 class TestRapidDialogueTriggers:

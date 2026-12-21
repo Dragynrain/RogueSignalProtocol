@@ -15,6 +15,7 @@ import pytest
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 
+from rsp.entities.base import Position
 from tests.test_agent import GameTestAgent
 
 
@@ -22,39 +23,21 @@ class TestMovement:
     """Test player movement mechanics."""
 
     def test_player_can_move_in_all_directions(self):
-        """Player should be able to move in all 8 cardinal directions."""
+        """Player moves exactly one tile in each of the 8 directions."""
         agent = GameTestAgent(seed=42)
-        initial_pos = (agent.player.x, agent.player.y)
+        agent.engine.enemy_manager.enemies.clear()
+        cx, cy = agent.player.x, agent.player.y
+        # Open the 3x3 block around the start so every direction is walkable
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                agent.game_map.walls.discard((cx + dx, cy + dy))
 
-        # Test all 8 directions
-        directions = [
-            (0, -1),  # North
-            (1, -1),  # Northeast
-            (1, 0),  # East
-            (1, 1),  # Southeast
-            (0, 1),  # South
-            (-1, 1),  # Southwest
-            (-1, 0),  # West
-            (-1, -1),  # Northwest
-        ]
-
+        directions = [(0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1)]
         for dx, dy in directions:
-            # Move player
-            old_pos = (agent.player.x, agent.player.y)
+            agent.player.position = Position(cx, cy)
+            assert agent.move_player(dx, dy), f"move ({dx}, {dy}) was blocked"
+            assert (agent.player.x, agent.player.y) == (cx + dx, cy + dy), f"move ({dx}, {dy})"
 
-            # Try to move (may be blocked by walls in some directions)
-            # We just verify the game doesn't crash
-            try:
-                agent.move_player(dx, dy)
-                new_pos = (agent.player.x, agent.player.y)
-                # If position changed, verify it moved by at most 1 tile
-                if new_pos != old_pos:
-                    assert abs(new_pos[0] - old_pos[0]) <= 1
-                    assert abs(new_pos[1] - old_pos[1]) <= 1
-            except Exception as e:
-                pytest.fail(f"Movement in direction ({dx}, {dy}) caused exception: {e}")
-
-        # Player should still be alive
         agent.assert_alive()
 
     def test_player_movement_updates_position(self, agent_with_walkable_adjacent):
@@ -82,22 +65,20 @@ class TestMovement:
         raise AssertionError("Fixture failed to provide walkable adjacent tile")
 
     def test_movement_blocked_by_walls(self):
-        """Player cannot move through walls."""
+        """Player moves into an open tile but not into a wall."""
         agent = GameTestAgent(seed=42)
+        agent.engine.enemy_manager.enemies.clear()
+        x, y = agent.player.x, agent.player.y
 
-        player_x, player_y = agent.player.x, agent.player.y
+        # Open tile to the east: the move must succeed
+        agent.game_map.walls.discard((x + 1, y))
+        assert agent.move_player(1, 0)
+        assert (agent.player.x, agent.player.y) == (x + 1, y)
 
-        # Place a wall directly east of player for testing
-        wall_x, wall_y = player_x + 1, player_y
-        agent.game_map.walls.add((wall_x, wall_y))
-
-        # Try to move into the wall
-        old_pos = (player_x, player_y)
-        agent.move_player(1, 0)  # Try to move east (into wall)
-        new_pos = (agent.player.x, agent.player.y)
-
-        # Position should not have changed
-        assert old_pos == new_pos, "Player moved through a wall!"
+        # Wall to the east of the new position: the move must be refused
+        agent.game_map.walls.add((x + 2, y))
+        assert not agent.move_player(1, 0)
+        assert (agent.player.x, agent.player.y) == (x + 1, y), "Player moved through a wall!"
 
 
 class TestCombat:
@@ -140,49 +121,33 @@ class TestCombat:
         assert len(agent.enemies) < initial_enemy_count, "Dead enemy was not removed"
         assert enemy not in agent.enemies, "Dead enemy still in enemies list"
 
-    def test_player_takes_damage_on_death_check(self):
-        """Player can take damage and die."""
-        agent = GameTestAgent(seed=42)
-
-        # Reduce player to very low HP
-        agent.player.cpu = 5
-
-        # Deal lethal damage
-        agent.player.take_damage(10)
-
-        # Player should be dead
-        assert agent.player.cpu <= 0, "Player survived lethal damage"
-
 
 class TestFieldOfView:
     """Test FOV and visibility mechanics."""
 
     def test_fov_updates_on_movement(self, agent_with_walkable_adjacent):
-        """Field of view should update when player moves."""
-        agent = agent_with_walkable_adjacent
+        """Field of view follows the player when they move.
 
-        # Get initial visible tiles
+        Inside a small room one step can leave the visible set unchanged, so
+        walk up to 15 steps and require the set to change at some point.
+        """
+        agent = agent_with_walkable_adjacent
+        agent.engine.enemy_manager.enemies.clear()
         initial_visible = set(agent.engine.visible_tiles)
 
-        # Move player (guaranteed to work by fixture)
-        moved = False
-        for dx, dy in [(1, 0), (0, 1), (-1, 0), (0, -1)]:
-            if agent.move_player(dx, dy):
-                moved = True
+        changed = False
+        for _ in range(15):
+            for dx, dy in [(1, 0), (0, 1), (1, 1), (-1, 0), (0, -1)]:
+                if agent.move_player(dx, dy):
+                    break
+            else:
+                pytest.fail("player could not move")
+            visible = set(agent.engine.visible_tiles)
+            assert (agent.player.x, agent.player.y) in visible
+            if visible != initial_visible:
+                changed = True
                 break
-
-        # Fixture guarantees movement is possible
-        assert moved, "Fixture failed to provide walkable adjacent tile"
-
-        # Get new visible tiles
-        new_visible = set(agent.engine.visible_tiles)
-
-        # Visible tiles should have changed (unless in a perfectly symmetric area)
-        # At minimum, the set should not be identical
-        # Note: In rare cases they could be the same, but usually they differ
-        # We'll just check that FOV calculation ran without error
-        assert isinstance(new_visible, set), "FOV did not return a set"
-        assert len(new_visible) > 0, "FOV returned no visible tiles"
+        assert changed, "FOV never changed while walking 15 steps"
 
     def test_player_position_always_visible(self):
         """Player's current position should always be visible."""
@@ -194,34 +159,27 @@ class TestFieldOfView:
         ), f"Player position {player_pos} is not visible"
 
     def test_explored_tiles_persist(self):
-        """Tiles remain explored after leaving FOV."""
+        """Explored tiles grow as the player moves and are never forgotten."""
         agent = GameTestAgent(seed=42)
-
-        # Mark current visible tiles as explored
+        agent.engine.enemy_manager.enemies.clear()
         initial_explored = set(agent.game_map.explored_tiles)
 
-        # Move around to explore more tiles
+        moves = 0
         for _ in range(5):
             for dx, dy in [(1, 0), (0, 1), (-1, 0), (0, -1)]:
                 if agent.move_player(dx, dy):
+                    moves += 1
                     break
+        assert moves > 0, "player could not move at all"
 
-        # Explored tiles should have grown or stayed the same
         final_explored = set(agent.game_map.explored_tiles)
-        assert len(final_explored) >= len(
-            initial_explored
-        ), "Explored tiles decreased (should only grow)"
+        assert initial_explored <= final_explored, "previously explored tiles were forgotten"
+        assert (agent.player.x, agent.player.y) in final_explored
+        assert len(final_explored) > len(initial_explored), "moving explored nothing new"
 
 
 class TestGameState:
     """Test overall game state management."""
-
-    def test_engine_initializes_without_crash(self):
-        """Game engine should initialize in headless mode."""
-        agent = GameTestAgent(seed=42)
-        assert agent.engine is not None
-        assert agent.player is not None
-        assert agent.game_map is not None
 
     def test_turn_counter_increments(self):
         """Turn counter should increment when turns are processed."""
@@ -262,39 +220,9 @@ class TestGameState:
         assert isinstance(state["enemies"], list)
         assert isinstance(state["turn"], int)
 
-    def test_deterministic_with_seed(self):
-        """Same seed should produce same initial state."""
-        agent1 = GameTestAgent(seed=12345)
-        agent2 = GameTestAgent(seed=12345)
-
-        # Initial positions might vary due to level generation,
-        # but we can check that both engines initialized
-        assert agent1.player is not None
-        assert agent2.player is not None
-
-        # Both should be at turn 0
-        assert agent1.turn == agent2.turn
-
 
 class TestEnemyBehavior:
     """Test enemy AI and behavior."""
-
-    def test_enemies_exist_on_level(self):
-        """Level should spawn with enemies."""
-        agent = GameTestAgent(seed=42)
-
-        # There should be at least some enemies on the level
-        # (could be 0 in very rare cases, but usually not)
-        assert agent.enemies is not None
-        assert isinstance(agent.enemies, list)
-
-    def test_enemy_positions_valid(self):
-        """All enemies should have valid positions."""
-        agent = GameTestAgent(seed=42)
-
-        for enemy in agent.enemies:
-            assert 0 <= enemy.x < 80, f"Enemy x={enemy.x} out of bounds"
-            assert 0 <= enemy.y < 50, f"Enemy y={enemy.y} out of bounds"
 
     def test_get_enemy_at_position(self, agent_with_guaranteed_enemy):
         """get_enemy_at should find enemies at their positions."""

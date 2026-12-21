@@ -232,46 +232,33 @@ class TestVisibilityCheckHelper:
 
 
 class TestPatrolRestoreIntegration:
-    """Tests to verify patrol restoration works correctly after orphan removal."""
+    """GameTurnManager._restore_patrol returns a patrol enemy to its stored waypoint."""
 
-    def test_restore_patrol_still_works_after_code_removal(self):
-        """_restore_patrol in game_turn_manager.py still works correctly."""
-        from rsp.entities.base import EnemyMovement
+    def test_restore_patrol_returns_to_original_waypoint(self, basic_game_engine):
+        from tests.fixtures.real_game_data import create_real_enemy
 
-        # Test the core logic of _restore_patrol without creating actual Enemy
-        # This test verifies the algorithm works correctly
-        patrol_points = [Position(5, 5), Position(15, 15), Position(10, 20)]
-        patrol_index = 2
-        original_patrol_index = 1
-        movement_type = EnemyMovement.PATROL
+        engine = basic_game_engine
+        enemy = create_real_enemy("patrol", Position(10, 10))
+        enemy.patrol_points = [Position(5, 5), Position(15, 15), Position(10, 20)]
+        enemy.patrol_index = 1
 
-        # Simulate what _restore_patrol does
-        if movement_type == EnemyMovement.PATROL and patrol_points:
-            patrol_index = original_patrol_index
+        # Becoming hostile stores the waypoint; chasing moves the index on
+        enemy.make_hostile(engine.player.position)
+        assert enemy.original_patrol_index == 1
+        enemy.patrol_index = 2
 
-        # Should be restored to original index (1, not 2)
-        assert patrol_index == 1
+        engine.game_session.turn_manager._restore_patrol(enemy)
 
-    def test_original_patrol_index_stored_on_hostile(self):
-        """Verify original_patrol_index is stored when enemy goes hostile.
+        assert enemy.patrol_index == 1
 
-        This is a unit test for the patrol index storage behavior in make_hostile().
-        We test the logic directly without creating a full Enemy mock.
-        """
-        from rsp.entities.base import EnemyMovement, EnemyState
+    def test_restore_patrol_ignores_non_patrol_enemy(self, basic_game_engine):
+        from tests.fixtures.real_game_data import create_real_enemy
 
-        # Create a minimal mock enemy that has the key attributes
-        mock_enemy = MagicMock()
-        mock_enemy.type = "patrol"
-        mock_enemy.patrol_points = [Position(5, 5), Position(15, 15)]
-        mock_enemy.patrol_index = 2
-        mock_enemy.state = EnemyState.UNAWARE
-        mock_enemy.get_movement_type.return_value = EnemyMovement.PATROL
+        engine = basic_game_engine
+        enemy = create_real_enemy("bot", Position(10, 10))
+        enemy.patrol_index = 2
+        enemy.original_patrol_index = 0
 
-        # Simulate the make_hostile logic for storing patrol index
-        movement_type = mock_enemy.get_movement_type()
-        if movement_type == EnemyMovement.PATROL and mock_enemy.patrol_points:
-            mock_enemy.original_patrol_index = mock_enemy.patrol_index
+        engine.game_session.turn_manager._restore_patrol(enemy)
 
-        # Verify original_patrol_index was stored
-        assert mock_enemy.original_patrol_index == 2
+        assert enemy.patrol_index == 2

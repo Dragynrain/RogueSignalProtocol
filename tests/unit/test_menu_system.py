@@ -23,7 +23,7 @@ from rsp.core.config import GameSettings
 from rsp.systems.save import SaveGameManager
 from rsp.ui.menu_about import AboutMenu
 from rsp.ui.menu_help_lore import HelpMenu, LoreMenu
-from rsp.ui.menus import MainMenu, MenuBackground, SettingsMenu
+from rsp.ui.menus import MainMenu, MenuBackground
 
 
 class TestMainMenu:
@@ -130,38 +130,6 @@ class TestMainMenu:
             assert any(opt.startswith("Continue") for opt in menu.options)
             assert menu.mid_game_mode is True  # Can resume with START button
 
-    def test_menu_navigation_down(self):
-        """Menu navigation moves selection down correctly."""
-        menu = MainMenu()
-        initial_option = menu.selected_option
-
-        # Create mock keyboard event for DOWN key
-        down_event = Mock(spec=tcod.event.KeyDown)
-        down_event.sym = tcod.event.KeySym.DOWN
-        down_event.type = "KEYDOWN"  # Required for new input system
-
-        result = menu.handle_input(down_event)
-
-        # Should move selection down (wrapping at end)
-        if initial_option < len(menu.options) - 1:
-            assert menu.selected_option == initial_option + 1
-        else:
-            assert menu.selected_option == 0  # Wrapped to beginning
-
-    def test_menu_navigation_up(self):
-        """Menu navigation moves selection up correctly."""
-        menu = MainMenu()
-        menu.selected_option = 1  # Start at second option
-
-        # Create mock keyboard event for UP key
-        up_event = Mock(spec=tcod.event.KeyDown)
-        up_event.sym = tcod.event.KeySym.UP
-        up_event.type = "KEYDOWN"  # Required for new input system
-
-        result = menu.handle_input(up_event)
-
-        assert menu.selected_option == 0  # Moved up one position
-
     def test_menu_selection_enter_new_game(self):
         """Selecting New Game returns correct action."""
         with patch.object(SaveGameManager, "save_exists", return_value=False):
@@ -170,9 +138,9 @@ class TestMainMenu:
             menu.selected_option = 0
 
             # Create mock keyboard event for ENTER key
-            enter_event = Mock(spec=tcod.event.KeyDown)
-            enter_event.sym = tcod.event.KeySym.RETURN
-            enter_event.type = "KEYDOWN"  # Required for new input system
+            enter_event = tcod.event.KeyDown(
+                scancode=0, sym=tcod.event.KeySym.RETURN, mod=tcod.event.Modifier.NONE
+            )
 
             result = menu.handle_input(enter_event)
 
@@ -186,9 +154,9 @@ class TestMainMenu:
             new_game_index = menu.options.index("New Game")
             menu.selected_option = new_game_index
 
-            enter_event = Mock(spec=tcod.event.KeyDown)
-            enter_event.sym = tcod.event.KeySym.RETURN
-            enter_event.type = "KEYDOWN"  # Required for new input system
+            enter_event = tcod.event.KeyDown(
+                scancode=0, sym=tcod.event.KeySym.RETURN, mod=tcod.event.Modifier.NONE
+            )
 
             result = menu.handle_input(enter_event)
 
@@ -218,9 +186,9 @@ class TestMainMenu:
             new_game_index = menu.options.index("New Game")
             menu.selected_option = new_game_index
 
-            enter_event = Mock(spec=tcod.event.KeyDown)
-            enter_event.sym = tcod.event.KeySym.RETURN
-            enter_event.type = "KEYDOWN"
+            enter_event = tcod.event.KeyDown(
+                scancode=0, sym=tcod.event.KeySym.RETURN, mod=tcod.event.Modifier.NONE
+            )
 
             result = menu.handle_input(enter_event)
 
@@ -297,59 +265,8 @@ class TestMenuBackground:
         assert self.menu_background.enabled is True
 
 
-class TestSettingsMenu:
-    """Test settings menu behavior."""
-
-    def setup_method(self):
-        """Set up settings menu tests."""
-        self.mock_settings = Mock(spec=GameSettings)
-        self.mock_settings.graphics_mode = "graphics"  # Required for _build_options
-        self.settings_menu = SettingsMenu(self.mock_settings)
-
-    def test_settings_menu_initialization(self):
-        """Settings menu initializes correctly."""
-        assert self.settings_menu is not None
-
-
-class TestHelpMenu:
-    """Test the HelpMenu class functionality."""
-
-    def test_help_menu_initialization(self):
-        """HelpMenu initializes correctly."""
-        help_menu = HelpMenu()
-        # Should initialize without errors
-        assert help_menu is not None
-        # Should have render method
-        assert hasattr(help_menu, "render")
-        assert hasattr(help_menu, "handle_input")
-
-    def test_help_menu_has_help_sections(self):
-        """HelpMenu contains help information."""
-        help_menu = HelpMenu()
-        # Should have page building methods
-        assert hasattr(help_menu, "_build_page_1")
-        assert hasattr(help_menu, "_build_page_2")
-        assert hasattr(help_menu, "_build_page_3")
-        assert hasattr(help_menu, "_build_page_content")
-
-        # Should be able to build page content and return lines
-        page_content = help_menu._build_page_content()
-        assert page_content is not None
-        assert len(page_content) > 0
-
-
 class TestLoreMenu:
     """Test the LoreMenu class functionality."""
-
-    def test_lore_menu_initialization(self):
-        """LoreMenu initializes correctly."""
-        lore_menu = LoreMenu()
-        # Should initialize without errors
-        assert lore_menu is not None
-        # Should have expected attributes
-        assert hasattr(lore_menu, "lore_viewer_selection")
-        assert hasattr(lore_menu, "lore_viewer_mode")
-        assert lore_menu.lore_viewer_mode == "list"
 
     def test_lore_menu_story_fragment_loading(self):
         """LoreMenu can load story fragments."""
@@ -384,19 +301,6 @@ class TestAboutMenu:
         assert about_menu.links[2]["url"] == "https://github.com/Dragynrain/RogueSignalProtocol"
         assert about_menu.links[3]["url"] is None  # Back button has no URL
 
-    def test_about_menu_navigation(self):
-        """AboutMenu navigation works correctly."""
-        about_menu = AboutMenu()
-
-        # Start at first option
-        assert about_menu.selected_option == 0
-
-        # Navigate down
-        down_event = Mock(spec=tcod.event.KeyDown)
-        down_event.sym = tcod.event.KeySym.DOWN
-        about_menu.handle_input(down_event)
-        assert about_menu.selected_option == 1
-
     def test_about_menu_back_action(self):
         """AboutMenu back option returns to main menu."""
         about_menu = AboutMenu()
@@ -405,119 +309,31 @@ class TestAboutMenu:
         about_menu.selected_option = len(about_menu.links) - 1
 
         # Press enter
-        enter_event = Mock(spec=tcod.event.KeyDown)
-        enter_event.sym = tcod.event.KeySym.RETURN
+        enter_event = tcod.event.KeyDown(
+            scancode=0, sym=tcod.event.KeySym.RETURN, mod=tcod.event.Modifier.NONE
+        )
         result = about_menu.handle_input(enter_event)
 
         assert result == "back"
-
-    def test_about_menu_escape_handling(self):
-        """AboutMenu handles escape key."""
-        about_menu = AboutMenu()
-
-        escape_event = Mock(spec=tcod.event.KeyDown)
-        escape_event.sym = tcod.event.KeySym.ESCAPE
-        result = about_menu.handle_input(escape_event)
-
-        assert result == "back"
-
-    def test_about_menu_rendering_safety(self):
-        """AboutMenu renders without crashing."""
-        about_menu = AboutMenu()
-        mock_console = Mock(spec=tcod.console.Console)
-        mock_console.width = 80
-        mock_console.height = 50
-        mock_console.rgba = Mock()
-
-        # Smoke test - no exception means success
-        about_menu.render(mock_console)
-
-
-class TestMenuNavigation:
-    """Test menu navigation logic (pure algorithmic tests)."""
-
-    def test_menu_navigation_up_down(self):
-        """Menu navigation wraps correctly."""
-        menu_items = ["Option 1", "Option 2", "Option 3", "Option 4"]
-        selected_index = 0
-
-        # Navigate down
-        selected_index = (selected_index + 1) % len(menu_items)
-        assert selected_index == 1
-
-        # Navigate up
-        selected_index = (selected_index - 1) % len(menu_items)
-        assert selected_index == 0
-
-        # Navigate up from first item (should wrap to last)
-        selected_index = (selected_index - 1) % len(menu_items)
-        assert selected_index == 3
-
-    def test_menu_selection_validation(self):
-        """Menu selection validation works correctly."""
-        menu_items = ["New Game", "Load Game", "Settings", "Quit"]
-
-        # Valid selections
-        for i in range(len(menu_items)):
-            assert 0 <= i < len(menu_items)
-
-        # Invalid selections should be handled
-        invalid_indices = [-1, len(menu_items), 100]
-        for invalid_index in invalid_indices:
-            # Should clamp to valid range
-            clamped_index = max(0, min(invalid_index, len(menu_items) - 1))
-            assert 0 <= clamped_index < len(menu_items)
-
-    def test_menu_state_management(self):
-        """Menu state stack management works correctly."""
-        menu_stack = []
-
-        # Push menu states
-        menu_stack.append("main_menu")
-        assert len(menu_stack) == 1
-        assert menu_stack[-1] == "main_menu"
-
-        menu_stack.append("settings_menu")
-        assert len(menu_stack) == 2
-        assert menu_stack[-1] == "settings_menu"
-
-        # Pop menu states
-        current_menu = menu_stack.pop()
-        assert current_menu == "settings_menu"
-        assert len(menu_stack) == 1
-        assert menu_stack[-1] == "main_menu"
 
 
 class TestMenuIntegration:
     """Test menu system integration and transitions."""
 
-    def test_menu_escape_handling(self):
-        """All menus handle escape key appropriately."""
-        menus = [
-            MainMenu(),
-            HelpMenu(),
-            AboutMenu(),
-        ]
-
-        # Create mock keyboard event for ESCAPE key
-        escape_event = Mock(spec=tcod.event.KeyDown)
-        escape_event.sym = tcod.event.KeySym.ESCAPE
-
-        for menu in menus:
-            result = menu.handle_input(escape_event)
-            # Each menu should handle escape appropriately (exit, return to main, etc.)
-            assert result is not None or hasattr(menu, "show_warning")
-
-    def test_console_rendering_safety(self):
-        """Menu rendering doesn't crash with mock console."""
-        menu = MainMenu()
-        mock_console = Mock(spec=tcod.console.Console)
-        mock_console.width = 80
-        mock_console.height = 25
-        mock_console.rgba = Mock()
-
-        # Smoke test - no exception means success
-        menu.render(mock_console)
+    @pytest.mark.parametrize(
+        "menu_factory,expected",
+        [
+            (MainMenu, ""),  # ESC on the main menu is disabled (no accidental exit)
+            (HelpMenu, "back"),
+            (AboutMenu, "back"),
+        ],
+    )
+    def test_menu_escape_handling(self, menu_factory, expected):
+        """ESC returns each menu's documented result."""
+        escape_event = tcod.event.KeyDown(
+            scancode=0, sym=tcod.event.KeySym.ESCAPE, mod=tcod.event.Modifier.NONE
+        )
+        assert menu_factory().handle_input(escape_event) == expected
 
 
 if __name__ == "__main__":

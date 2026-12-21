@@ -6,11 +6,7 @@ Tests the AutoWalk class methods and state management without
 complex game engine setup.
 """
 
-import os
-import sys
 import unittest
-
-sys.path.append(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from rsp.entities.base import Position
 from rsp.utils.autowalk import AutoWalk
@@ -81,29 +77,51 @@ class TestAutoWalkState(unittest.TestCase):
         self.assertEqual(remaining[1], Position(3, 3))
 
 
-class TestAutoWalkPathManagement(unittest.TestCase):
-    """Test path management without full game setup."""
+class TestAutoWalkStepGuards(unittest.TestCase):
+    """Branches of get_next_move / check_stop_conditions that guard bad paths."""
 
     def setUp(self):
-        """Set up test fixtures."""
+        from types import SimpleNamespace
+
+        from rsp.core.config import GameConfig
+        from rsp.entities.player import Player
+        from rsp.level.map import GameMap
+
+        game_map = GameMap(GameConfig.MAP_WIDTH, GameConfig.MAP_HEIGHT)
+        game_map.walls.clear()
+        game_map.invalidate_transparency_cache()
+        self.engine = SimpleNamespace(game_map=game_map, player=Player(10, 10), enemies=[])
         self.autowalk = AutoWalk()
 
-    def test_path_storage(self):
-        """Test path can be stored and retrieved."""
-        test_path = [Position(1, 1), Position(2, 2), Position(3, 3)]
-        self.autowalk.path = test_path
-        self.autowalk.active = True
+    def test_get_next_move_at_end_of_path_stops_with_destination_reached(self):
+        self.assertTrue(self.autowalk.start(Position(10, 10), Position(12, 10), self.engine))
+        self.autowalk.current_step = len(self.autowalk.path)
 
-        self.assertEqual(len(self.autowalk.path), 3)
-        self.assertEqual(self.autowalk.path[0], Position(1, 1))
-        self.assertEqual(self.autowalk.path[-1], Position(3, 3))
+        self.assertIsNone(self.autowalk.get_next_move(self.engine))
+        self.assertFalse(self.autowalk.is_active())
+        self.assertEqual(self.autowalk.stop_reason, "Destination reached")
 
-    def test_destination_tracking(self):
-        """Test destination is stored."""
-        dest = Position(10, 10)
-        self.autowalk.destination = dest
+    def test_non_adjacent_next_step_stops_with_path_error(self):
+        self.assertTrue(self.autowalk.start(Position(10, 10), Position(15, 10), self.engine))
+        self.engine.player.position = Position(30, 30)  # player displaced off the path
 
-        self.assertEqual(self.autowalk.destination, dest)
+        self.assertIsNone(self.autowalk.get_next_move(self.engine))
+        self.assertFalse(self.autowalk.is_active())
+        self.assertIn("non-adjacent", self.autowalk.stop_reason)
+
+    def test_enemy_on_next_tile_blocks_path(self):
+        from rsp.entities.characters import Enemy
+
+        self.assertTrue(self.autowalk.start(Position(10, 10), Position(15, 10), self.engine))
+        enemy = Enemy(self.autowalk.path[0], "scanner")
+        # Keep the enemy out of sight so the visibility check does not fire first
+        self.engine.player.can_see_enemy = lambda e, m: False
+        self.engine.enemies.append(enemy)
+
+        should_stop, reason = self.autowalk.check_stop_conditions(self.engine)
+
+        self.assertTrue(should_stop)
+        self.assertEqual(reason, "Path blocked by enemy")
 
 
 if __name__ == "__main__":

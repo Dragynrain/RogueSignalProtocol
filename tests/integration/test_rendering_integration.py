@@ -2,20 +2,40 @@
 """
 Integration tests for rendering systems.
 Tests both graphics and glyph rendering modes with real game objects.
+
+GlyphsMapRenderer.render_map catches every exception so a bad frame does not
+crash the game. The autouse fixture below turns those reports into failures,
+and the tests check what was drawn rather than only that nothing raised.
 """
 
+import random
 import unittest
 from unittest.mock import Mock
 
+import pytest
 import tcod
 
 from rsp.core.config import GameConfig, GameSettings
 from rsp.core.engine import GameEngine
-from rsp.entities.base import Position
+from rsp.entities.base import EnemyState, Position
 from rsp.rendering.core import GameRenderer
 from rsp.rendering.glyphs import GlyphsMapRenderer
 from rsp.rendering.graphics import GraphicsMapRenderer
-from tests.fixtures.simple_fixtures import create_test_map, enemy, player
+from rsp.utils.unicode import GameGlyphs
+from tests.fixtures.simple_fixtures import create_test_map, player
+
+TILE = 32
+
+
+@pytest.fixture(autouse=True)
+def errors_fail_the_test(monkeypatch):
+    """Turn the renderers' non-fatal error reports into test failures."""
+    from rsp.core.errors import GameErrorHandler
+
+    def fail(error, context, user_message=None, fatal=False):
+        raise AssertionError(f"render error in {context}: {error!r}") from error
+
+    monkeypatch.setattr(GameErrorHandler, "handle_error", staticmethod(fail))
 
 
 def _tile_config():
@@ -26,75 +46,97 @@ def _tile_config():
         data = json.load(f)
     return {"glow": data["glow"], "overlays": data["overlays"], "moods": data["moods"]}
 
+
+def _mock_tile_manager():
+    tile_manager = Mock()
+    tile_manager.get_sprite_texture = Mock(return_value=Mock())
+    tile_manager.tile_width = TILE
+    tile_manager.tile_height = TILE
+    tile_manager.glow_margin = Mock(return_value=8)
+    tile_manager.tile_mappings = _tile_config()
+    tile_manager.mood = lambda name: _tile_config()["moods"][name]
+    return tile_manager
+
+
+def _mock_context():
+    context = Mock()
+    context.sdl_renderer = Mock()
+    context.console_render = Mock()
+    context.recommended_console_size = Mock(return_value=(1280, 800))
+    context.sdl_window.size = (1280, 800)
+    return context
+
+
+def _engine(mode):
+    """A seeded real engine with no enemies and the opening dialogue closed."""
+    random.seed(42)
+    settings = GameSettings()
+    settings.graphics_mode = mode
+    engine = GameEngine(sound_manager=Mock(), settings=settings)
+    if engine.dialogue_state.is_active():
+        engine.dialogue_state.close()
+    engine.enemy_manager.enemies.clear()
+    return engine
+
+
+def _console():
+    return tcod.console.Console(GameConfig.SCREEN_WIDTH, GameConfig.SCREEN_HEIGHT)
+
+
+def _row(console, y):
+    return "".join(chr(c) for c in console.ch[y])
+
+
+def _text(console):
+    return "\n".join(_row(console, y) for y in range(console.height))
+
+
+def _copy_dests(sdl_renderer):
+    """Every dest rect passed to renderer.copy, with its angle (None if unrotated)."""
+    out = []
+    for call in sdl_renderer.copy.call_args_list:
+        dest = call.kwargs.get("dest")
+        if dest is not None:
+            out.append((tuple(dest), call.kwargs.get("angle")))
+    return out
+
+
 class TestGraphicsRendererIntegration(unittest.TestCase):
     """Integration tests for GraphicsMapRenderer with real game objects."""
 
     def setUp(self):
-        """Set up test fixtures for graphics rendering."""
         self.settings = GameSettings()
         self.settings.graphics_mode = "graphics"
-
-        # Create mock tile manager
-        self.tile_manager = Mock()
-        self.tile_manager.get_sprite_texture = Mock(return_value=Mock())
-        self.tile_manager.tile_width = 32
-        self.tile_manager.tile_height = 32
-        self.tile_manager.glow_margin = Mock(return_value=8)
-        self.tile_manager.tile_mappings = _tile_config()
-        self.tile_manager.mood = lambda name: _tile_config()["moods"][name]
-
-        # Create mock SDL context
-        self.context = Mock()
-        self.sdl_renderer = Mock()
-        self.context.sdl_renderer = self.sdl_renderer
-        self.context.console_render = Mock()
-        self.context.recommended_console_size = Mock(return_value=(1280, 800))
-        self.context.sdl_window.size = (1280, 800)
-
-        # Create renderer
+        self.tile_manager = _mock_tile_manager()
+        self.context = _mock_context()
+        self.sdl_renderer = self.context.sdl_renderer
         self.renderer = GraphicsMapRenderer(
             tile_manager=self.tile_manager, context=self.context, settings=self.settings
         )
-
-        # Mock the helper methods extracted during refactoring
-        # These need to return tuples for unpacking
-        # Use None values to trigger fallback to default viewport dimensions (55x44)
+        # None falls back to the default viewport dimensions (55x44)
         self.renderer._get_tile_dimensions = Mock(return_value=(None, None))
         self.renderer._get_sdl_window_dimensions = Mock(return_value=(None, None))
+        self.engine = _engine("graphics")
 
-        # Create test game engine
-        mock_sound_manager = Mock()
-        self.engine = GameEngine(sound_manager=mock_sound_manager, settings=self.settings)
-
-    def test_graphics_renderer_initialization(self):
-        """Test that GraphicsMapRenderer initializes correctly."""
-        self.assertIsNotNone(self.renderer)
-        self.assertEqual(self.renderer.tile_manager, self.tile_manager)
-        self.assertEqual(self.renderer.context, self.context)
-        self.assertEqual(self.renderer.settings, self.settings)
+    def _player_rect(self):
+        camera = self.renderer._calculate_camera_offset(self.engine.player, self.engine)
+        sx, sy = self.renderer._world_to_console(self.engine.player.x, self.engine.player.y, camera)
+        return self.renderer._get_tile_rect(sx, sy)
 
     def test_should_use_graphics_returns_true_when_properly_configured(self):
-        """Test that _should_use_graphics returns True when all components are present."""
-        result = self.renderer._should_use_graphics()
-        self.assertTrue(
-            result, "Should use graphics when tile_manager, context, and sdl_renderer are present"
-        )
+        self.assertTrue(self.renderer._should_use_graphics())
 
     def test_should_use_graphics_returns_false_when_missing_components(self):
-        """Test that _should_use_graphics returns False when components are missing."""
-        # Test with no tile manager
         renderer_no_tm = GraphicsMapRenderer(
             tile_manager=None, context=self.context, settings=self.settings
         )
         self.assertFalse(renderer_no_tm._should_use_graphics())
 
-        # Test with no context
         renderer_no_ctx = GraphicsMapRenderer(
             tile_manager=self.tile_manager, context=None, settings=self.settings
         )
         self.assertFalse(renderer_no_ctx._should_use_graphics())
 
-        # Test with no SDL renderer
         mock_context_no_sdl = Mock()
         mock_context_no_sdl.sdl_renderer = None
         renderer_no_sdl = GraphicsMapRenderer(
@@ -103,500 +145,309 @@ class TestGraphicsRendererIntegration(unittest.TestCase):
         self.assertFalse(renderer_no_sdl._should_use_graphics())
 
     def test_world_to_console_coordinate_conversion(self):
-        """Test world coordinate to console coordinate conversion."""
-        camera_offset = Position(0, 0)
-
-        # Test basic conversion (note: console_y has +1 offset for status bar)
-        console_x, console_y = self.renderer._world_to_console(5, 5, camera_offset)
-        self.assertEqual(console_x, 5)
-        self.assertEqual(console_y, 6)  # +1 for status bar at row 0
-
-        # Test with camera offset
-        camera_offset = Position(10, 10)
-        console_x, console_y = self.renderer._world_to_console(15, 15, camera_offset)
-        self.assertEqual(console_x, 5)
-        self.assertEqual(console_y, 6)  # +1 for status bar at row 0
+        """Shared base-class conversion; row 0 is the status bar."""
+        self.assertEqual(self.renderer._world_to_console(5, 5, Position(0, 0)), (5, 6))
+        self.assertEqual(self.renderer._world_to_console(15, 15, Position(10, 10)), (5, 6))
 
     def test_is_in_viewport_boundary_checks(self):
-        """Test viewport boundary checking."""
         camera_offset = Position(0, 0)
-
-        # Test visible position
         self.assertTrue(self.renderer._is_in_viewport(10, 10, camera_offset))
-
-        # Test position outside viewport (negative)
         self.assertFalse(self.renderer._is_in_viewport(-1, -1, camera_offset))
-
-        # Test position outside viewport (beyond game area)
         self.assertFalse(self.renderer._is_in_viewport(1000, 1000, camera_offset))
 
-    def test_calculate_camera_offset_centers_on_player(self):
-        """Test that camera offset centers on player position."""
-        # Create player at specific position
-        test_player = player(x=50, y=50)
-
-        camera_offset = self.renderer._calculate_camera_offset(test_player)
-
-        # Camera should be offset to center player in viewport
-        # Uses viewport dimensions based on graphics mode with map boundary clamping
-        # When viewport is larger than map, camera offset is negative to center map in viewport
-        graphics_mode = self.renderer._get_graphics_mode()
-        viewport_width = GameConfig.VIEWPORT_WIDTH(graphics_mode)
-        viewport_height = GameConfig.VIEWPORT_HEIGHT(graphics_mode)
-
-        if viewport_width >= GameConfig.MAP_WIDTH:
-            expected_x = -(viewport_width - GameConfig.MAP_WIDTH) // 2
-        else:
-            expected_x = max(
-                0, min(GameConfig.MAP_WIDTH - viewport_width, test_player.x - viewport_width // 2)
-            )
-
-        if viewport_height >= GameConfig.MAP_HEIGHT:
-            expected_y = -(viewport_height - GameConfig.MAP_HEIGHT) // 2
-        else:
-            expected_y = max(
-                0,
-                min(GameConfig.MAP_HEIGHT - viewport_height, test_player.y - viewport_height // 2),
-            )
-
-        self.assertEqual(camera_offset.x, expected_x)
-        self.assertEqual(camera_offset.y, expected_y)
-
     def test_grid_to_pixel_conversion(self):
-        """Test grid coordinate to pixel coordinate conversion."""
-        tile_width = 32
-        tile_height = 32
-
-        # Test basic conversion
-        pixel_x, pixel_y = self.renderer._grid_to_pixel(5, 5)
-
-        self.assertEqual(pixel_x, 5 * tile_width)
-        self.assertEqual(pixel_y, 5 * tile_height)
+        self.assertEqual(self.renderer._grid_to_pixel(5, 5), (5 * TILE, 5 * TILE))
 
     def test_get_tile_rect_returns_correct_bounds(self):
-        """Test that _get_tile_rect returns correct rectangle bounds."""
-        tile_width = 32
-        tile_height = 32
+        self.assertEqual(self.renderer._get_tile_rect(5, 3), (5 * TILE, 3 * TILE, TILE, TILE))
 
-        rect = self.renderer._get_tile_rect(5, 5)
-
-        # Should return (x, y, width, height)
-        self.assertEqual(len(rect), 4)
-        self.assertEqual(rect[0], 5 * tile_width)
-        self.assertEqual(rect[1], 5 * tile_height)
-        self.assertEqual(rect[2], tile_width)
-        self.assertEqual(rect[3], tile_height)
-
-    def test_render_sprites_layer_calls_sdl_renderer(self):
-        """Test that render_sprites_layer calls SDL renderer methods."""
-        # This is the critical test that would have caught all the bugs!
-        # Should execute without raising exceptions
+    def test_render_sprites_layer_draws_player_sprite_at_player_tile(self):
         self.renderer.render_sprites_layer(self.engine)
 
-        # Should have called SDL renderer methods
-        self.assertTrue(
-            self.sdl_renderer.set_draw_color.called
-            or self.sdl_renderer.draw_color.called
-            or self.sdl_renderer.copy.called,
-            "SDL renderer should have been called",
-        )
+        dests = [dest for dest, _ in _copy_dests(self.sdl_renderer)]
+        self.assertIn(self._player_rect(), dests)
 
-    def test_render_overlay_layer_executes_without_error(self):
-        """Test that render_overlay_layer executes without error."""
-        # Add some vision overlays to test
-        from rsp.entities.base import EnemyState
+    def test_render_sprites_layer_draws_visible_enemy_at_its_tile(self):
+        enemy = self.engine.enemy_manager.spawn_enemy(Position(8, 4), "scanner")
+        self.assertTrue(self.engine.player.can_see_enemy(enemy, self.engine.game_map))
 
-        test_enemy = enemy("scanner", 15, 15)
-        test_enemy.state = EnemyState.HOSTILE
-        self.engine.enemies = [test_enemy]
+        self.renderer.render_sprites_layer(self.engine)
 
-        # Should execute without raising exceptions
+        camera = self.renderer._calculate_camera_offset(self.engine.player, self.engine)
+        rect = self.renderer._get_tile_rect(*self.renderer._world_to_console(8, 4, camera))
+        self.assertIn(rect, [dest for dest, _ in _copy_dests(self.sdl_renderer)])
+
+    def test_render_overlay_layer_draws_rotated_movement_arrows(self):
+        """One rotated arrow per predicted step, pointing the way the enemy moves."""
+        enemy = self.engine.enemy_manager.spawn_enemy(Position(8, 3), "scanner")
+        enemy.state = EnemyState.HOSTILE
+        path = [Position(8, 4), Position(9, 5), Position(9, 6)]
+        self.engine.get_enemy_next_positions = lambda e, n: path if e is enemy else []
+
         self.renderer.render_overlay_layer(self.engine)
 
-        # If we got here, the test passed
-        self.assertTrue(True)
-
+        angles = [angle for _, angle in _copy_dests(self.sdl_renderer) if angle is not None]
+        self.assertEqual(angles, [90.0, 45.0, 90.0])
 
     def test_get_pulse_intensity_returns_valid_range(self):
-        """Test that _get_pulse_intensity returns values in valid range."""
         intensity = self.renderer._get_pulse_intensity()
-
-        # Should return value between 0.0 and 1.0
         self.assertGreaterEqual(intensity, 0.0)
         self.assertLessEqual(intensity, 1.0)
-
 
 
 class TestGlyphsRendererIntegration(unittest.TestCase):
     """Integration tests for GlyphsMapRenderer with real game objects."""
 
     def setUp(self):
-        """Set up test fixtures for glyph rendering."""
         self.settings = GameSettings()
-        self.settings.graphics_mode = "classic"
-
-        # Create renderer
+        self.settings.graphics_mode = "glyph"
         self.renderer = GlyphsMapRenderer(settings=self.settings)
+        self.console = _console()
+        self.engine = _engine("glyph")
 
-        # Create test console
-        self.console = tcod.console.Console(GameConfig.SCREEN_WIDTH, GameConfig.SCREEN_HEIGHT)
-
-        # Create test game engine
-        mock_sound_manager = Mock()
-        self.engine = GameEngine(sound_manager=mock_sound_manager, settings=self.settings)
-
-    def test_glyphs_renderer_initialization(self):
-        """Test that GlyphsMapRenderer initializes correctly."""
-        self.assertIsNotNone(self.renderer)
-        self.assertEqual(self.renderer.settings, self.settings)
-
-    def test_should_use_graphics_returns_false_in_classic_mode(self):
-        """Test that _should_use_graphics returns False in classic mode."""
-        result = self.renderer._should_use_graphics()
-        self.assertFalse(result)
-
-    def test_world_to_console_coordinate_conversion(self):
-        """Test world coordinate to console coordinate conversion."""
-        camera_offset = Position(0, 0)
-
-        # Test basic conversion (note: console_y has +1 offset for status bar)
-        console_x, console_y = self.renderer._world_to_console(5, 5, camera_offset)
-        self.assertEqual(console_x, 5)
-        self.assertEqual(console_y, 6)  # +1 for status bar at row 0
-
-        # Test with camera offset
-        camera_offset = Position(10, 10)
-        console_x, console_y = self.renderer._world_to_console(15, 15, camera_offset)
-        self.assertEqual(console_x, 5)
-        self.assertEqual(console_y, 6)  # +1 for status bar at row 0
-
-    def test_is_in_viewport_boundary_checks(self):
-        """Test viewport boundary checking."""
-        camera_offset = Position(0, 0)
-
-        # Test visible position
-        self.assertTrue(self.renderer._is_in_viewport(10, 10, camera_offset))
-
-        # Test position outside viewport (negative)
-        self.assertFalse(self.renderer._is_in_viewport(-1, -1, camera_offset))
-
-        # Test position outside viewport (beyond game area)
-        self.assertFalse(self.renderer._is_in_viewport(1000, 1000, camera_offset))
+    def test_should_use_graphics_returns_false_in_glyph_mode(self):
+        self.assertFalse(self.renderer._should_use_graphics())
 
     def test_calculate_camera_offset_centers_on_player(self):
-        """Test that camera offset centers on player position."""
-        # Create player at specific position
-        test_player = player(x=50, y=50)
+        """Glyph viewport is 55x44 on a 50x50 map: x centres the map, y follows the player."""
+        self.assertEqual(GameConfig.VIEWPORT_WIDTH("glyph"), 55)
+        self.assertEqual(GameConfig.VIEWPORT_HEIGHT("glyph"), 44)
+        cases = {(25, 10): (-3, 0), (25, 25): (-3, 3), (25, 30): (-3, 6), (25, 49): (-3, 6)}
+        for (px, py), expected in cases.items():
+            offset = self.renderer._calculate_camera_offset(player(x=px, y=py))
+            self.assertEqual((offset.x, offset.y), expected, f"player at {(px, py)}")
 
-        camera_offset = self.renderer._calculate_camera_offset(test_player)
-
-        # Camera should be offset to center player in viewport
-        # GlyphsMapRenderer uses VIEWPORT_WIDTH/HEIGHT based on graphics mode
-        # When viewport is larger than map, camera offset is negative to center map in viewport
-        graphics_mode = self.renderer._get_graphics_mode()
-        viewport_width = GameConfig.VIEWPORT_WIDTH(graphics_mode)
-        viewport_height = GameConfig.VIEWPORT_HEIGHT(graphics_mode)
-
-        if viewport_width >= GameConfig.MAP_WIDTH:
-            expected_x = -(viewport_width - GameConfig.MAP_WIDTH) // 2
-        else:
-            expected_x = max(
-                0, min(GameConfig.MAP_WIDTH - viewport_width, test_player.x - viewport_width // 2)
-            )
-
-        if viewport_height >= GameConfig.MAP_HEIGHT:
-            expected_y = -(viewport_height - GameConfig.MAP_HEIGHT) // 2
-        else:
-            expected_y = max(
-                0,
-                min(GameConfig.MAP_HEIGHT - viewport_height, test_player.y - viewport_height // 2),
-            )
-
-        self.assertEqual(camera_offset.x, expected_x)
-        self.assertEqual(camera_offset.y, expected_y)
-
-    def test_render_map_executes_without_error(self):
-        """Test that render_map executes without error."""
-        # This is the critical test for glyph rendering!
+    def test_render_map_draws_player_and_terrain(self):
         self.renderer.render_map(self.console, self.engine)
 
-        # Should complete without raising exceptions
-        # Console should have some content rendered
-        self.assertIsNotNone(self.console)
+        camera = self.renderer._calculate_camera_offset(self.engine.player, self.engine)
+        px, py = self.renderer._world_to_console(self.engine.player.x, self.engine.player.y, camera)
+        self.assertEqual(chr(self.console.ch[py, px]), GameGlyphs.PLAYER)
+        wx, wy = self.renderer._world_to_console(1, 1, camera)
+        self.assertEqual(
+            chr(self.console.ch[wy, wx]),
+            self.renderer._get_smart_wall_character(self.engine.game_map, 1, 1),
+        )
 
     def test_get_smart_wall_character_returns_box_drawing_char(self):
-        """Test that _get_smart_wall_character returns valid box drawing character."""
-        # Create test map with walls
         test_map = create_test_map(20, 20)
-
-        # Add some walls to test (GameMap uses .walls set, not .tiles)
         for x in range(5, 10):
             test_map.walls.add((x, 5))
 
-        # Get wall character
         char = self.renderer._get_smart_wall_character(test_map, 7, 5)
 
-        # Should return a string (Unicode box-drawing character)
-        self.assertIsInstance(char, str)
-        # Should be a valid double-line box drawing character
         valid_chars = {"║", "═", "╔", "╗", "╚", "╝", "╠", "╣", "╦", "╩", "╬", "■"}
         self.assertIn(char, valid_chars)
 
-    def test_get_upgrade_color_returns_rgb_tuple(self):
-        """Test that _get_upgrade_color returns valid RGB tuple."""
-        color = self.renderer._get_upgrade_color("blue")
-
-        # Should return 3-tuple of ints
+    def _assert_rgb(self, color):
         self.assertEqual(len(color), 3)
         for component in color:
             self.assertIsInstance(component, int)
             self.assertGreaterEqual(component, 0)
             self.assertLessEqual(component, 255)
+
+    def test_get_upgrade_color_returns_rgb_tuple(self):
+        self._assert_rgb(self.renderer._get_upgrade_color("blue"))
 
     def test_get_story_fragment_color_returns_rgb_tuple(self):
-        """Test that _get_story_fragment_color returns valid RGB tuple."""
-        color = self.renderer._get_story_fragment_color(100)
-
-        # Should return 3-tuple of ints
-        self.assertEqual(len(color), 3)
-        for component in color:
-            self.assertIsInstance(component, int)
-            self.assertGreaterEqual(component, 0)
-            self.assertLessEqual(component, 255)
+        self._assert_rgb(self.renderer._get_story_fragment_color(100))
 
     def test_get_player_color_returns_rgb_tuple(self):
-        """Test that _get_player_color returns valid RGB tuple."""
-        test_player = player(10, 10)
-        color = self.renderer._get_player_color(test_player)
+        self._assert_rgb(self.renderer._get_player_color(player(10, 10)))
 
-        # Should return 3-tuple of ints
-        self.assertEqual(len(color), 3)
-        for component in color:
-            self.assertIsInstance(component, int)
-            self.assertGreaterEqual(component, 0)
-            self.assertLessEqual(component, 255)
-
-    def test_safely_overlay_tile_does_not_crash(self):
-        """Test that _safely_overlay_tile handles boundaries correctly."""
-        # Test valid position
+    def test_safely_overlay_tile_sets_background_and_ignores_blank_cells(self):
+        self.console.print(5, 5, "x")
         self.renderer._safely_overlay_tile(self.console, 5, 5, (255, 0, 0))
+        self.assertEqual(tuple(self.console.bg[5, 5]), (255, 0, 0))
+        self.assertEqual(chr(self.console.ch[5, 5]), "x")
 
-        # Test boundary positions (should not crash)
-        self.renderer._safely_overlay_tile(self.console, 0, 0, (255, 0, 0))
-        # Game area height = SCREEN_HEIGHT - PANEL_HEIGHT
-        game_area_height = GameConfig.SCREEN_HEIGHT - GameConfig.PANEL_HEIGHT
-        self.renderer._safely_overlay_tile(
-            self.console, GameConfig.GAME_AREA_WIDTH() - 1, game_area_height - 1, (255, 0, 0)
-        )
+        # Fog of war (blank cell) keeps its background
+        before = tuple(self.console.bg[6, 6])
+        self.renderer._safely_overlay_tile(self.console, 6, 6, (255, 0, 0))
+        self.assertEqual(tuple(self.console.bg[6, 6]), before)
+
+        # Out of bounds is ignored
+        self.renderer._safely_overlay_tile(self.console, 500, 500, (255, 0, 0))
 
 
 class TestGameRendererIntegration(unittest.TestCase):
     """Integration tests for GameRenderer orchestration."""
 
     def setUp(self):
-        """Set up test fixtures for GameRenderer."""
-        self.settings = GameSettings()
+        self.tile_manager = _mock_tile_manager()
+        self.context = _mock_context()
+        self.sdl_renderer = self.context.sdl_renderer
+        self.console = _console()
 
-        # Create mock tile manager
-        self.tile_manager = Mock()
-        self.tile_manager.get_sprite_texture = Mock(return_value=Mock())
-        self.tile_manager.tile_width = 32
-        self.tile_manager.tile_height = 32
-        self.tile_manager.glow_margin = Mock(return_value=8)
-        self.tile_manager.tile_mappings = _tile_config()
-        self.tile_manager.mood = lambda name: _tile_config()["moods"][name]
-
-        # Create mock SDL context
-        self.context = Mock()
-        self.sdl_renderer = Mock()
-        self.context.sdl_renderer = self.sdl_renderer
-        self.context.console_render = Mock()
-        self.context.recommended_console_size = Mock(return_value=(1280, 800))
-        self.context.sdl_window.size = (1280, 800)
-
-        # Create console
-        self.console = tcod.console.Console(GameConfig.SCREEN_WIDTH, GameConfig.SCREEN_HEIGHT)
-
-        # Create test game engine
-        mock_sound_manager = Mock()
-        self.engine = GameEngine(sound_manager=mock_sound_manager, settings=self.settings)
-
-    def test_game_renderer_initialization_with_graphics_mode(self):
-        """Test GameRenderer initializes correctly in graphics mode."""
-        self.settings.graphics_mode = "graphics"
-
+    def _graphics_renderer(self, engine):
         renderer = GameRenderer(
-            settings=self.settings, tile_manager=self.tile_manager, context=self.context
+            settings=engine.settings, tile_manager=self.tile_manager, context=self.context
         )
-
-        self.assertIsNotNone(renderer)
-        self.assertIsNotNone(renderer.glyphs_renderer)
-        self.assertIsNotNone(renderer.graphics_renderer)
-        self.assertIsNotNone(renderer.ui_renderer)
-
-    def test_game_renderer_initialization_with_classic_mode(self):
-        """Test GameRenderer initializes correctly in classic mode."""
-        self.settings.graphics_mode = "classic"
-
-        renderer = GameRenderer(settings=self.settings)
-
-        self.assertIsNotNone(renderer)
-        self.assertIsNotNone(renderer.glyphs_renderer)
-        self.assertIsNotNone(renderer.ui_renderer)
-
-    def test_render_game_in_classic_mode_executes_without_error(self):
-        """Test render_game executes without error in classic mode."""
-        self.settings.graphics_mode = "classic"
-        renderer = GameRenderer(settings=self.settings)
-
-        # Should execute without raising exceptions
-        renderer.render_game(self.console, self.engine)
-
-        # Console should have content
-        self.assertIsNotNone(self.console)
-
-    def test_render_game_in_graphics_mode_executes_without_error(self):
-        """Test render_game executes without error in graphics mode."""
-        self.settings.graphics_mode = "graphics"
-
-        # Create a larger console to avoid index out of bounds
-        large_console = tcod.console.Console(100, 100)
-
-        renderer = GameRenderer(
-            settings=self.settings, tile_manager=self.tile_manager, context=self.context
-        )
-
-        # Mock the helper methods on the graphics renderer (created internally)
-        # These need to return tuples for unpacking
-        # Use None values to trigger fallback to default viewport dimensions (55x44)
         renderer.graphics_renderer._get_tile_dimensions = Mock(return_value=(None, None))
         renderer.graphics_renderer._get_sdl_window_dimensions = Mock(return_value=(None, None))
+        return renderer
 
-        # Should execute without raising exceptions
-        renderer.render_game(large_console, self.engine, context=self.context)
+    def test_game_renderer_has_graphics_renderer_in_graphics_mode(self):
+        engine = _engine("graphics")
+        renderer = self._graphics_renderer(engine)
+        self.assertTrue(renderer._is_graphics_mode_available())
+        self.assertIsNotNone(renderer.graphics_renderer)
 
-        # Should have called SDL renderer
-        self.assertTrue(self.sdl_renderer.set_draw_color.called or self.sdl_renderer.clear.called)
+    def test_render_game_in_glyph_mode_draws_map_and_status_bar(self):
+        engine = _engine("glyph")
+        renderer = GameRenderer(settings=engine.settings)
+
+        renderer.render_game(self.console, engine)
+
+        self.assertIn("CPU:", _row(self.console, 0))
+        self.assertIn(GameGlyphs.PLAYER, _text(self.console))
+        self.sdl_renderer.present.assert_not_called()
+
+    def test_graphics_main_screen_alpha_mask(self):
+        """Viewport transparent so sprites show; status bar, panel and log opaque."""
+        engine = _engine("graphics")
+        renderer = self._graphics_renderer(engine)
+
+        renderer.render_game(self.console, engine, context=self.context)
+
+        alpha = self.console.rgba["bg"][:, :, 3]
+        panel_y = GameConfig.PANEL_Y()
+        log_x = GameConfig.GAME_AREA_WIDTH()
+        self.assertTrue((alpha[1:panel_y, :log_x] == 0).all(), "map viewport must be see-through")
+        self.assertTrue((alpha[0, :] == 255).all(), "status bar row")
+        self.assertTrue((alpha[panel_y:, :] == 255).all(), "bottom panel")
+        self.assertTrue((alpha[:panel_y, log_x:] == 255).all(), "info panel and log")
+        self.context.console_render.render.assert_called_once_with(self.console)
+        self.sdl_renderer.present.assert_called_once()
+
+    def test_graphics_main_screen_draws_sprites_under_the_console(self):
+        engine = _engine("graphics")
+        renderer = self._graphics_renderer(engine)
+        console_texture = self.context.console_render.render.return_value
+
+        renderer.render_game(self.console, engine, context=self.context)
+
+        copies = [call.args[0] for call in self.sdl_renderer.copy.call_args_list if call.args]
+        self.assertIn(console_texture, copies)
+        dest_calls = [c for c in self.sdl_renderer.copy.call_args_list if "dest" in c.kwargs]
+        self.assertTrue(dest_calls, "sprites were drawn")
+        first_console = self.sdl_renderer.copy.call_args_list.index(
+            next(c for c in self.sdl_renderer.copy.call_args_list if c.args == (console_texture,))
+        )
+        first_sprite = self.sdl_renderer.copy.call_args_list.index(dest_calls[0])
+        self.assertLess(first_sprite, first_console, "sprites go under the console")
+
+    def test_switching_modes_on_the_same_engine(self):
+        """glyph -> graphics -> glyph: each frame uses that mode's pipeline."""
+        engine = _engine("glyph")
+        renderer = self._graphics_renderer(engine)
+
+        renderer.render_game(self.console, engine, context=self.context)
+        self.assertIn(GameGlyphs.PLAYER, _text(self.console))
+        self.sdl_renderer.present.assert_not_called()
+
+        engine.settings.graphics_mode = "graphics"
+        renderer.render_game(self.console, engine, context=self.context)
+        self.assertNotIn(GameGlyphs.PLAYER, _text(self.console), "sprites replace glyphs")
+        self.assertEqual(self.console.rgba["bg"][10, 10, 3], 0)
+        self.sdl_renderer.present.assert_called_once()
+
+        engine.settings.graphics_mode = "glyph"
+        renderer.render_game(self.console, engine, context=self.context)
+        self.assertIn(GameGlyphs.PLAYER, _text(self.console))
+        self.assertTrue((self.console.rgba["bg"][:, :, 3] == 255).all(), "glyph frame is opaque")
+        self.sdl_renderer.present.assert_called_once()
+
+    def test_graphics_overlay_screen_is_opaque_and_presented(self):
+        """Inventory in graphics mode covers the map: no transparency, one present."""
+        engine = _engine("graphics")
+        engine.show_inventory = True
+        renderer = self._graphics_renderer(engine)
+
+        renderer.render_game(self.console, engine, context=self.context)
+
+        self.assertIn("INVENTORY SYSTEM", _text(self.console))
+        self.assertTrue((self.console.rgba["bg"][:, :, 3] == 255).all())
+        console_texture = self.context.console_render.render.return_value
+        self.sdl_renderer.copy.assert_called_with(console_texture)
+        self.sdl_renderer.present.assert_called_once()
+
+    def test_graphics_help_draws_its_sprites(self):
+        engine = _engine("graphics")
+        engine.show_help = True
+        renderer = self._graphics_renderer(engine)
+
+        renderer.render_game(self.console, engine, context=self.context)
+
+        self.assertIn("MAP SYMBOLS", _text(self.console))
+        sprite_copies = [c for c in self.sdl_renderer.copy.call_args_list if "dest" in c.kwargs]
+        self.assertTrue(sprite_copies, "help page sprites were drawn")
+        self.sdl_renderer.present.assert_called_once()
+
+    def test_dialogue_drawn_over_main_screen_and_overlays(self):
+        engine = _engine("glyph")
+        from rsp.ui.dialogue import create_gateway_dialogue
+
+        dialogue = create_gateway_dialogue()
+        engine.dialogue_state.show(dialogue)
+        renderer = GameRenderer(settings=engine.settings)
+
+        renderer.render_game(self.console, engine)
+        self.assertIn(dialogue.title, _text(self.console))
+
+        engine.show_inventory = True
+        console = _console()
+        renderer.render_game(console, engine)
+        self.assertIn(dialogue.title, _text(console))
 
     def test_render_game_with_inventory_screen(self):
-        """Test render_game handles inventory screen overlay."""
-        renderer = GameRenderer(settings=self.settings)
-
-        # Show inventory
-        self.engine.show_inventory = True
-
-        # Should execute without error
-        renderer.render_game(self.console, self.engine)
-
-        # Console should be cleared for overlay
-        self.assertIsNotNone(self.console)
+        engine = _engine("glyph")
+        engine.show_inventory = True
+        GameRenderer(settings=engine.settings).render_game(self.console, engine)
+        self.assertIn("INVENTORY SYSTEM", _text(self.console))
 
     def test_render_game_with_help_screen(self):
-        """Test render_game handles help screen overlay."""
-        renderer = GameRenderer(
-            settings=self.settings, tile_manager=self.tile_manager, context=self.context
-        )
+        engine = _engine("glyph")
+        engine.show_help = True
+        GameRenderer(settings=engine.settings).render_game(self.console, engine)
+        self.assertIn("HELP (Page 1/", _text(self.console))
 
-        # Show help
-        self.engine.show_help = True
+    def _render_lore(self, mode, discovered):
+        # Fragment progress persists in the shared data dir, so set it explicitly
+        engine = _engine("glyph")
+        engine.show_lore_viewer = True
+        engine.lore_viewer_mode = mode
+        engine.lore_viewer_selection = 0
+        renderer = GameRenderer(settings=engine.settings)
+        lore_menu = renderer._get_or_create_lore_menu()
+        lore_menu._load_story_fragments()
+        lore_menu.story_fragment_manager.discovered_fragments = list(discovered)
+        renderer.render_game(self.console, engine)
+        return _text(self.console)
 
-        # Should execute without error
-        renderer.render_game(self.console, self.engine)
+    def test_render_game_with_lore_viewer_list(self):
+        self.assertIn("RECOVERED DATA FRAGMENTS", self._render_lore("list", []))
 
-        # Console should be cleared for overlay
-        self.assertIsNotNone(self.console)
-
-    def test_render_game_with_lore_viewer(self):
-        """Test render_game handles lore viewer overlay."""
-        renderer = GameRenderer(settings=self.settings)
-
-        # Show lore viewer in reading mode
-        self.engine.show_lore_viewer = True
-        self.engine.lore_viewer_mode = "reading"
-        self.engine.lore_viewer_selection = 0
-
-        # Should execute without error
-        renderer.render_game(self.console, self.engine)
-
-        # Console should be cleared for overlay
-        self.assertIsNotNone(self.console)
+    def test_render_game_with_lore_viewer_reading(self):
+        self.assertIn("DATA FRAGMENT #1", self._render_lore("reading", [0]))
 
 
 class TestRenderingErrorConditions(unittest.TestCase):
-    """Tests for error conditions and edge cases in rendering."""
+    """Edge cases that must render without a reported error."""
 
-    def test_graphics_renderer_handles_missing_tile_manager_gracefully(self):
-        """Test that GraphicsMapRenderer handles missing tile manager gracefully."""
-        settings = GameSettings()
-        settings.graphics_mode = "graphics"
+    def test_render_with_no_enemies(self):
+        engine = _engine("glyph")
+        console = _console()
+        GameRenderer(settings=engine.settings).render_game(console, engine)
+        self.assertIn(GameGlyphs.PLAYER, _text(console))
 
-        renderer = GraphicsMapRenderer(tile_manager=None, context=None, settings=settings)
-
-        # Should not crash on initialization
-        self.assertIsNotNone(renderer)
-
-        # Should return False for _should_use_graphics
-        self.assertFalse(renderer._should_use_graphics())
-
-    def test_graphics_renderer_handles_missing_context_gracefully(self):
-        """Test that GraphicsMapRenderer handles missing context gracefully."""
-        settings = GameSettings()
-        settings.graphics_mode = "graphics"
-
-        tile_manager = Mock()
-        renderer = GraphicsMapRenderer(tile_manager=tile_manager, context=None, settings=settings)
-
-        # Should not crash on initialization
-        self.assertIsNotNone(renderer)
-
-        # Should return False for _should_use_graphics
-        self.assertFalse(renderer._should_use_graphics())
-
-    def test_glyphs_renderer_handles_none_settings(self):
-        """Test that GlyphsMapRenderer handles None settings gracefully."""
-        renderer = GlyphsMapRenderer(settings=None)
-
-        # Should not crash on initialization
-        self.assertIsNotNone(renderer)
-
-    def test_game_renderer_handles_none_settings(self):
-        """Test that GameRenderer handles None settings gracefully."""
-        renderer = GameRenderer(settings=None)
-
-        # Should not crash on initialization
-        self.assertIsNotNone(renderer)
-
-    def test_render_with_empty_game_state(self):
-        """Test rendering with empty game state."""
-        renderer = GameRenderer(settings=GameSettings())
-        console = tcod.console.Console(GameConfig.SCREEN_WIDTH, GameConfig.SCREEN_HEIGHT)
-
-        # Create minimal game engine
-        mock_sound_manager = Mock()
-        engine = GameEngine(sound_manager=mock_sound_manager, settings=GameSettings())
-
-        # Clear enemies
-        engine.enemies = []
-
-        # Should not crash
-        renderer.render_game(console, engine)
-
-    def test_render_with_out_of_bounds_entities(self):
-        """Test rendering handles entities outside map bounds."""
-        renderer = GlyphsMapRenderer(settings=GameSettings())
-        console = tcod.console.Console(GameConfig.SCREEN_WIDTH, GameConfig.SCREEN_HEIGHT)
-
-        # Create game with out-of-bounds entities
-        mock_sound_manager = Mock()
-        engine = GameEngine(sound_manager=mock_sound_manager, settings=GameSettings())
-
-        # Move player way out of bounds
+    def test_render_with_player_out_of_bounds(self):
+        """An off-map player is skipped (logged), not drawn and not an error."""
+        engine = _engine("glyph")
         engine.player.x = -1000
         engine.player.y = -1000
+        console = _console()
 
-        # Should not crash
-        renderer.render_map(console, engine)
+        GlyphsMapRenderer(settings=engine.settings).render_map(console, engine)
 
-
-if __name__ == "__main__":
-    unittest.main()
+        self.assertNotIn(GameGlyphs.PLAYER, _text(console))

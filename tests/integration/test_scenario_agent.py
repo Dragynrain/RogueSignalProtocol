@@ -60,12 +60,13 @@ class TestGameplayScenarios:
         """
         agent = GameTestAgent(seed=42)
 
-        # Spawn an unaware enemy
+        # Spawn an unaware enemy tough enough to survive one bump attack
         enemy = agent.spawn_enemy("bot", agent.player.x + 1, agent.player.y)
+        enemy.max_cpu = 100
+        enemy.cpu = 100
 
         from rsp.entities.base import EnemyState
 
-        # Should start unaware
         assert (
             enemy.state == EnemyState.UNAWARE
         ), f"Enemy started as {enemy.state.name}, expected UNAWARE"
@@ -73,141 +74,83 @@ class TestGameplayScenarios:
         # Attack it
         agent.move_player(1, 0)
 
-        # Should now be hostile (if it survived)
-        if enemy in agent.enemies:
-            assert (
-                enemy.state == EnemyState.HOSTILE
-            ), f"Enemy is {enemy.state.name} after attack, expected HOSTILE"
-            print("\n=== Enemy State Transition ===")
-            print("Transition: UNAWARE -> HOSTILE after taking damage")
-            print(f"Enemy HP: {enemy.cpu}/{enemy.max_cpu}")
+        assert enemy in agent.enemies, "Enemy should survive one hit"
+        assert enemy.cpu < 100, "Bump attack should damage the enemy"
+        assert (
+            enemy.state == EnemyState.HOSTILE
+        ), f"Enemy is {enemy.state.name} after attack, expected HOSTILE"
 
     def test_scenario_turn_advancement(self):
         """
-        Scenario: Waiting should advance turn counter and process game state.
+        Scenario: Waiting advances the turn counter and cools the player.
         """
+        from rsp.core.config import GameBalance
+
         agent = GameTestAgent(seed=42)
+        agent.engine.enemies = []
+        agent.player.heat = 20
 
         initial_turn = agent.turn
-        initial_heat = agent.player.heat
 
-        # Wait 5 turns
         agent.wait(5)
 
-        # Turn should have advanced
         assert (
             agent.turn == initial_turn + 5
         ), f"Turn counter should be {initial_turn + 5}, got {agent.turn}"
-
-        # Heat should have decreased (passive cooling)
-        # Note: This depends on your game's cooling rate
-        final_heat = agent.player.heat
-
-        print("\n=== Turn Processing ===")
-        print(f"Turns: {initial_turn} -> {agent.turn}")
-        print(f"Heat: {initial_heat} -> {final_heat} (change: {final_heat - initial_heat})")
+        assert agent.player.heat == 20 - 5 * GameBalance.HEAT_REDUCTION_NORMAL
 
     def test_scenario_gateway_progression(self, agent_with_guaranteed_gateway):
         """
-        Scenario: Reaching gateway should allow level progression.
-
-        Tests that the win condition is reachable.
+        Scenario: Walking to the gateway and confirming moves to the next level.
         """
         agent = agent_with_guaranteed_gateway
+        agent.engine.enemies = []
 
-        # Fixture guarantees gateway exists
         assert agent.game_map.gateway is not None, "Fixture failed to provide gateway"
-
-        initial_level = agent.engine.level
+        assert agent.engine.level == 1
         gateway_x = agent.game_map.gateway.x
         gateway_y = agent.game_map.gateway.y
 
-        print("\n=== Gateway Test ===")
-        print(f"Current level: {initial_level}")
-        print(f"Player at: ({agent.player.x}, {agent.player.y})")
-        print(f"Gateway at: ({gateway_x}, {gateway_y})")
+        agent.move_to(gateway_x, gateway_y, max_steps=500)
 
-        # Move to gateway
-        reached = agent.move_to(gateway_x, gateway_y, max_steps=500)
+        assert (agent.player.x, agent.player.y) == (gateway_x, gateway_y), "Should reach gateway"
+        dialogue = agent.engine.dialogue_state.get_active()
+        assert dialogue is not None and "GATEWAY" in dialogue.title
 
-        if reached:
-            distance = abs(agent.player.x - gateway_x) + abs(agent.player.y - gateway_y)
-            print(f"Reached gateway: {distance == 0}")
-            print(f"Distance to gateway: {distance}")
-            assert distance == 0, "Should be exactly on gateway"
+        agent.engine.input_handler.dialogue_manager.handle_confirm()
+
+        assert agent.engine.level == 2, "Confirming the gateway should load level 2"
+        assert agent.engine.game_over is False
 
     def test_scenario_enemy_does_not_attack_through_walls(self):
         """
-        Scenario: Enemies should not be able to attack through walls.
+        Scenario: A hostile enemy cannot reach a player sealed in by walls.
 
-        Tests collision detection. Creates a full wall barrier to ensure
-        enemy cannot path around.
+        The player is boxed in on all 8 sides. Without the wall check the bot
+        walks into the ring and attacks within 5 turns.
         """
-        agent = GameTestAgent(seed=42)
+        from rsp.entities.base import EnemyState, Position
 
-        # Get player position
+        agent = GameTestAgent(seed=42)
         player_x, player_y = agent.player.x, agent.player.y
 
-        # Create a vertical wall barrier east of player (3 tiles tall)
-        # This prevents enemy from pathfinding around
-        wall_x = player_x + 1
-        for dy in range(-1, 2):
-            agent.game_map.walls.add((wall_x, player_y + dy))
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                if dx or dy:
+                    agent.game_map.walls.add((player_x + dx, player_y + dy))
 
-        # Spawn enemy on the other side of the wall
         enemy_x, enemy_y = player_x + 2, player_y
-
-        # Make sure enemy position is clear
         agent.game_map.walls.discard((enemy_x, enemy_y))
-
         enemy = agent.spawn_enemy("bot", enemy_x, enemy_y)
+        enemy.state = EnemyState.HOSTILE
+        enemy.last_seen_player = Position(player_x, player_y)
 
         initial_hp = agent.player.cpu
 
-        # Process several turns - enemy shouldn't be able to attack through wall
         agent.wait(5)
 
-        # Player HP should be unchanged
+        assert not enemy.position.is_adjacent_to(agent.player.position), "Enemy got through walls"
         assert agent.player.cpu == initial_hp, "Player took damage from enemy through wall!"
-
-        print("\n=== Wall Collision Test ===")
-        print(f"Enemy at ({enemy_x}, {enemy_y})")
-        print(f"Wall barrier at x={wall_x}")
-        print(f"Player at ({player_x}, {player_y})")
-        print(f"Player HP: {agent.player.cpu} (unchanged)")
-
-    def test_scenario_multiple_enemies_same_tile(self):
-        """
-        Scenario: Multiple enemies should not occupy the same tile.
-
-        Tests spawn collision.
-        """
-        agent = GameTestAgent(seed=42)
-
-        # Spawn enemy at a position
-        spawn_x = agent.player.x + 5
-        spawn_y = agent.player.y + 5
-
-        enemy1 = agent.spawn_enemy("bot", spawn_x, spawn_y)
-
-        # Try to spawn another at same position
-        enemy2 = agent.spawn_enemy("scanner", spawn_x, spawn_y)
-
-        # Both exist but should not overlap (unless we allow it)
-        assert enemy1 in agent.enemies
-        assert enemy2 in agent.enemies
-
-        # Check positions
-        pos1 = (enemy1.x, enemy1.y)
-        pos2 = (enemy2.x, enemy2.y)
-
-        print("\n=== Multi-Spawn Test ===")
-        print(f"Enemy 1 at: {pos1}")
-        print(f"Enemy 2 at: {pos2}")
-        print(f"Same position: {pos1 == pos2}")
-
-        # Note: This test documents current behavior
-        # If you want to prevent stacking, you'd assert pos1 != pos2
 
 
 if __name__ == "__main__":

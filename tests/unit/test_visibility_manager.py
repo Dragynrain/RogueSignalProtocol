@@ -478,3 +478,55 @@ class TestComputeFOVSet:
         result = vm._compute_fov_set(x=-5, y=-5, vision_range=5)
 
         assert result == set()
+
+
+class TestComputeFOVSetRealMap:
+    """_compute_fov_set on a real, non-square GameMap (no mocks).
+
+    The map is 30 wide and 12 tall so that a swapped (x, y) order either
+    raises or produces a visibly wrong set.
+    """
+
+    def _vm(self, walls=()):
+        game_map = GameMap(30, 12)
+        game_map.walls.update(walls)
+        game_map.invalidate_transparency_cache()
+        return VisibilityManager(game_map)
+
+    def test_open_tiles_in_radius_are_visible(self):
+        vm = self._vm()
+        visible = vm._compute_fov_set(x=10, y=5, vision_range=5)
+        assert {(10, 5), (14, 5), (6, 5), (10, 9), (10, 1)} <= visible
+
+    def test_tiles_beyond_radius_are_not_visible(self):
+        vm = self._vm()
+        visible = vm._compute_fov_set(x=10, y=5, vision_range=4)
+        assert (15, 5) not in visible
+        assert (25, 5) not in visible
+        assert all(abs(x - 10) <= 4 and abs(y - 5) <= 4 for x, y in visible)
+
+    def test_wall_blocks_sight_but_is_itself_visible(self):
+        """A full-height wall column at x=12 hides everything east of it."""
+        vm = self._vm(walls={(12, y) for y in range(12)})
+        visible = vm._compute_fov_set(x=10, y=5, vision_range=8)
+        assert (12, 5) in visible  # the wall face is seen
+        assert not any(x > 12 for x, _ in visible)
+        assert (8, 5) in visible  # the open side is unaffected
+
+    def test_wall_shadow_is_not_transposed(self):
+        """A wall east of the viewer must not cast its shadow to the south."""
+        vm = self._vm(walls={(12, y) for y in range(12)})
+        visible = vm._compute_fov_set(x=5, y=2, vision_range=8)
+        assert (5, 9) in visible  # straight south, open
+        assert (13, 2) not in visible  # straight east, behind the wall
+
+    def test_player_visible_tiles_use_real_fov(self):
+        """End to end through get_player_visible_tiles, as the engine calls it."""
+        vm = self._vm(walls={(12, y) for y in range(12)})
+        player = Mock()
+        player.position = Position(10, 5)
+        player.x, player.y = 10, 5
+        player.get_vision_range.return_value = 8
+        visible = vm.get_player_visible_tiles(player, current_turn=1)
+        assert (11, 5) in visible
+        assert (14, 5) not in visible

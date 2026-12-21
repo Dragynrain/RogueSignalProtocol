@@ -388,7 +388,7 @@ class BarbarianAgent(GameTestAgent):
             True if moved successfully (including bump attacks)
         """
         # Simple aggressive pathfinding - charge straight at target
-        return self.move_to(target_x, target_y, max_steps=1, debug=self.debug)
+        return self.step_toward(target_x, target_y)
 
     def fight_on_cpu_node_until_healed_or_death(self, max_turns: int = 100) -> str:
         """
@@ -1058,154 +1058,30 @@ class BarbarianAgent(GameTestAgent):
 
 
 class TestBarbarianAgent:
-    """Test BarbarianAgent behavior and combat mechanics."""
+    """Barbarian agent outcomes on fixed seeds (results are deterministic per seed)."""
 
-    def test_barbarian_agent_initialization(self):
-        """Test barbarian agent initializes correctly."""
-        agent = BarbarianAgent(seed=42)
-        assert agent.max_turns == 2000
-        assert agent.turns_taken == 0
-        assert agent.kills == 0
-        assert agent.retreats_to_choke == 0
-        assert agent.retreats_to_healing == 0
-
-    def test_barbarian_finds_enemies(self):
-        """Test barbarian can locate enemies."""
-        agent = BarbarianAgent(seed=42)
-        enemy_pos = agent.find_nearest_enemy()
-
-        if agent.enemies:
-            assert enemy_pos is not None
-            assert isinstance(enemy_pos, tuple)
-            assert len(enemy_pos) == 2
-        else:
-            assert enemy_pos is None
-
-    def test_barbarian_detects_surrounding(self):
-        """Test barbarian can detect when surrounded."""
-        agent = BarbarianAgent(seed=42)
-
-        # Count adjacent enemies
-        count = agent.count_adjacent_enemies()
-        assert isinstance(count, int)
-        assert count >= 0
-
-        # Check surrounded state
-        surrounded = agent.is_surrounded()
-        assert isinstance(surrounded, bool)
-
-    def test_barbarian_finds_cpu_nodes(self):
-        """Test barbarian can locate CPU recovery nodes."""
-        agent = BarbarianAgent(seed=42)
-        node = agent.find_nearest_cpu_node()
-
-        if agent.game_map.cpu_recovery_nodes:
-            assert node is not None
-            assert isinstance(node, tuple)
-            assert len(node) == 2
-        else:
-            assert node is None
-
-    def test_barbarian_finds_choke_points(self):
-        """Test barbarian can identify choke points."""
-        agent = BarbarianAgent(seed=42)
-        choke = agent.find_choke_point()
-
-        # May or may not find one, just check it doesn't crash
-        if choke:
-            assert isinstance(choke, tuple)
-            assert len(choke) == 2
-
-    def test_barbarian_short_combat_session(self):
-        """Test barbarian short combat session."""
-        agent = BarbarianAgent(seed=42, max_turns=50)
+    def test_barbarian_kills_enemies(self):
+        """An aggressive run on seed 123 kills enemies and takes damage doing it."""
+        agent = BarbarianAgent(seed=123, max_turns=100)
+        initial_enemies = len(agent.enemies)
 
         result = agent.run_barbarian_campaign()
 
-        # Should return comprehensive results
-        assert "status" in result
-        assert "kills" in result
-        assert "turns_taken" in result
-        assert "retreats_to_choke" in result
-        assert "retreats_to_healing" in result
-        assert "survived" in result
+        assert result["kills"] >= 3, f"Expected at least 3 kills, got {result['kills']}"
+        assert len(agent.enemies) <= initial_enemies - 3
+        assert result["combat_turns"] > 0
+        assert result["hp_lost"] > 0, "Melee combat should cost CPU"
 
-        print("\n=== Barbarian Agent Short Combat ===")
-        print(f"Status: {result['status']}")
-        print(
-            f"Kills: {result['kills']}/{result['total_enemies_faced']} ({result['kill_percentage']:.1f}%)"
-        )
-        print(f"Turns: {result['turns_taken']} (Combat: {result['combat_turns']})")
-        print(f"HP: {result['final_hp']}/{result['initial_hp']} (Lost: {result['hp_lost']})")
-        print(
-            f"Retreats: Choke={result['retreats_to_choke']}, Healing={result['retreats_to_healing']}"
-        )
-        print(f"Turns on CPU node: {result['turns_on_cpu_node']}")
-
-    def test_barbarian_multiple_seeds(self):
-        """Test barbarian across multiple map seeds."""
-        results = []
-
-        for seed in [1, 42, 123, 456, 789]:
-            agent = BarbarianAgent(seed=seed, max_turns=200)
-            result = agent.run_barbarian_campaign()
-            results.append(
-                {
-                    "seed": seed,
-                    "status": result["status"],
-                    "kills": result["kills"],
-                    "survived": result["survived"],
-                }
-            )
-
-        print("\n=== Barbarian Agent Multi-Seed Results ===")
-        for r in results:
-            print(
-                f"Seed {r['seed']}: {r['status']} | Kills: {r['kills']} | Survived: {r['survived']}"
-            )
-
-        # At least one should make some kills
-        total_kills = sum(r["kills"] for r in results)
-        assert total_kills > 0, "Barbarian should kill at least some enemies across seeds"
-
-    @pytest.mark.slow
-    def test_barbarian_long_combat_session(self):
-        """Test barbarian extended combat session."""
-        agent = BarbarianAgent(seed=999, max_turns=1000)
+    def test_barbarian_death_ends_game(self):
+        """Seed 1 overwhelms the barbarian: death must end the game."""
+        agent = BarbarianAgent(seed=1, max_turns=100)
 
         result = agent.run_barbarian_campaign()
 
-        print("\n=== Barbarian Agent Long Combat ===")
-        print(f"Status: {result['status']}")
-        print(f"Levels cleared: {result['levels_cleared']}")
-        print(f"Enemies faced: {result['total_enemies_faced']}")
-        print(f"Kills: {result['kills']} ({result['kill_percentage']:.1f}%)")
-        print(f"Turns taken: {result['turns_taken']} (Combat: {result['combat_turns']})")
-        print(f"Final HP: {result['final_hp']}/{result['initial_hp']}")
-        print(f"HP lost: {result['hp_lost']}")
-        print(f"Retreats to choke: {result['retreats_to_choke']}")
-        print(f"Retreats to healing: {result['retreats_to_healing']}")
-        print(f"Turns on CPU node: {result['turns_on_cpu_node']}")
-        print(f"Survived: {result['survived']}")
-
-        # Barbarian should attempt combat
-        assert result["combat_turns"] > 0, "Barbarian should engage in combat"
-
-    def test_barbarian_healing_behavior(self):
-        """Test barbarian retreats to heal when low HP."""
-        agent = BarbarianAgent(seed=42, max_turns=500)
-
-        # Run combat session
-        result = agent.run_barbarian_campaign()
-
-        print("\n=== Barbarian Healing Behavior ===")
-        print(f"Healing retreats: {result['retreats_to_healing']}")
-        print(f"Turns on healing node: {result['turns_on_cpu_node']}")
-        print(f"Final HP: {result['final_hp']}/{result['initial_hp']}")
-
-        # Just verify tracking works (doesn't crash)
-        assert isinstance(result["retreats_to_healing"], int)
-        assert isinstance(result["turns_on_cpu_node"], int)
+        assert result["status"] == "died"
+        assert agent.player.cpu <= 0
+        assert agent.engine.game_over
+        assert agent.engine.death_handler.is_handled
 
 
 if __name__ == "__main__":

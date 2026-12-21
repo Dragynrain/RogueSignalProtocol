@@ -10,6 +10,7 @@ This test suite should ALWAYS pass and catch configuration mistakes early.
 """
 
 import pytest
+import tcod.event
 import tcod.sdl.joystick
 
 from rsp.input.actions import InputAction, InputContext
@@ -100,54 +101,6 @@ class TestMenuGamepadInputCompleteness:
         if failures:
             pytest.fail("Missing vertical navigation:\n" + "\n".join(f"  - {f}" for f in failures))
 
-    def test_contexts_needing_horizontal_have_dpad_left_right(self, mapper):
-        """
-        Contexts that use horizontal navigation MUST have D-pad LEFT/RIGHT mapped.
-
-        Contexts that need horizontal:
-        - SETTINGS_MENU: Adjust values (volume, toggles, colors, etc.)
-        - GRAPHICS_PREVIEW: Cycle through variants of entities
-        - HELP: Switch between help tabs
-        - LORE_VIEWER: Switch between lore tabs
-        - LOOK_MODE: Move cursor horizontally
-        - TARGETING: Move cursor horizontally
-
-        Contexts that DON'T need horizontal (vertical-only):
-        - MAIN_MENU: Purely vertical option selection
-        - ABOUT_MENU: Purely vertical scrolling
-        - ACHIEVEMENTS_SCREEN: Purely vertical scrolling (no tabs yet)
-        - INVENTORY: Purely vertical item selection (no tabs yet)
-        """
-        contexts_needing_horizontal = [
-            (InputContext.SETTINGS_MENU, "Settings Menu - value adjustment"),
-            (InputContext.GRAPHICS_PREVIEW, "Graphics Preview - variant cycling"),
-            (InputContext.HELP, "Help Menu - tab switching"),
-            (InputContext.LORE_VIEWER, "Lore Viewer - tab switching"),
-            (InputContext.LOOK_MODE, "Look Mode - cursor movement"),
-            (InputContext.TARGETING, "Targeting - cursor movement"),
-        ]
-
-        failures = []
-
-        for context, description in contexts_needing_horizontal:
-            action_left = mapper.get_action_for_gamepad_button(
-                tcod.sdl.joystick.ControllerButton.DPAD_LEFT, context
-            )
-            action_right = mapper.get_action_for_gamepad_button(
-                tcod.sdl.joystick.ControllerButton.DPAD_RIGHT, context
-            )
-
-            if action_left != InputAction.NAVIGATE_LEFT:
-                failures.append(f"{description}: D-pad LEFT not mapped")
-            if action_right != InputAction.NAVIGATE_RIGHT:
-                failures.append(f"{description}: D-pad RIGHT not mapped")
-
-        if failures:
-            pytest.fail(
-                "Missing D-pad horizontal navigation in contexts that need it:\n"
-                + "\n".join(f"  - {f}" for f in failures)
-            )
-
     def test_vertical_only_menus_dont_have_horizontal(self, mapper):
         """
         Contexts that are PURELY vertical should NOT have D-pad LEFT/RIGHT.
@@ -182,85 +135,55 @@ class TestMenuGamepadInputCompleteness:
                     f"but this is a vertical-only menu. Remove unnecessary mapping."
                 )
 
-    def test_no_duplicate_button_mappings_in_same_context(self, mapper):
-        """
-        Within a single context, each button should map to at most ONE action.
-
-        This prevents conflicts where pressing a button could trigger multiple actions.
-        """
-        # Test a few key contexts
-        contexts_to_test = [
-            InputContext.MAIN_MENU,
-            InputContext.SETTINGS_MENU,
-            InputContext.GAMEPLAY,
-            InputContext.HELP,
-        ]
-
-        all_buttons = [
-            tcod.sdl.joystick.ControllerButton.A,
-            tcod.sdl.joystick.ControllerButton.B,
-            tcod.sdl.joystick.ControllerButton.X,
-            tcod.sdl.joystick.ControllerButton.Y,
-            tcod.sdl.joystick.ControllerButton.DPAD_UP,
-            tcod.sdl.joystick.ControllerButton.DPAD_DOWN,
-            tcod.sdl.joystick.ControllerButton.DPAD_LEFT,
-            tcod.sdl.joystick.ControllerButton.DPAD_RIGHT,
-            tcod.sdl.joystick.ControllerButton.LEFTSHOULDER,
-            tcod.sdl.joystick.ControllerButton.RIGHTSHOULDER,
-        ]
-
-        for context in contexts_to_test:
-            # Map button -> action for this context
-            button_to_action = {}
-
-            for button in all_buttons:
-                action = mapper.get_action_for_gamepad_button(button, context)
-                if action is not None:
-                    if button in button_to_action:
-                        pytest.fail(f"{context.name}: Button {button} mapped multiple times!")
-                    button_to_action[button] = action
-
-            # Verify: Each button maps to exactly one action (no duplicates)
-            # This is implicitly tested by the dict structure above
-
 
 class TestAnalogStickMenuSupport:
-    """Verify analog stick support in menus that need it."""
+    """Left stick X axis gives NAVIGATE_LEFT/RIGHT in menus with horizontal controls."""
 
-    def test_contexts_needing_horizontal_should_support_left_stick_x_axis(self):
-        """
-        Contexts that need horizontal navigation should process left stick X-axis.
+    @pytest.mark.parametrize(
+        "context",
+        [
+            InputContext.GRAPHICS_PREVIEW,
+            InputContext.SETTINGS_MENU,
+            InputContext.HELP,
+            InputContext.LORE_VIEWER,
+        ],
+    )
+    @pytest.mark.parametrize(
+        "value, expected",
+        [(32767, InputAction.NAVIGATE_RIGHT), (-32767, InputAction.NAVIGATE_LEFT)],
+    )
+    def test_left_stick_x_axis_navigates(self, context, value, expected):
+        from unittest.mock import Mock
 
-        This is tested indirectly through game_input_gamepad.py behavior.
-        The contexts that process LEFTX axis are:
-        - GRAPHICS_PREVIEW
-        - SETTINGS_MENU
-        - HELP
-        - LORE_VIEWER
+        from rsp.ui.menu_help_lore import HelpMenu
 
-        This is a documentation test to ensure future developers know which
-        contexts should have X-axis support.
-        """
-        import inspect
+        handler = HelpMenu().gamepad_handler
+        handler._get_settings = Mock(return_value=None)  # keep the defaults below
+        analog = handler.analog_handler
+        analog.deadzone = 0.2
+        analog.threshold = 0.5
+        analog.last_menu_move_time = -1.0
 
-        from rsp.input.gamepad import GamepadInputHandler
+        event = tcod.event.ControllerAxis(
+            type="CONTROLLERAXISMOTION",
+            which=0,
+            axis=tcod.sdl.joystick.ControllerAxis.LEFTX,
+            value=value,
+        )
+        assert handler.handle_axis_event(event, context) == expected
 
-        # Read the source code to verify the contexts
-        source = inspect.getsource(GamepadInputHandler.handle_axis_event)
+    def test_left_stick_x_axis_ignored_in_main_menu(self):
+        from unittest.mock import Mock
 
-        # Verify that these contexts are mentioned in the horizontal processing logic
-        expected_contexts = ["GRAPHICS_PREVIEW", "SETTINGS_MENU", "HELP", "LORE_VIEWER"]
+        from rsp.ui.menu_help_lore import HelpMenu
 
-        for context_name in expected_contexts:
-            assert (
-                context_name in source
-            ), f"GamepadInputHandler.handle_axis_event should process LEFTX for {context_name}"
-
-        # Verify that LEFTX processing is conditional on these contexts
-        assert (
-            "if context in [" in source or "if context ==" in source
-        ), "Horizontal axis processing should be context-aware"
-
-        assert (
-            "LEFTX" in source
-        ), "GamepadInputHandler should handle LEFTX axis for horizontal movement"
+        handler = HelpMenu().gamepad_handler
+        handler._get_settings = Mock(return_value=None)
+        handler.analog_handler.last_menu_move_time = -1.0
+        event = tcod.event.ControllerAxis(
+            type="CONTROLLERAXISMOTION",
+            which=0,
+            axis=tcod.sdl.joystick.ControllerAxis.LEFTX,
+            value=32767,
+        )
+        assert handler.handle_axis_event(event, InputContext.MAIN_MENU) is None

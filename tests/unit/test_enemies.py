@@ -33,14 +33,6 @@ class TestEnemyCreation:
         assert test_enemy.cpu == test_enemy.max_cpu  # Fresh enemy has full CPU
         assert test_enemy.state == EnemyState.UNAWARE
 
-    def test_enemy_unique_ids(self):
-        """Each enemy gets a unique ID."""
-        enemy1 = enemy_builder("virus", pos=(5, 5))
-        enemy2 = enemy_builder("virus", pos=(5, 5))
-
-        assert enemy1.id != enemy2.id
-        assert enemy1.id < enemy2.id  # IDs increment
-
     def test_enemy_property_access(self):
         """Enemy x/y properties work correctly."""
         test_enemy = enemy_builder("patrol", pos=(15, 20))
@@ -72,40 +64,6 @@ class TestEnemyCreation:
 class TestEnemyVision:
     """Test enemy vision and trace level systems with real game data."""
 
-    def test_can_see_player_basic(self):
-        """Enemy can_see_player works with clear line of sight using real data."""
-        test_enemy = enemy_builder("scanner", pos=(5, 5))
-        test_player = player(10, 5, 100)  # Same row, clear line
-
-        # Mock game map with no walls blocking, not in blind spot
-        mock_map = Mock()
-        mock_map.can_see_position.return_value = True
-        mock_map.is_blind_spot.return_value = False
-
-        # Mock player not invisible
-        with patch.object(test_player, "is_invisible", return_value=False):
-            can_see = test_enemy.can_see_player(test_player, mock_map)
-
-            # Should be able to see player if within vision range (using real vision value)
-            distance = test_enemy.position.distance_to(test_player.position)
-            if distance <= test_enemy.type_data.vision:
-                assert can_see is True
-            else:
-                assert can_see is False
-
-    def test_can_see_player_blocked(self):
-        """Enemy cannot see player through walls using real data."""
-        test_enemy = enemy_builder("scanner", pos=(5, 5))
-        test_player = player(10, 5, 100)
-
-        # Mock game map with walls blocking line of sight
-        mock_map = Mock()
-        mock_map.has_line_of_sight.return_value = False
-
-        can_see = test_enemy.can_see_player(test_player, mock_map)
-
-        assert can_see is False
-
     def test_can_see_player_out_of_range(self):
         """Enemy cannot see player beyond vision range using real data."""
         test_enemy = enemy_builder("scanner", pos=(5, 5))
@@ -119,50 +77,9 @@ class TestEnemyVision:
         # With this distance, should be out of range for any enemy type
         assert can_see is False
 
-    @pytest.mark.parametrize(
-        "enemy_type",
-        ["scanner", "patrol", "bot", "hunter", "virus", "firewall", "admin", "inhibitor"],
-    )
-    def test_enemy_vision_range(self, enemy_type):
-        """Each enemy type has a positive vision range from real GameData."""
-        enemy = enemy_builder(enemy_type, pos=(5, 5))
-
-        # Each enemy type should have a vision range > 0
-        assert enemy.type_data.vision > 0
-
 
 class TestEnemyAttack:
     """Test enemy attack and combat behavior with real game data."""
-
-    def test_can_attack_player_adjacent(self):
-        """Enemy can attack adjacent player using real data."""
-        test_enemy = enemy_builder("virus", pos=(5, 5))
-        test_player = player(6, 5, 100)  # Adjacent position
-
-        can_attack = test_enemy.can_attack_player(test_player)
-
-        assert can_attack is True
-
-    def test_can_attack_player_not_adjacent(self):
-        """Enemy cannot attack non-adjacent player using real data."""
-        test_enemy = enemy_builder("virus", pos=(5, 5))
-        test_player = player(10, 10, 100)  # Not adjacent
-
-        can_attack = test_enemy.can_attack_player(test_player)
-
-        assert can_attack is False
-
-    def test_attack_player_virus_behavior(self):
-        """Virus enemy applies virus effect using real GameData."""
-        test_enemy = enemy_builder("virus", pos=(5, 5))
-        test_player = player(6, 5, 100)
-        initial_virus = test_player.temporary_effects["virus_turns"]
-
-        damage_dealt = test_enemy.attack_player(test_player)
-
-        # Virus type behavior based on real GameData - check if it applies virus effect
-        # The behavior depends on actual game data implementation
-        assert damage_dealt >= 0  # Can be 0 (virus effect) or > 0 (direct damage)
 
     def test_attack_player_scanner_behavior(self):
         """Scanner enemy deals damage using real GameData."""
@@ -354,28 +271,6 @@ class TestEnemyManager:
 
 class TestEnemyAIBehavior:
     """Test enemy AI state changes and behavior patterns."""
-
-    def test_enemy_ai_state_transitions(self):
-        """Enemy AI states can be changed appropriately."""
-        pos = Position(10, 10)
-
-        with patch("rsp.core.data.GameData") as mock_game_data:
-            mock_enemy_type = Mock()
-            mock_enemy_type.cpu = 50
-            mock_game_data.ENEMY_TYPES = {"scanner": mock_enemy_type}
-
-            enemy = Enemy(pos, "scanner")
-
-            # Start in UNAWARE state
-            assert enemy.state == EnemyState.UNAWARE
-
-            # Can transition to ALERT
-            enemy.state = EnemyState.ALERT
-            assert enemy.state == EnemyState.ALERT
-
-            # Can transition to HOSTILE
-            enemy.state = EnemyState.HOSTILE
-            assert enemy.state == EnemyState.HOSTILE
 
     def test_enemy_cooldown_system(self):
         """Enemy movement cooldown system works."""

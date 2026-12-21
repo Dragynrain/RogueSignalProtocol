@@ -28,54 +28,39 @@ def silent_settings():
     return settings
 
 
+@pytest.fixture(scope="module")
+def prologue_engine():
+    """One prologue engine for the read-only startup checks (building one costs about 2 s)."""
+    return GameEngine(
+        settings=silent_settings(),
+        prologue_mode=True,
+        ascension_level=10,  # prologue must force this back to 0
+        load_save=False,
+    )
+
+
 class TestPrologueStartup:
-    """Test prologue mode initialization."""
+    """Test prologue mode initialization (read-only, shared engine)."""
 
-    def test_prologue_mode_flag_set(self):
-        """Engine has prologue_mode=True when started in prologue."""
-        engine = GameEngine(settings=silent_settings(), prologue_mode=True, load_save=False)
+    def test_prologue_mode_flag_set(self, prologue_engine):
+        assert prologue_engine.prologue_mode is True
 
-        assert engine.prologue_mode is True
+    def test_prologue_starts_at_level_0(self, prologue_engine):
+        assert prologue_engine.level == 0
 
-    def test_prologue_starts_at_level_0(self):
-        """Prologue starts at level 0."""
-        engine = GameEngine(settings=silent_settings(), prologue_mode=True, load_save=False)
+    def test_prologue_has_ascension_0(self, prologue_engine):
+        """Prologue forces ascension level 0 even when a higher level is requested."""
+        assert prologue_engine.ascension_level == 0
 
-        assert engine.level == 0
+    def test_prologue_uses_fixed_layout(self, prologue_engine):
+        """The fixed tutorial layout has blind spots."""
+        assert len(prologue_engine.game_map.blind_spots) > 0
 
-    def test_prologue_has_ascension_0(self):
-        """Prologue forces ascension level 0."""
-        engine = GameEngine(
-            settings=silent_settings(),
-            prologue_mode=True,
-            ascension_level=10,  # Try to force higher
-            load_save=False,
-        )
+    def test_prologue_has_intro_dialogue(self, prologue_engine):
+        assert prologue_engine.dialogue_state.is_active()
 
-        assert engine.ascension_level == 0
-
-    def test_prologue_uses_fixed_layout(self):
-        """Prologue uses fixed level layout (not random)."""
-        engine = GameEngine(settings=silent_settings(), prologue_mode=True, load_save=False)
-
-        # The prologue uses a fixed layout with known characteristics
-        # Check for blind spots (tutorial feature)
-        assert len(engine.game_map.blind_spots) > 0
-
-    def test_prologue_has_intro_dialogue(self):
-        """Prologue shows introduction dialogue on start."""
-        engine = GameEngine(settings=silent_settings(), prologue_mode=True, load_save=False)
-
-        # Intro dialogue should be shown
-        assert engine.dialogue_state.is_active()
-
-    def test_prologue_spawn_position(self):
-        """Player spawns at expected position in prologue."""
-        engine = GameEngine(settings=silent_settings(), prologue_mode=True, load_save=False)
-
-        # Prologue spawn is at (1, 1)
-        assert engine.player.position.x == 1
-        assert engine.player.position.y == 1
+    def test_prologue_spawn_position(self, prologue_engine):
+        assert (prologue_engine.player.position.x, prologue_engine.player.position.y) == (1, 1)
 
 
 class TestPrologueDeath:
@@ -177,47 +162,38 @@ class TestPrologueThoughtTriggers:
         assert has_shown_thought("diagonal_discover")
 
     def test_blind_spot_entry_triggers_thought(self):
-        """Entering blind spot triggers blindspot_observe thought."""
+        """Standing in a blind spot triggers the blindspot_observe thought."""
+        from rsp.systems.prologue_thoughts import has_shown_thought
+
         engine = GameEngine(settings=silent_settings(), prologue_mode=True, load_save=False)
         engine.dialogue_state.close()
+        assert not has_shown_thought("blindspot_observe")
 
-        # Find a blind spot and move there
-        if engine.game_map.blind_spots:
-            blind_spot = next(iter(engine.game_map.blind_spots))
-            engine.player.position = Position(blind_spot[0], blind_spot[1])
+        bx, by = next(iter(engine.game_map.blind_spots))
+        engine.player.position = Position(bx, by)
+        engine._process_special_tiles()
 
-            # Process turn to trigger the thought
-            engine.game_session.process_turn()
-
-
-            # Note: This may not trigger if player didn't "enter" (was teleported)
-            # The actual trigger happens during normal movement
-            # This test verifies the system doesn't crash
+        assert has_shown_thought("blindspot_observe")
 
 
 class TestPrologueIsolation:
     """Test prologue is isolated from normal game state."""
 
-    def test_prologue_does_not_save(self):
-        """Prologue does not create save files."""
-        engine = GameEngine(settings=silent_settings(), prologue_mode=True, load_save=False)
+    def test_prologue_does_not_save(self, prologue_engine):
+        """Neither a direct save nor the auto-save writes a file in prologue mode."""
+        from rsp.systems.save import SaveGameManager
 
-        # The save system should not be triggered in prologue
-        # Attempting to save should be blocked or ignored
-        # (Implementation detail - verify by checking save doesn't exist)
+        SaveGameManager.delete_save()  # the data dir is shared by tests in this worker
+        assert SaveGameManager.save_game(prologue_engine) is False
+        assert not SaveGameManager.save_exists()
+        prologue_engine.auto_save()
+        assert not SaveGameManager.save_exists()
 
-    def test_normal_game_not_affected(self):
-        """Starting normal game after prologue works correctly."""
-        # Start prologue
-        prologue_engine = GameEngine(
-            settings=silent_settings(), prologue_mode=True, load_save=False
-        )
-        assert prologue_engine.prologue_mode is True
-
-        # Start normal game
+    def test_normal_game_not_affected(self, prologue_engine):
+        """Starting a normal game after the prologue starts at level 1, not prologue mode."""
         normal_engine = GameEngine(settings=silent_settings(), prologue_mode=False, load_save=False)
         assert normal_engine.prologue_mode is False
-        assert normal_engine.level == 1  # Normal game starts at level 1
+        assert normal_engine.level == 1
 
 
 if __name__ == "__main__":

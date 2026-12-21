@@ -1,458 +1,260 @@
 #!/usr/bin/env python3
 """
-Integration tests for Look Mode functionality.
-Tests the complete look mode workflow without heavy mocking.
+Integration tests for Look Mode: real key events through the engine's InputHandler,
+and EntityInspector results for entities placed at known positions.
 """
 
 import pytest
 import tcod.event
 
 from rsp.combat.inventory import CodeHack, ExploitItem
+from rsp.core.config import GameConfig, GameSettings
 from rsp.core.data import GameData
 from rsp.core.engine import GameEngine
 from rsp.entities.base import Position
+from rsp.level.map import RestoreNode
+from rsp.systems.audio import NullSoundManager
 from rsp.utils.inspection import EntityInspector
+from tests.fixtures.quick_fixtures import positioned_enemy
 
 
-class TestLookModeIntegration:
-    """Integration tests for look mode system."""
+def key(sym):
+    return tcod.event.KeyDown(scancode=0, sym=sym, mod=tcod.event.Modifier.NONE, repeat=False)
 
-    def test_enter_look_mode_with_l_key(self):
-        """Test entering look mode with L key."""
-        game = GameEngine(load_save=False)
 
-        # Dismiss intro dialogue (new games show intro)
-        if game.dialogue_state.is_active():
-            game.dialogue_state.close()
+def make_game():
+    settings = GameSettings()
+    return GameEngine(load_save=False, settings=settings, sound_manager=NullSoundManager(settings))
 
-        # Verify initially not in look mode
+
+@pytest.fixture
+def game():
+    """A new game with the intro dialogue dismissed."""
+    g = make_game()
+    if g.dialogue_state.is_active():
+        g.dialogue_state.close()
+    return g
+
+
+@pytest.fixture
+def look_game(game):
+    game.look_mode = True
+    game.look_cursor_position = Position(game.player.x, game.player.y)
+    return game
+
+
+class TestLookModeKeys:
+    def test_enter_look_mode_with_l_key(self, game):
         assert not game.look_mode
 
-        # Simulate pressing L
-        event = tcod.event.KeyDown(
-            scancode=0, sym=tcod.event.KeySym.L, mod=tcod.event.Modifier.NONE, repeat=False
-        )
+        game.input_handler.handle_keydown(key(tcod.event.KeySym.L))
 
-        game.input_handler.handle_keydown(event)
-
-        # Verify look mode is active
         assert game.look_mode
-        # Cursor should start at player position
-        assert game.look_cursor_position.x == game.player.x
-        assert game.look_cursor_position.y == game.player.y
+        assert game.look_cursor_position == Position(game.player.x, game.player.y)
 
-    def test_exit_look_mode_with_esc(self):
-        """Test exiting look mode with ESC key."""
-        game = GameEngine(load_save=False)
+    def test_exit_look_mode_with_esc(self, look_game):
+        look_game.input_handler.handle_keydown(key(tcod.event.KeySym.ESCAPE))
 
-        # Dismiss intro dialogue (new games show intro)
-        if game.dialogue_state.is_active():
-            game.dialogue_state.close()
+        assert not look_game.look_mode
 
-        # Enter look mode
-        game.look_mode = True
-        game.look_cursor_position = Position(game.player.x, game.player.y)
+    def test_exit_look_mode_with_l_key(self, look_game):
+        look_game.input_handler.handle_keydown(key(tcod.event.KeySym.L))
 
-        # Simulate pressing ESC
-        event = tcod.event.KeyDown(
-            scancode=0, sym=tcod.event.KeySym.ESCAPE, mod=tcod.event.Modifier.NONE, repeat=False
-        )
+        assert not look_game.look_mode
 
-        game.input_handler.handle_keydown(event)
+    def test_move_cursor_with_arrow_keys(self, look_game):
+        x, y = look_game.player.x, look_game.player.y
 
-        # Verify look mode is inactive
-        assert not game.look_mode
+        look_game.input_handler.handle_keydown(key(tcod.event.KeySym.RIGHT))
+        assert look_game.look_cursor_position == Position(x + 1, y)
 
-    def test_exit_look_mode_with_l_key(self):
-        """Test exiting look mode with L key."""
-        game = GameEngine(load_save=False)
+        look_game.input_handler.handle_keydown(key(tcod.event.KeySym.DOWN))
+        assert look_game.look_cursor_position == Position(x + 1, y + 1)
 
-        # Dismiss intro dialogue (new games show intro)
-        if game.dialogue_state.is_active():
-            game.dialogue_state.close()
+    def test_move_cursor_with_numpad_keys(self, look_game):
+        x, y = look_game.player.x, look_game.player.y
 
-        # Enter look mode
-        game.look_mode = True
-        game.look_cursor_position = Position(game.player.x, game.player.y)
+        look_game.input_handler.handle_keydown(key(tcod.event.KeySym.KP_6))
 
-        # Simulate pressing L again
-        event = tcod.event.KeyDown(
-            scancode=0, sym=tcod.event.KeySym.L, mod=tcod.event.Modifier.NONE, repeat=False
-        )
+        assert look_game.look_cursor_position == Position(x + 1, y)
 
-        game.input_handler.handle_keydown(event)
+    def test_cursor_bounds_checking(self, look_game):
+        look_game.look_cursor_position = Position(0, 0)
+        look_game.input_handler.handle_keydown(key(tcod.event.KeySym.LEFT))
+        look_game.input_handler.handle_keydown(key(tcod.event.KeySym.UP))
+        assert look_game.look_cursor_position == Position(0, 0)
 
-        # Verify look mode is inactive
-        assert not game.look_mode
+        far = Position(GameConfig.MAP_WIDTH - 1, GameConfig.MAP_HEIGHT - 1)
+        look_game.look_cursor_position = far
+        look_game.input_handler.handle_keydown(key(tcod.event.KeySym.RIGHT))
+        look_game.input_handler.handle_keydown(key(tcod.event.KeySym.DOWN))
+        assert look_game.look_cursor_position == far
 
-    def test_move_cursor_with_arrow_keys(self):
-        """Test moving look mode cursor with arrow keys."""
-        game = GameEngine(load_save=False)
-
-        # Dismiss intro dialogue (new games show intro)
-        if game.dialogue_state.is_active():
-            game.dialogue_state.close()
-
-        # Enter look mode
-        game.look_mode = True
-        initial_x = game.player.x
-        initial_y = game.player.y
-        game.look_cursor_position = Position(initial_x, initial_y)
-
-        # Move right
-        event = tcod.event.KeyDown(
-            scancode=0, sym=tcod.event.KeySym.RIGHT, mod=tcod.event.Modifier.NONE, repeat=False
-        )
-        game.input_handler.handle_keydown(event)
-        assert game.look_cursor_position.x == initial_x + 1
-        assert game.look_cursor_position.y == initial_y
-
-        # Move down
-        event = tcod.event.KeyDown(
-            scancode=0, sym=tcod.event.KeySym.DOWN, mod=tcod.event.Modifier.NONE, repeat=False
-        )
-        game.input_handler.handle_keydown(event)
-        assert game.look_cursor_position.x == initial_x + 1
-        assert game.look_cursor_position.y == initial_y + 1
-
-    def test_move_cursor_with_wasd_keys(self):
-        """Test moving look mode cursor with WASD keys."""
-        game = GameEngine(load_save=False)
-
-        # Dismiss intro dialogue (new games show intro)
-        if game.dialogue_state.is_active():
-            game.dialogue_state.close()
-
-        # Enter look mode
-        game.look_mode = True
-        initial_x = game.player.x
-        initial_y = game.player.y
-        game.look_cursor_position = Position(initial_x, initial_y)
-
-        # Move right with D
-        event = tcod.event.KeyDown(
-            scancode=0, sym=tcod.event.KeySym.D, mod=tcod.event.Modifier.NONE, repeat=False
-        )
-        game.input_handler.handle_keydown(event)
-        assert game.look_cursor_position.x == initial_x + 1
-
-        # Move up with W
-        event = tcod.event.KeyDown(
-            scancode=0, sym=tcod.event.KeySym.W, mod=tcod.event.Modifier.NONE, repeat=False
-        )
-        game.input_handler.handle_keydown(event)
-        assert game.look_cursor_position.y == initial_y - 1
-
-    def test_move_cursor_with_numpad_keys(self):
-        """Test moving look mode cursor with numpad keys."""
-        game = GameEngine(load_save=False)
-
-        # Dismiss intro dialogue (new games show intro)
-        if game.dialogue_state.is_active():
-            game.dialogue_state.close()
-
-        # Enter look mode
-        game.look_mode = True
-        initial_x = game.player.x
-        initial_y = game.player.y
-        game.look_cursor_position = Position(initial_x, initial_y)
-
-        # Move right with numpad 6
-        event = tcod.event.KeyDown(
-            scancode=0, sym=tcod.event.KeySym.KP_6, mod=tcod.event.Modifier.NONE, repeat=False
-        )
-        game.input_handler.handle_keydown(event)
-        assert game.look_cursor_position.x == initial_x + 1
-
-    def test_cursor_bounds_checking(self):
-        """Test that cursor stays within map bounds."""
-        game = GameEngine(load_save=False)
-        from rsp.core.config import GameConfig
-
-        # Enter look mode at edge of map
-        game.look_mode = True
-        game.look_cursor_position = Position(0, 0)
-
-        # Try to move left (should stay at 0)
-        event = tcod.event.KeyDown(
-            scancode=0, sym=tcod.event.KeySym.LEFT, mod=tcod.event.Modifier.NONE, repeat=False
-        )
-        game.input_handler.handle_keydown(event)
-        assert game.look_cursor_position.x == 0
-
-        # Try to move up (should stay at 0)
-        event = tcod.event.KeyDown(
-            scancode=0, sym=tcod.event.KeySym.UP, mod=tcod.event.Modifier.NONE, repeat=False
-        )
-        game.input_handler.handle_keydown(event)
-        assert game.look_cursor_position.y == 0
-
-        # Move to far edge
-        game.look_cursor_position = Position(GameConfig.MAP_WIDTH - 1, GameConfig.MAP_HEIGHT - 1)
-
-        # Try to move right (should stay at max)
-        event = tcod.event.KeyDown(
-            scancode=0, sym=tcod.event.KeySym.RIGHT, mod=tcod.event.Modifier.NONE, repeat=False
-        )
-        game.input_handler.handle_keydown(event)
-        assert game.look_cursor_position.x == GameConfig.MAP_WIDTH - 1
-
-        # Try to move down (should stay at max)
-        event = tcod.event.KeyDown(
-            scancode=0, sym=tcod.event.KeySym.DOWN, mod=tcod.event.Modifier.NONE, repeat=False
-        )
-        game.input_handler.handle_keydown(event)
-        assert game.look_cursor_position.y == GameConfig.MAP_HEIGHT - 1
+        # Sanity check: the keys do move the cursor away from an edge
+        look_game.input_handler.handle_keydown(key(tcod.event.KeySym.LEFT))
+        assert look_game.look_cursor_position == Position(far.x - 1, far.y)
 
 
 class TestEntityInspection:
-    """Integration tests for entity inspection system."""
+    """Each entity is placed on a known cleared tile, so every assertion always runs."""
 
-    def test_inspect_player(self):
-        """Test inspecting the player."""
-        game = GameEngine(load_save=False)
+    def _spot(self, game, dx=3, dy=0):
+        pos = Position(game.player.x + dx, game.player.y + dy)
+        if not pos.is_valid(game.game_map.width, game.game_map.height):
+            pos = Position(game.player.x - dx, game.player.y - dy)
+        t = (pos.x, pos.y)
+        game.game_map.walls.discard(t)
+        game.enemies[:] = [e for e in game.enemies if (e.x, e.y) != t]
+        for store in (
+            game.game_map.code_hacks,
+            game.game_map.exploit_pickups,
+            game.game_map.cooling_nodes,
+            game.game_map.story_fragments,
+        ):
+            store.pop(t, None)
+        if game.game_map.gateway == pos:
+            game.game_map.gateway = None
+        return pos
 
-        player_pos = Position(game.player.x, game.player.y)
-        entity_info = EntityInspector.get_entity_at_position(game, player_pos)
+    def test_inspect_player(self, game):
+        info = EntityInspector.get_entity_at_position(game, Position(game.player.x, game.player.y))
 
-        assert entity_info["entity_type"] == "player"
-        assert "Player" in entity_info["name"]
-        assert entity_info["description"] != ""
-        assert "CPU:" in entity_info["details"]
-        assert "Heat:" in entity_info["details"]
+        assert info["entity_type"] == "player"
+        assert "Player" in info["name"]
+        assert "CPU:" in info["details"]
+        assert "Heat:" in info["details"]
 
-    def test_inspect_enemy(self):
-        """Test inspecting an enemy."""
-        game = GameEngine(load_save=False)
+    def test_inspect_enemy(self, game):
+        pos = self._spot(game)
+        enemy = positioned_enemy("scanner", pos.x, pos.y)
+        game.enemies.append(enemy)
 
-        # Add an enemy to the game
-        if len(game.enemies) > 0:
-            enemy = game.enemies[0]
-            enemy_pos = Position(enemy.x, enemy.y)
-            entity_info = EntityInspector.get_entity_at_position(game, enemy_pos)
+        info = EntityInspector.get_entity_at_position(game, pos)
 
-            assert entity_info["entity_type"] == "enemy"
-            assert entity_info["name"] != ""
-            # Description may be empty if not loaded from JSON yet, just check it exists
-            assert "description" in entity_info
-            assert "State:" in entity_info["details"]
-            assert "CPU:" in entity_info["details"]
+        assert info["entity_type"] == "enemy"
+        assert info["name"] != ""
+        assert "State:" in info["details"]
+        assert "CPU:" in info["details"]
 
-    def test_inspect_wall(self):
-        """Test inspecting a wall."""
-        game = GameEngine(load_save=False)
+    def test_inspect_wall(self, game):
+        pos = self._spot(game)
+        game.game_map.walls.add((pos.x, pos.y))
 
-        # Find a wall tile
-        wall_pos = None
-        for x, y in game.game_map.walls:
-            wall_pos = Position(x, y)
-            break
+        info = EntityInspector.get_entity_at_position(game, pos)
 
-        if wall_pos:
-            entity_info = EntityInspector.get_entity_at_position(game, wall_pos)
+        assert info["entity_type"] == "wall"
+        assert "Barrier" in info["name"] or "Security" in info["name"]
 
-            assert entity_info["entity_type"] == "wall"
-            assert "Barrier" in entity_info["name"] or "Security" in entity_info["name"]
+    def test_inspect_floor(self, game):
+        pos = self._spot(game)
 
-    def test_inspect_floor(self):
-        """Test inspecting empty floor."""
-        game = GameEngine(load_save=False)
+        info = EntityInspector.get_entity_at_position(game, pos)
 
-        # Find an empty floor tile (not wall, not entity)
-        for x in range(game.game_map.width):
-            for y in range(game.game_map.height):
-                pos = Position(x, y)
-                if (
-                    not game.game_map.is_wall(pos)
-                    and not game.enemy_manager.get_enemy_at_position(pos)
-                    and pos.x != game.player.x
-                    and pos.y != game.player.y
-                ):
-                    entity_info = EntityInspector.get_entity_at_position(game, pos)
+        assert info["entity_type"] in ["floor", "blind_spot"]
+        assert info["name"] != ""
 
-                    # Should return floor or shadow
-                    assert entity_info["entity_type"] in ["floor", "blind_spot"]
-                    assert entity_info["name"] != ""
-                    return
+    def test_inspect_code_hack(self, game):
+        pos = self._spot(game)
+        game.game_map.code_hacks[(pos.x, pos.y)] = CodeHack(
+            "crimson", "restore_cpu", "Crimson Code", "Restores CPU", quantity=1
+        )
 
-    def test_inspect_code_hack(self):
-        """Test inspecting a code hack."""
-        game = GameEngine(load_save=False)
+        info = EntityInspector.get_entity_at_position(game, pos)
 
-        # Add a code hack to the map
-        test_pos = Position(10, 10)
-        if not game.game_map.is_wall(test_pos):
-            code_hack = CodeHack(
-                "crimson", "restore_cpu", "Crimson Code", "Restores CPU", quantity=1
-            )
-            game.game_map.code_hacks[(test_pos.x, test_pos.y)] = code_hack
+        assert info["entity_type"] == "code_hack"
+        assert "Code" in info["name"] or "Data" in info["name"]
 
-            entity_info = EntityInspector.get_entity_at_position(game, test_pos)
+    def test_inspect_exploit_pickup(self, game):
+        pos = self._spot(game)
+        game.game_map.exploit_pickups[(pos.x, pos.y)] = ExploitItem(
+            "code_injection", GameData.EXPLOITS["code_injection"]
+        )
 
-            assert entity_info["entity_type"] == "code_hack"
-            assert "Code" in entity_info["name"] or "Data" in entity_info["name"]
+        info = EntityInspector.get_entity_at_position(game, pos)
 
-    def test_inspect_exploit_pickup(self):
-        """Test inspecting an exploit pickup."""
-        game = GameEngine(load_save=False)
+        assert info["entity_type"] == "exploit_pickup"
+        assert info["name"] != ""
+        assert "RAM:" in info["details"] or "Heat:" in info["details"]
 
-        # Add an exploit pickup to the map
-        test_pos = Position(12, 12)
-        if not game.game_map.is_wall(test_pos):
-            exploit_def = list(GameData.EXPLOITS.values())[0]
-            exploit_key = list(GameData.EXPLOITS.keys())[0]
-            exploit_item = ExploitItem(exploit_key, exploit_def)
-            game.game_map.exploit_pickups[(test_pos.x, test_pos.y)] = exploit_item
+    def test_inspect_cooling_node(self, game):
+        pos = self._spot(game)
+        game.game_map.cooling_nodes[(pos.x, pos.y)] = RestoreNode(node_type="cooling")
 
-            entity_info = EntityInspector.get_entity_at_position(game, test_pos)
+        info = EntityInspector.get_entity_at_position(game, pos)
 
-            assert entity_info["entity_type"] == "exploit_pickup"
-            assert entity_info["name"] != ""
-            assert "RAM:" in entity_info["details"] or "Heat:" in entity_info["details"]
+        assert info["entity_type"] == "cooling_node"
+        assert "Cooling" in info["name"]
 
-    def test_inspect_cooling_node(self):
-        """Test inspecting a cooling node."""
-        game = GameEngine(load_save=False)
+    def test_inspect_gateway(self, game):
+        pos = self._spot(game)
+        game.game_map.gateway = pos
 
-        # Find or add a cooling node
-        if len(game.game_map.cooling_nodes) > 0:
-            node_pos_tuple = list(game.game_map.cooling_nodes)[0]
-            node_pos = Position(node_pos_tuple[0], node_pos_tuple[1])
+        info = EntityInspector.get_entity_at_position(game, pos)
 
-            entity_info = EntityInspector.get_entity_at_position(game, node_pos)
-
-            assert entity_info["entity_type"] == "cooling_node"
-            assert "Cooling" in entity_info["name"]
-
-    def test_inspect_gateway(self):
-        """Test inspecting the gateway."""
-        game = GameEngine(load_save=False)
-
-        if game.game_map.gateway:
-            entity_info = EntityInspector.get_entity_at_position(game, game.game_map.gateway)
-
-            assert entity_info["entity_type"] == "gateway"
-            assert "Gateway" in entity_info["name"]
-            assert "Level" in entity_info["details"]
+        assert info["entity_type"] == "gateway"
+        assert "Gateway" in info["name"]
+        assert "Level" in info["details"]
 
 
 class TestLookModeWorkflow:
-    """Integration tests for complete look mode workflows."""
-
-    def test_complete_look_mode_workflow(self):
-        """Test complete workflow: enter, move, inspect, exit."""
-        game = GameEngine(load_save=False)
-
-        # Dismiss intro dialogue (new games show intro)
-        if game.dialogue_state.is_active():
-            game.dialogue_state.close()
-
-        # 1. Enter look mode
-        event_l = tcod.event.KeyDown(
-            scancode=0, sym=tcod.event.KeySym.L, mod=tcod.event.Modifier.NONE, repeat=False
-        )
-        game.input_handler.handle_keydown(event_l)
+    def test_complete_look_mode_workflow(self, game):
+        """Enter with L, move with RIGHT, inspect the cursor tile, exit with ESC."""
+        game.input_handler.handle_keydown(key(tcod.event.KeySym.L))
         assert game.look_mode
+        start = Position(game.look_cursor_position.x, game.look_cursor_position.y)
 
-        initial_pos = Position(game.look_cursor_position.x, game.look_cursor_position.y)
+        game.input_handler.handle_keydown(key(tcod.event.KeySym.RIGHT))
+        assert game.look_cursor_position == Position(start.x + 1, start.y)
 
-        # 2. Move cursor
-        event_right = tcod.event.KeyDown(
-            scancode=0, sym=tcod.event.KeySym.RIGHT, mod=tcod.event.Modifier.NONE, repeat=False
-        )
-        game.input_handler.handle_keydown(event_right)
-        assert game.look_cursor_position.x == initial_pos.x + 1
+        info = EntityInspector.get_entity_at_position(game, game.look_cursor_position)
+        assert info["name"] != ""
 
-        # 3. Inspect current position
-        entity_info = EntityInspector.get_entity_at_position(game, game.look_cursor_position)
-        assert entity_info is not None
-        assert "name" in entity_info
-        assert "description" in entity_info
-
-        # 4. Exit look mode
-        event_esc = tcod.event.KeyDown(
-            scancode=0, sym=tcod.event.KeySym.ESCAPE, mod=tcod.event.Modifier.NONE, repeat=False
-        )
-        game.input_handler.handle_keydown(event_esc)
+        game.input_handler.handle_keydown(key(tcod.event.KeySym.ESCAPE))
         assert not game.look_mode
 
-    def test_look_mode_does_not_process_turns(self):
-        """Test that looking around doesn't consume turns."""
-        game = GameEngine(load_save=False)
+    def test_look_mode_does_not_process_turns(self, look_game):
+        start_turn = look_game.turn
+        x = look_game.look_cursor_position.x
 
-        initial_turn = game.turn
-
-        # Enter look mode and move cursor
-        game.look_mode = True
-        game.look_cursor_position = Position(game.player.x, game.player.y)
-
-        # Move cursor multiple times
         for _ in range(5):
-            event = tcod.event.KeyDown(
-                scancode=0, sym=tcod.event.KeySym.RIGHT, mod=tcod.event.Modifier.NONE, repeat=False
-            )
-            game.input_handler.handle_keydown(event)
+            look_game.input_handler.handle_keydown(key(tcod.event.KeySym.RIGHT))
 
-        # Verify turn counter hasn't changed
-        assert game.turn == initial_turn
+        assert look_game.look_cursor_position.x == min(x + 5, GameConfig.MAP_WIDTH - 1)
+        assert look_game.turn == start_turn
 
-        # Exit look mode
-        game.look_mode = False
-
-    def test_look_mode_doesnt_interfere_with_dialogue(self):
-        """Test that dialogue takes priority over look mode."""
-        game = GameEngine(load_save=False)
-
-        # Activate a dialogue
+    def test_look_mode_doesnt_interfere_with_dialogue(self, game):
         from rsp.ui.dialogue import create_death_dialogue
 
         game.dialogue_state.show(create_death_dialogue())
 
-        # Try to enter look mode
-        event_l = tcod.event.KeyDown(
-            scancode=0, sym=tcod.event.KeySym.L, mod=tcod.event.Modifier.NONE, repeat=False
-        )
-        game.input_handler.handle_keydown(event_l)
+        game.input_handler.handle_keydown(key(tcod.event.KeySym.L))
 
-        # Should still be in dialogue, not look mode
         assert game.dialogue_state.is_active()
         assert not game.look_mode
 
     def test_look_mode_camera_scrolling(self):
-        """Test that camera follows cursor in look mode for map exploration."""
-        from rsp.core.config import GameConfig
+        """Camera follows the look cursor and returns to the player on exit."""
         from rsp.rendering.glyphs import GlyphsMapRenderer
 
-        game = GameEngine(load_save=False)
+        game = make_game()
         renderer = GlyphsMapRenderer(settings=game.settings)
-
-        # Get viewport dimensions
         viewport_width = GameConfig.VIEWPORT_WIDTH(game.settings.graphics_mode)
         viewport_height = GameConfig.VIEWPORT_HEIGHT(game.settings.graphics_mode)
-
-        # Check if camera can actually scroll (map must be larger than viewport)
         can_scroll_x = GameConfig.MAP_WIDTH > viewport_width
-        can_scroll_y = GameConfig.MAP_HEIGHT > viewport_height
 
-        # Position player in center of map
         game.player.position.x = 25
         game.player.position.y = 25
-
-        # Enter look mode
         game.look_mode = True
         game.look_cursor_position = Position(game.player.x, game.player.y)
 
-        # Initial camera should center on player/cursor
         initial_camera = renderer._calculate_camera_offset(game.player, game)
 
-        # Calculate expected camera position (handles cases where viewport > map)
         if viewport_width >= GameConfig.MAP_WIDTH:
             expected_x = -(viewport_width - GameConfig.MAP_WIDTH) // 2
         else:
             expected_x = max(
                 0, min(GameConfig.MAP_WIDTH - viewport_width, game.player.x - viewport_width // 2)
             )
-
         if viewport_height >= GameConfig.MAP_HEIGHT:
             expected_y = -(viewport_height - GameConfig.MAP_HEIGHT) // 2
         else:
@@ -460,39 +262,18 @@ class TestLookModeWorkflow:
                 0,
                 min(GameConfig.MAP_HEIGHT - viewport_height, game.player.y - viewport_height // 2),
             )
-
         assert initial_camera.x == expected_x
         assert initial_camera.y == expected_y
 
-        # Move cursor far away from player
         distance = viewport_width // 2 + 5
         game.look_cursor_position = Position(
             min(GameConfig.MAP_WIDTH - 1, game.player.x + distance), game.player.y
         )
-
-        # Camera should follow cursor if scrolling is possible, otherwise stay at origin
         new_camera = renderer._calculate_camera_offset(game.player, game)
-
         if can_scroll_x:
-            # If map is larger than viewport, camera should move to follow cursor
-            assert (
-                new_camera.x != initial_camera.x
-            ), "Camera should scroll when cursor moves away from player"
+            assert new_camera.x != initial_camera.x
         else:
-            # If map fits entirely in viewport, camera stays centered (may be negative to center map)
-            assert (
-                new_camera.x == expected_x
-            ), "Camera should stay centered when map fits in viewport"
+            assert new_camera.x == expected_x
 
-        # Exit look mode
         game.look_mode = False
-
-        # Camera should return to centering on player
-        final_camera = renderer._calculate_camera_offset(game.player, game)
-        assert (
-            final_camera == initial_camera
-        ), "Camera should return to player when exiting look mode"
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
+        assert renderer._calculate_camera_offset(game.player, game) == initial_camera

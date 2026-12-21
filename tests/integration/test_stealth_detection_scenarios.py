@@ -279,33 +279,6 @@ class TestEnhancedVisionMechanics:
             basic_game_engine.player.can_see_through_walls()
         ), "Enhanced vision should see through walls"
 
-    def test_player_vision_reduced_in_shadow(self, basic_game_engine):
-        """Test player vision is reduced when in shadow."""
-
-        # Find or create shadow position
-        shadow_pos = Position(20, 20)
-        basic_game_engine.game_map.blind_spots.add((shadow_pos.x, shadow_pos.y))
-
-        # Position player in shadow
-        basic_game_engine.player.position = shadow_pos
-
-        # Create enemy at medium distance
-        enemy_pos = Position(26, 20)  # Distance ~6
-        scanner = enemy_builder("scanner", pos=(enemy_pos.x, enemy_pos.y))
-
-        # Place enemy in shadow too
-        basic_game_engine.game_map.blind_spots.add((enemy_pos.x, enemy_pos.y))
-        basic_game_engine.enemies = [scanner]
-
-        # Player in shadow has reduced vision (1/3 normal)
-        # Normal vision is 15, so reduced is 5
-        # Enemy at distance 6 should not be visible when player is in shadow
-        can_see = basic_game_engine.player.can_see_enemy(scanner, basic_game_engine.game_map)
-
-        # Note: This test depends on actual vision calculation which uses map.can_see_position
-        # Just verify the method exists and runs without error
-        assert isinstance(can_see, bool), "Vision check should return boolean"
-
 
 class TestStealthGameplayScenarios:
     """Test real-world stealth gameplay scenarios."""
@@ -499,7 +472,7 @@ class TestStealthGameplayScenarios:
         assert not can_see_invisible, "Enemy should not see invisible player"
 
         # Update effects (invisibility expires)
-        basic_game_engine.player.update_effects()
+        basic_game_engine.turn_processor._process_temporary_effects(basic_game_engine.player)
 
         # Verify invisibility expired
         assert not basic_game_engine.player.is_invisible(), "Player should no longer be invisible"
@@ -547,24 +520,6 @@ class TestDetectionEdgeCases:
         can_see = scanner.can_see_player(basic_game_engine.player, basic_game_engine.game_map)
 
         assert not can_see, "Enemy should not see player beyond vision range"
-
-    def test_wall_blocks_vision_even_in_light(self, basic_game_engine):
-        """Test walls block vision even when player is in light."""
-
-        # Find positions with wall between them
-        # Position player
-        player_pos = Position(10, 10)
-        basic_game_engine.player.position = player_pos
-
-        # Create a wall
-        wall_pos = Position(12, 10)
-        if not basic_game_engine.game_map.is_wall(wall_pos):
-            # If no wall exists, this test depends on map generation
-            # Just verify the wall checking system exists
-            assert hasattr(basic_game_engine.game_map, "is_wall"), "Map should have wall checking"
-            assert hasattr(
-                basic_game_engine.game_map, "has_line_of_sight"
-            ), "Map should have LOS checking"
 
         # Note: Actual wall blocking test depends on map generation
         # The important thing is the system exists and is integrated

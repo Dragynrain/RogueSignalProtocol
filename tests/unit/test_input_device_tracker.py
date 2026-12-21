@@ -21,15 +21,6 @@ class TestInputDeviceTracker:
 
         reset_to_default()
 
-    def test_defaults_to_keyboard(self):
-        """Default device should be KEYBOARD (safest assumption)."""
-        from rsp.input.device_tracker import InputDeviceType, get_last_device, reset_to_default
-
-        # Use public API to reset
-        reset_to_default()
-
-        assert get_last_device() == InputDeviceType.KEYBOARD
-
     def test_set_gamepad(self):
         """Setting device to GAMEPAD should persist."""
         from rsp.input.device_tracker import InputDeviceType, get_last_device, set_last_device
@@ -37,17 +28,6 @@ class TestInputDeviceTracker:
         set_last_device(InputDeviceType.GAMEPAD)
 
         assert get_last_device() == InputDeviceType.GAMEPAD
-
-    def test_set_keyboard(self):
-        """Setting device to KEYBOARD should persist."""
-        from rsp.input.device_tracker import InputDeviceType, get_last_device, set_last_device
-
-        # First set to gamepad
-        set_last_device(InputDeviceType.GAMEPAD)
-        # Then switch back to keyboard
-        set_last_device(InputDeviceType.KEYBOARD)
-
-        assert get_last_device() == InputDeviceType.KEYBOARD
 
     def test_is_gamepad_active_true(self):
         """is_gamepad_active() returns True when GAMEPAD."""
@@ -64,33 +44,6 @@ class TestInputDeviceTracker:
         set_last_device(InputDeviceType.KEYBOARD)
 
         assert is_gamepad_active() is False
-
-    def test_switching_between_devices(self):
-        """Switching between devices updates state correctly."""
-        from rsp.input.device_tracker import InputDeviceType, get_last_device, set_last_device
-
-        # Start with keyboard
-        set_last_device(InputDeviceType.KEYBOARD)
-        assert get_last_device() == InputDeviceType.KEYBOARD
-
-        # Switch to gamepad
-        set_last_device(InputDeviceType.GAMEPAD)
-        assert get_last_device() == InputDeviceType.GAMEPAD
-
-        # Back to keyboard
-        set_last_device(InputDeviceType.KEYBOARD)
-        assert get_last_device() == InputDeviceType.KEYBOARD
-
-        # Back to gamepad
-        set_last_device(InputDeviceType.GAMEPAD)
-        assert get_last_device() == InputDeviceType.GAMEPAD
-
-    def test_enum_values_distinct(self):
-        """Enum values should be distinct."""
-        from rsp.input.device_tracker import InputDeviceType
-
-        assert InputDeviceType.KEYBOARD != InputDeviceType.GAMEPAD
-        assert InputDeviceType.KEYBOARD.value != InputDeviceType.GAMEPAD.value
 
 
 class TestInputDeviceTrackerReset:
@@ -111,4 +64,61 @@ class TestInputDeviceTrackerReset:
 
         # Reset
         reset_to_default()
+        assert get_last_device() == InputDeviceType.KEYBOARD
+
+
+class TestInputHandlersUpdateDevice:
+    """The help text follows whichever device sent the last input."""
+
+    def setup_method(self):
+        from rsp.input.device_tracker import reset_to_default
+
+        reset_to_default()
+
+    def teardown_method(self):
+        from rsp.input.device_tracker import reset_to_default
+
+        reset_to_default()
+
+    def test_gamepad_button_and_axis_switch_to_gamepad(self, game_with_gamepad):
+        import tcod.event
+        import tcod.sdl.joystick
+
+        from rsp.input.device_tracker import InputDeviceType, get_last_device
+
+        _, input_handler, _ = game_with_gamepad
+        button = tcod.event.ControllerButton(
+            type="CONTROLLERBUTTONDOWN",
+            which=0,
+            button=tcod.sdl.joystick.ControllerButton.A,
+            pressed=True,
+        )
+        input_handler.handle_controller_button(button)
+        assert get_last_device() == InputDeviceType.GAMEPAD
+
+        from rsp.input.device_tracker import reset_to_default
+
+        reset_to_default()
+        axis = tcod.event.ControllerAxis(
+            type="CONTROLLERAXISMOTION",
+            which=0,
+            axis=tcod.sdl.joystick.ControllerAxis.LEFTX,
+            value=100,
+        )
+        input_handler.handle_controller_axis(axis)
+        assert get_last_device() == InputDeviceType.GAMEPAD
+
+    def test_keydown_switches_back_to_keyboard(self, game_with_gamepad):
+        import tcod.event
+
+        from rsp.input.device_tracker import InputDeviceType, get_last_device, set_last_device
+
+        _, input_handler, _ = game_with_gamepad
+        set_last_device(InputDeviceType.GAMEPAD)
+        key = tcod.event.KeyDown(
+            scancode=tcod.event.Scancode.W,
+            sym=tcod.event.KeySym(ord("w")),
+            mod=tcod.event.Modifier.NONE,
+        )
+        input_handler.handle_keydown(key)
         assert get_last_device() == InputDeviceType.KEYBOARD

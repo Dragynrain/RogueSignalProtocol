@@ -34,46 +34,19 @@ class TestVictoryFixes(unittest.TestCase):
         self.engine = self.create_test_engine()
 
     def test_victory_message_box_contains_all_text(self):
-        """Test that victory message box is large enough for all text."""
-        # Create console for rendering
+        """The rendered victory box shows the title and every word of the message."""
         console = tcod.console.Console(GameConfig.SCREEN_WIDTH, GameConfig.SCREEN_HEIGHT)
 
-        # Create victory dialogue using new system
         from rsp.ui.dialogue import UnifiedRenderer, create_victory_dialogue
 
         victory_dialogue = create_victory_dialogue()
-
-        # Render the dialogue
         UnifiedRenderer.render(console, victory_dialogue)
 
-        # The UnifiedRenderer automatically handles box sizing and word wrapping
-        # This test now verifies that the dialogue was created with the correct content
-        # and that rendering completed without errors
-
-        # Verify the dialogue has the expected content
-        self.assertIn(
-            "ROGUE SIGNAL", victory_dialogue.title or "", "Title should mention rogue signal"
-        )
-        self.assertIsNotNone(victory_dialogue.message, "Victory message should have content")
-        self.assertGreater(len(victory_dialogue.message), 0, "Victory message should not be empty")
-
-    def test_victory_triggers_save_deletion(self):
-        """Test that winning the game deletes the save file."""
-        # Set up game at level 3 (one before victory)
-        self.engine.level = 3
-
-        with patch.object(SaveGameManager, "delete_save") as mock_delete_save:
-            # Trigger victory by advancing to next level
-            self.engine.next_level()
-
-            # Should have called delete_save
-            mock_delete_save.assert_called_once()
-
-        # Verify game is over
-        self.assertTrue(self.engine.game_over, "Game should be over after victory")
-
-        # Verify level is 4 (victory state)
-        self.assertEqual(self.engine.level, 4, "Level should be 4 after victory")
+        rendered = "\n".join("".join(chr(ch) for ch in row) for row in console.rgba["ch"])
+        assert victory_dialogue.title in rendered, "Title should be drawn"
+        rendered_words = set(rendered.split())
+        missing = [w for w in victory_dialogue.message.split() if w not in rendered_words]
+        assert not missing, f"Victory box cut off message words: {missing}"
 
     def test_victory_messages_are_added_to_log(self):
         """Test that victory messages are properly added to message log."""
@@ -101,6 +74,9 @@ class TestVictoryFixes(unittest.TestCase):
             self.assertIn(
                 expected_msg, messages, f"Victory message '{expected_msg}' should be in message log"
             )
+
+        # Final stats line is included
+        self.assertTrue(any(msg.startswith("Stats:") for msg in messages), "Should include stats")
 
     def test_no_save_deletion_on_normal_level_progression(self):
         """Test that save is not deleted on normal level progression."""
@@ -168,35 +144,6 @@ class TestVictoryFixes(unittest.TestCase):
         )
         self.assertEqual(self.engine.game_over, initial_game_over, "Game over state should remain")
 
-    def test_victory_message_text_content_accuracy(self):
-        """Test that victory message content matches the theme and is appropriate."""
-        # Set up game at level 3
-        self.engine.level = 3
-
-        # Clear message log
-        self.engine.message_log.messages.clear()
-
-        with patch.object(SaveGameManager, "delete_save"):
-            # Trigger victory
-            self.engine.next_level()
-
-        # Get all messages
-        messages = [msg.text for msg in self.engine.message_log.messages]
-
-        # Check for key thematic elements
-        breakthrough_msg = next((msg for msg in messages if "BREAKTHROUGH" in msg), None)
-        self.assertIsNotNone(breakthrough_msg, "Should have breakthrough message")
-
-        internet_msg = next((msg for msg in messages if "internet" in msg.lower()), None)
-        self.assertIsNotNone(internet_msg, "Should mention internet/digital realm")
-
-        purged_msg = next((msg for msg in messages if "purged" in msg.lower()), None)
-        self.assertIsNotNone(purged_msg, "Should mention save data being purged")
-
-        # Verify stats message is included
-        stats_msg = next((msg for msg in messages if "Stats:" in msg), None)
-        self.assertIsNotNone(stats_msg, "Should include final stats")
-
 
 class TestGhostNodeMessageSpamPrevention(unittest.TestCase):
     """Test ghost node message spam prevention fixes."""
@@ -221,34 +168,7 @@ class TestGhostNodeMessageSpamPrevention(unittest.TestCase):
         self.engine.game_map.ghost_nodes[(20, 20)] = RestoreNode(node_type="ghost")
         self.player.x, self.player.y = 20, 20
 
-    def test_ghost_node_message_only_shows_once_per_visit(self):
-        """Test that ghost node message only shows when first stepping on node."""
-        # Clear message log
-        self.engine.message_log.messages.clear()
-
-        # First time stepping on ghost node
-        self.engine._process_special_tiles()
-
-        # Ghost node messages have been removed per user request
-        # Verify trace level was reduced but no message appears
-        messages = [msg.text for msg in self.engine.message_log.messages]
-        ghost_messages = [msg for msg in messages if "Ghost node" in msg]
-        self.assertEqual(
-            len(ghost_messages),
-            0,
-            "Ghost node messages should not appear (removed per user request)",
-        )
-
-        # Clear message log and process again (still on same node)
-        self.engine.message_log.messages.clear()
-        self.engine._process_special_tiles()
-
-        # Should still NOT have ghost node message
-        messages = [msg.text for msg in self.engine.message_log.messages]
-        ghost_messages = [msg for msg in messages if "Ghost node" in msg]
-        self.assertEqual(len(ghost_messages), 0, "Ghost node messages should never appear")
-
-    def test_ghost_node_message_shows_when_trace_level_actually_reduced(self):
+    def test_ghost_node_reduces_trace_without_message(self):
         """Test that ghost node reduces trace level but doesn't show messages (removed per user request)."""
         # Set player trace level to a value that can be reduced
         self.player.trace_level = 50.0

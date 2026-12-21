@@ -1,124 +1,132 @@
 #!/usr/bin/env python3
 """
-Tests for fail-fast config loading behavior.
-
-These tests verify that required JSON config sections raise errors
-when missing, rather than silently falling back to defaults.
+Fail-fast config loading.
 
 Per CLAUDE.md: "Fail-fast on missing game_content.json, game_rules.json,
-narrative_content.json. ONLY user_settings.json defaults. No hardcoded fallbacks."
+narrative_content.json, default_bindings.json. ONLY user_settings.json defaults.
+No hardcoded fallbacks."
+
+Each test runs in a temp directory holding copies of the real config files, with one
+file removed, corrupted, or missing a required key, and checks the loader raises.
+(default_bindings.json is covered by tests/unit/test_input_mappings_json.py.)
 """
 
+import json
+import os
+import shutil
+from pathlib import Path
 
-class TestAscensionConfigFailFast:
-    """Test that ascension config loading fails fast on missing sections."""
+import pytest
 
-    def test_ascension_section_exists(self):
-        """Verify ascension section exists in game_rules.json."""
-        from rsp.systems.ascension import _load_ascension_config
+from rsp.core.config import GameBalance, GameConfig
+from rsp.core.data_loading import DataLoader
 
-        config = _load_ascension_config()
-        # Should not raise - section exists
-        assert "modifiers" in config
-        assert "max_level" in config
-
-    def test_calculate_modifiers_requires_modifiers_section(self):
-        """Verify calculate_ascension_modifiers uses config correctly."""
-        from rsp.systems.ascension import calculate_ascension_modifiers
-
-        # Should not raise for valid level
-        mods = calculate_ascension_modifiers(1)
-        # Just verify it returns a valid object
-        assert mods is not None
-
-    def test_get_max_ascension_level_uses_config(self):
-        """Verify max level comes from config, not hardcoded."""
-        from rsp.systems.ascension import get_max_ascension_level
-
-        max_level = get_max_ascension_level()
-        assert isinstance(max_level, int)
-        assert max_level > 0
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+CONFIG_FILES = ["game_rules.json", "game_content.json", "narrative_content.json"]
 
 
-class TestNetworkConfigFailFast:
-    """Test that network config loading fails fast on missing data."""
-
-    def test_network_configs_exist(self):
-        """Verify network configs exist for all levels."""
-        from rsp.core.config import GameConfig
-
-        configs = GameConfig.get_network_configs()
-        # Should have configs for at least levels 1-3
-        assert 1 in configs
-        assert 2 in configs
-        assert 3 in configs
-
-    def test_network_config_has_name(self):
-        """Verify each network config has required 'name' field."""
-        from rsp.core.config import GameConfig
-
-        configs = GameConfig.get_network_configs()
-        for level, config in configs.items():
-            assert "name" in config, f"Level {level} config missing 'name'"
+@pytest.fixture
+def config_dir(tmp_path, monkeypatch):
+    """Temp working directory with copies of the real config files. Restores loader state."""
+    for name in CONFIG_FILES:
+        shutil.copy(PROJECT_ROOT / name, tmp_path / name)
+    monkeypatch.setattr(DataLoader, "_game_data", None)
+    monkeypatch.setattr(DataLoader, "_story_fragments", None)
+    monkeypatch.setattr(DataLoader, "_config", None)
+    old_cwd = os.getcwd()
+    os.chdir(tmp_path)
+    try:
+        yield tmp_path
+    finally:
+        os.chdir(old_cwd)
+        # Reload the real config so later tests see untouched class attributes
+        GameConfig._config_data = None
+        GameConfig.load_from_json()
+        GameBalance.load_from_json()
 
 
-class TestGatewayStrategyWeights:
-    """Test that gateway strategy weights are properly loaded."""
-
-    def test_gateway_strategy_weights_exist(self):
-        """Verify gateway strategy weights exist in config."""
-        from rsp.core.config import GameConfig
-
-        weights = GameConfig._get_required("room_generation.gateway_strategy_weights")
-        assert "far_corner" in weights
-        assert "central_hub" in weights
-        assert "hidden_dead_end" in weights
-        assert "gauntlet" in weights
-
-    def test_gateway_weights_are_numeric(self):
-        """Verify gateway weights are valid numbers."""
-        from rsp.core.config import GameConfig
-
-        weights = GameConfig._get_required("room_generation.gateway_strategy_weights")
-        for key, value in weights.items():
-            assert isinstance(value, (int, float)), f"Weight '{key}' is not numeric"
-            assert value >= 0, f"Weight '{key}' is negative"
+def _drop_key(path: Path, dotted_key: str) -> None:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    node = data
+    *parents, last = dotted_key.split(".")
+    for part in parents:
+        node = node[part]
+    del node[last]
+    path.write_text(json.dumps(data), encoding="utf-8")
 
 
-class TestPatrolValidationMargin:
-    """Test that patrol validation margin is properly configured."""
+class TestGameRulesFailFast:
+    def test_missing_game_rules_raises(self, config_dir):
+        (config_dir / "game_rules.json").unlink()
+        with pytest.raises(FileNotFoundError, match="game_rules.json"):
+            GameConfig.load_from_json()
 
-    def test_patrol_validation_margin_exists(self):
-        """Verify patrol validation margin exists in config."""
-        from rsp.core.config import GameConfig
+    def test_invalid_game_rules_json_raises(self, config_dir):
+        (config_dir / "game_rules.json").write_text("{broken", encoding="utf-8")
+        with pytest.raises(json.JSONDecodeError):
+            GameConfig.load_from_json()
 
-        margin = GameConfig._get_required("balance.patrol_validation_margin")
-        assert isinstance(margin, int)
-        assert margin >= 0
+    def test_missing_required_key_raises_naming_key(self, config_dir):
+        _drop_key(config_dir / "game_rules.json", "display.map_width")
+        with pytest.raises(KeyError, match="map_width"):
+            GameConfig.load_from_json()
+
+    def test_missing_balance_key_raises(self, config_dir):
+        _drop_key(config_dir / "game_rules.json", "balance.heat_reduction_normal")
+        GameConfig._config_data = None
+        with pytest.raises(KeyError, match="heat_reduction_normal"):
+            GameConfig.load_from_json()
+            GameBalance.load_from_json()
+
+    def test_data_loader_config_missing_raises(self, config_dir):
+        (config_dir / "game_rules.json").unlink()
+        with pytest.raises(FileNotFoundError, match="game_rules.json"):
+            DataLoader.load_config()
+
+    def test_data_loader_config_invalid_raises(self, config_dir):
+        (config_dir / "game_rules.json").write_text("{broken", encoding="utf-8")
+        with pytest.raises(json.JSONDecodeError):
+            DataLoader.load_config()
 
 
-class TestRequiredConfigSections:
-    """Test that all required config sections exist."""
+class TestGameContentFailFast:
+    def test_missing_game_content_raises(self, config_dir):
+        (config_dir / "game_content.json").unlink()
+        with pytest.raises(FileNotFoundError, match="game_content.json"):
+            DataLoader.load_game_data()
 
-    def test_balance_section_exists(self):
-        """Verify balance section exists."""
-        from rsp.core.config import GameConfig
+    def test_invalid_game_content_raises(self, config_dir):
+        (config_dir / "game_content.json").write_text("[1, 2", encoding="utf-8")
+        with pytest.raises(json.JSONDecodeError):
+            DataLoader.load_game_data()
 
-        # These should not raise
-        GameConfig._get_required("balance.patrol_spacing_min")
-        GameConfig._get_required("balance.patrol_spacing_max")
-        GameConfig._get_required("balance.shadow_damage_bonus")
+    def test_missing_section_raises(self):
+        with pytest.raises(KeyError, match="enemy_types"):
+            DataLoader._get_section("enemy_types", {"exploits": {}})
 
-    def test_room_generation_section_exists(self):
-        """Verify room_generation section exists."""
-        from rsp.core.config import GameConfig
+    def test_unknown_difficulty_raises(self):
+        with pytest.raises(KeyError, match="no_such_difficulty"):
+            GameBalance.get_enemy_difficulty_multiplier("no_such_difficulty")
 
-        GameConfig._get_required("room_generation.gateway_strategy_weights")
-        GameConfig._get_required("room_generation.min_rooms_base")
 
-    def test_gameplay_section_exists(self):
-        """Verify gameplay section exists."""
-        from rsp.core.config import GameConfig
+class TestNarrativeContentFailFast:
+    def test_missing_narrative_content_raises(self, config_dir):
+        (config_dir / "narrative_content.json").unlink()
+        with pytest.raises(FileNotFoundError, match="narrative_content.json"):
+            DataLoader.load_story_fragments()
 
-        GameConfig._get_required("gameplay.default_player_cpu")
-        GameConfig._get_required("gameplay.default_player_ram")
+    def test_missing_fragments_key_raises(self, config_dir):
+        _drop_key(config_dir / "narrative_content.json", "fragments")
+        with pytest.raises(KeyError, match="fragments"):
+            DataLoader.load_story_fragments()
+
+
+class TestRealConfigLoads:
+    """One explicit check that the shipped config loads, with a clear failure message."""
+
+    def test_shipped_config_loads(self):
+        GameConfig._config_data = None
+        GameConfig.load_from_json()
+        GameBalance.load_from_json()
+        assert DataLoader.load_game_data()["enemy_types"]
+        assert DataLoader.load_story_fragments()

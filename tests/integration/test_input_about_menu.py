@@ -48,14 +48,13 @@ class TestAboutMenuNavigation:
 
     def test_left_stick_down_changes_selection(self, about_menu):
         """Left stick down changes selection."""
+        about_menu.gamepad_handler.analog_handler.last_menu_move_time = -1.0
         initial = about_menu.selected_option
 
         event = InputTestHelper.create_stick_event("left", "y", 32767)
         about_menu.handle_input(event)
 
-        # Selection should change (or wrap if at end)
-        assert about_menu.selected_option >= 0
-        assert about_menu.selected_option < len(about_menu.options)
+        assert about_menu.selected_option == (initial + 1) % len(about_menu.options)
 
     def test_escape_exits_menu(self, about_menu):
         """Escape key returns 'back' to exit menu."""

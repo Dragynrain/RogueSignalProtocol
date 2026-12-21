@@ -229,13 +229,14 @@ class PlayerDeathHandler:
         """Delete save file on death (permadeath)."""
         from rsp.systems.save import SaveGameManager
 
-        if SaveGameManager.save_exists():
-            try:
-                SaveGameManager.delete_save()
-                logging.info("Save file deleted on death (permadeath)")
-                self.game.message_log.add_message("Save data purged")
-            except OSError as e:
-                logging.error(f"Failed to delete save on death: {e}")
+        if not SaveGameManager.save_exists():
+            return
+        # delete_save() catches its own errors and returns False on failure
+        if SaveGameManager.delete_save():
+            logging.info("Save file deleted on death (permadeath)")
+            self.game.message_log.add_message("Save data purged")
+        else:
+            logging.error("Failed to delete save on death - save file may remain")
 
     def _handle_prologue_death(self, cause: str, source: str | None = None):
         """Handle death in prologue - restart without penalty."""

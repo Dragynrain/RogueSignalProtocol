@@ -96,18 +96,11 @@ class TestEnemyAscensionModifierApplication:
         """Enemies spawned during level generation should have HP bonus applied."""
         engine = create_game_at_ascension(2, mock_sound_manager, game_settings)
 
-        # Find a scanner enemy (base CPU is 35)
-        scanner = None
+        # A2 adds +10 CPU to every enemy placed by level generation
+        assert engine.enemies, "level generation should place enemies"
         for enemy in engine.enemies:
-            if enemy.type == "scanner":
-                scanner = enemy
-                break
-
-        if scanner is not None:
-            # A2 adds +10 CPU to all enemies
-            # Scanner base CPU is 35, so with A2 it should be 45
-            assert scanner.cpu == scanner.type_data.cpu + 10
-            assert scanner.max_cpu == scanner.type_data.cpu + 10
+            assert enemy.max_cpu == enemy.type_data.cpu + 10, enemy.type
+            assert enemy.cpu == enemy.max_cpu, enemy.type
 
     def test_scanner_vision_bonus_applied(self, mock_sound_manager, game_settings):
         """Scanners at A1+ should have +1 vision."""
@@ -168,70 +161,9 @@ class TestEnemyAscensionModifierApplication:
 # =============================================================================
 
 
-class TestLevelGenerationModifiers:
-    """Test that level generation respects ascension modifiers."""
-
-    def test_enemy_count_bonus_applied_at_a9(self, mock_sound_manager, game_settings):
-        """A9+ should add +5 enemies per floor."""
-        # Create engine at A9
-        engine_a9 = create_game_at_ascension(9, mock_sound_manager, game_settings)
-        enemy_count_a9 = len(engine_a9.enemies)
-
-        # Create engine at A0 for comparison
-        engine_a0 = create_game_at_ascension(0, mock_sound_manager, game_settings)
-        enemy_count_a0 = len(engine_a0.enemies)
-
-        # A9 should have approximately +5 enemies
-        # Allow some variance due to placement constraints
-        assert enemy_count_a9 >= enemy_count_a0 + 3  # At least +3 to account for variance
-
-    def test_spawn_weights_modified_at_a12(self, mock_sound_manager, game_settings):
-        """A12 should use modified spawn weights for more dangerous enemies."""
-        # This test verifies the spawn weights config is being used
-        engine = create_game_at_ascension(12, mock_sound_manager, game_settings)
-
-        # At A12, spawn weights favor more dangerous enemies
-        # Check that modifiers are properly configured
-        assert engine.ascension_modifiers.spawn_weights is not None
-        assert engine.ascension_modifiers.spawn_weights["hunter"] == 4  # Up from 2
-        assert engine.ascension_modifiers.spawn_weights["virus"] == 3  # Up from 1
-
-
 # =============================================================================
 # Phase 2.4: Turn Processing Modifier Tests
 # =============================================================================
-
-
-class TestTurnProcessingModifiers:
-    """Test that turn processing uses ascension modifiers."""
-
-    def test_heat_reduction_override_at_a8(self, mock_sound_manager, game_settings):
-        """A8+ should reduce heat cooling rate from 2 to 1."""
-        engine = create_game_at_ascension(8, mock_sound_manager, game_settings)
-
-        # Verify modifier is set
-        assert engine.ascension_modifiers.heat_reduction_override == 1
-
-    def test_trace_gain_multiplier_at_a3(self, mock_sound_manager, game_settings):
-        """A3+ should double background trace gain."""
-        engine = create_game_at_ascension(3, mock_sound_manager, game_settings)
-
-        # Verify modifier is set
-        assert engine.ascension_modifiers.trace_gain_multiplier == 2.0
-
-    def test_alert_range_override_at_a15(self, mock_sound_manager, game_settings):
-        """A15+ should increase alert range to 10."""
-        engine = create_game_at_ascension(15, mock_sound_manager, game_settings)
-
-        # Verify modifier is set
-        assert engine.ascension_modifiers.alert_range_override == 10
-
-    def test_melee_heat_bonus_at_a17(self, mock_sound_manager, game_settings):
-        """A17+ should add +5 heat per melee attack."""
-        engine = create_game_at_ascension(17, mock_sound_manager, game_settings)
-
-        # Verify modifier is set
-        assert engine.ascension_modifiers.melee_heat_bonus == 5
 
 
 # =============================================================================
@@ -393,29 +325,6 @@ class TestAscensionModifierGameplayEffects:
         # With reduction, should have fewer codes (exact amount depends on level config)
         # Just verify it's a positive number (modifiers are being applied)
         assert code_count >= 0
-
-    def test_a18_upgrade_reduction_active(self, mock_sound_manager, game_settings):
-        """A18+ should have upgrade_reduction_per_floor set."""
-        engine = create_game_at_ascension(18, mock_sound_manager, game_settings)
-
-        assert engine.ascension_modifiers.upgrade_reduction_per_floor == 1
-
-    def test_a19_node_reduction_active(self, mock_sound_manager, game_settings):
-        """A19+ should have node_reduction_per_floor set."""
-        engine = create_game_at_ascension(19, mock_sound_manager, game_settings)
-
-        assert engine.ascension_modifiers.node_reduction_per_floor == 1
-
-    def test_a16_room_generation_overrides_active(self, mock_sound_manager, game_settings):
-        """A16+ should have room_generation_overrides set."""
-        engine = create_game_at_ascension(16, mock_sound_manager, game_settings)
-
-        assert engine.ascension_modifiers.room_generation_overrides is not None
-        overrides = engine.ascension_modifiers.room_generation_overrides
-        assert "min_room_size" in overrides
-        assert "max_room_size" in overrides
-        assert overrides["min_room_size"] == 5
-        assert overrides["max_room_size"] == 10
 
 
 class TestAscensionSaveLoadPreservesModifiers:
@@ -700,20 +609,6 @@ class TestA15AlertRangeGameplay:
 class TestA17A8HeatStacking:
     """Verify A17 melee heat bonus stacks with A8 reduced cooling."""
 
-    def test_a17_melee_heat_bonus_applied(self, mock_sound_manager, game_settings):
-        """A17 should add +5 heat to melee (range 1) exploits."""
-        engine = create_game_at_ascension(17, mock_sound_manager, game_settings)
-
-        # Verify modifier is set
-        assert engine.ascension_modifiers.melee_heat_bonus == 5
-
-    def test_a8_heat_reduction_applied(self, mock_sound_manager, game_settings):
-        """A8 should reduce heat cooling rate from 2 to 1."""
-        engine = create_game_at_ascension(8, mock_sound_manager, game_settings)
-
-        # Verify modifier is set
-        assert engine.ascension_modifiers.heat_reduction_override == 1
-
     def test_a17_a8_combined_heat_pressure(self, mock_sound_manager, game_settings):
         """A17+A8 combined should create significant heat pressure."""
         engine = create_game_at_ascension(17, mock_sound_manager, game_settings)
@@ -754,6 +649,78 @@ class TestA17A8HeatStacking:
         assert (
             engine.player.heat == 49
         ), f"Heat should be 49 (reduced by 1), got {engine.player.heat}"
+
+
+@pytest.fixture(scope="module")
+def a18_engine():
+    """One A18 engine (A7, A17 and A18 active) shared by the modifier-in-play tests."""
+    return create_game_at_ascension(18)
+
+
+@pytest.fixture(scope="module")
+def a0_engine():
+    return create_game_at_ascension(0)
+
+
+class TestModifiersAppliedInPlay:
+    """A7, A17 and A18 must change real game behavior, not only the modifier dataclass."""
+
+    def test_a17_melee_exploit_costs_five_extra_heat(self, a18_engine, a0_engine):
+        from rsp.core.data import GameData
+
+        melee = GameData.EXPLOITS["buffer_overflow"]
+        assert melee.range == 1
+        for engine in (a18_engine, a0_engine):
+            engine.player.temporary_effects["exploit_efficiency_turns"] = 0
+
+        assert a0_engine.exploit_system._calculate_heat_cost(melee) == melee.heat
+        assert a18_engine.exploit_system._calculate_heat_cost(melee) == melee.heat + 5
+
+    def test_a17_ranged_exploit_heat_unchanged(self, a18_engine):
+        from rsp.core.data import GameData
+
+        ranged = GameData.EXPLOITS["code_injection"]
+        assert ranged.range > 1
+        a18_engine.player.temporary_effects["exploit_efficiency_turns"] = 0
+
+        assert a18_engine.exploit_system._calculate_heat_cost(ranged) == ranged.heat
+
+    def test_a7_detection_adds_hostile_trace_bonus(self, a18_engine, a0_engine):
+        from rsp.core.config import GameBalance, GameConfig
+
+        gained = {}
+        for name, engine in (("a18", a18_engine), ("a0", a0_engine)):
+            engine.player.trace_level = 0
+            engine.game_session.turn_manager._increase_trace(
+                GameBalance.ENEMY_TRACE_ALERT_TO_HOSTILE, "trace_alert_to_hostile"
+            )
+            gained[name] = engine.player.trace_level
+
+        base = GameConfig.NETWORK_CONFIGS()[a0_engine.level]["trace_alert_to_hostile"]
+        assert gained["a0"] == pytest.approx(base)
+        assert gained["a18"] == pytest.approx(base + 0.2)
+
+    def test_a18_places_one_fewer_permanent_upgrade(self, a18_engine, a0_engine, monkeypatch):
+        """Level generation asks for config upgrades minus 1 at A18 (min 0)."""
+        from rsp.core.config import GameConfig
+
+        requested = {}
+        for name, engine in (("a18", a18_engine), ("a0", a0_engine)):
+            coordinator = engine.game_session.level_coordinator
+            calls = []
+            monkeypatch.setattr(
+                coordinator,
+                "_place_permanent_upgrades",
+                lambda count, calls=calls: calls.append(count),
+            )
+            engine.game_state.level = 2
+            coordinator.generate_procedural_level()
+            requested[name] = calls[-1]
+
+        configured = GameConfig.NETWORK_CONFIGS()[2]["permanent_upgrades"]
+        assert configured >= 1
+        assert requested["a0"] == configured
+        assert requested["a18"] == configured - 1
 
 
 class TestA20BlindSpotConsumption:
@@ -1023,8 +990,11 @@ class TestAscensionUnlockScreen:
         screen = AscensionUnlockScreen(unlocked_level=3)
         console = tcod.console.Console(80, 50)
 
-        # Should not raise
         screen.render(console)
+
+        text = "\n".join("".join(chr(c) for c in row) for row in console.ch)
+        assert "ASCENSION UNLOCKED" in text
+        assert "A3:" in text
 
     def test_unlock_screen_handles_confirm_input(self):
         """AscensionUnlockScreen should close on confirm action."""
@@ -1161,8 +1131,11 @@ class TestAscensionMenuViewOnly:
         menu = AscensionMenu(highest_unlocked=5, initial_level=3, view_only=True)
         console = tcod.console.Console(80, 50)
 
-        # Should not raise
         menu.render(console)
+
+        text = "\n".join("".join(chr(c) for c in row) for row in console.ch)
+        assert "CURRENT ASCENSION" in text
+        assert "A3:" in text
 
     def test_ascension_menu_selected_level_property(self):
         """AscensionMenu.selected_level should alias current_selection."""

@@ -114,14 +114,6 @@ class TestTemporaryEffectsDecayFixes(unittest.TestCase):
                 f"disabled_turns should be {expected_disabled} after turn {turn + 1}",
             )
 
-        # On 5th turn, enemy should be able to move again
-        enemy.disabled_turns = 0  # Should be 0 after 4 turns
-        # Reset position and try to move
-        enemy.x, enemy.y = 10, 10
-        self.engine.game_map.walls.clear()  # Clear walls for movement
-        result = enemy.move(self.engine.game_map, self.player, self.engine)
-        # This should succeed (return True) if enemy has valid moves in queue
-        # Or False if no valid moves, but disabled_turns should be 0
         self.assertEqual(enemy.disabled_turns, 0, "Enemy should not be disabled after 4 turns")
 
     def test_temporary_effects_dont_go_negative(self):

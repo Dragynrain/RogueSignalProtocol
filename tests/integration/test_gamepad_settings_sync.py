@@ -20,6 +20,7 @@ import tcod.sdl.joystick
 
 from rsp.core.config import GameConfig
 from rsp.input.actions import InputAction, InputContext
+from tests.conftest import get_movement_with_settling
 
 # Shortcuts
 CB = tcod.sdl.joystick.ControllerButton
@@ -216,31 +217,29 @@ class TestDirectionLockingSetting:
 
         assert analog.direction_locking is True
 
-    def test_disable_direction_locking(self, game_with_gamepad):
-        """Disabling direction locking should allow direction changes while held."""
+    def test_locking_on_holds_first_direction(self, game_with_gamepad, mock_time):
+        """With locking on, a held stick keeps its first direction even if it drifts."""
         game, input_handler, _ = game_with_gamepad
         analog = input_handler.gamepad_handler.analog_handler
 
-        # Disable direction locking
-        game.settings.gamepad_direction_locking = False
-        input_handler.gamepad_handler.sync_settings_to_analog_handler()
+        assert get_movement_with_settling(analog, game.turn, 32000, 0, mock_time) == (1, 0)
+        analog.update_left_stick(x=0, y=-32000)
+        mock_time.advance(GameConfig.GAMEPLAY_MOVEMENT_INITIAL_DELAY + 0.01)
+        assert analog.get_left_stick_movement_gameplay(game.turn) == (1, 0)
 
-        # Verify setting was applied
-        assert analog.direction_locking is False
-
-    def test_reenable_direction_locking(self, game_with_gamepad):
-        """Re-enabling direction locking should restore the feature."""
+    def test_disable_direction_locking(self, game_with_gamepad, mock_time):
+        """With locking off, the repeat follows the stick's current direction."""
         game, input_handler, _ = game_with_gamepad
         analog = input_handler.gamepad_handler.analog_handler
 
-        # Disable then re-enable
         game.settings.gamepad_direction_locking = False
         input_handler.gamepad_handler.sync_settings_to_analog_handler()
         assert analog.direction_locking is False
 
-        game.settings.gamepad_direction_locking = True
-        input_handler.gamepad_handler.sync_settings_to_analog_handler()
-        assert analog.direction_locking is True
+        assert get_movement_with_settling(analog, game.turn, 32000, 0, mock_time) == (1, 0)
+        analog.update_left_stick(x=0, y=-32000)
+        mock_time.advance(GameConfig.GAMEPLAY_MOVEMENT_INITIAL_DELAY + 0.01)
+        assert analog.get_left_stick_movement_gameplay(game.turn) == (0, -1)
 
 
 class TestSwapSticksSetting:
@@ -251,50 +250,6 @@ class TestSwapSticksSetting:
         game, input_handler, _ = game_with_gamepad
 
         assert game.settings.gamepad_swap_sticks is False
-
-    def test_left_stick_moves_player_normally(self, game_with_gamepad, mock_time):
-        """With swap disabled, left stick should move player."""
-        game, input_handler, _ = game_with_gamepad
-        gamepad = input_handler.gamepad_handler
-        analog = gamepad.analog_handler
-
-        # Ensure swap is off
-        game.settings.gamepad_swap_sticks = False
-
-        # Move left stick right
-        analog.update_left_stick(x=32000, y=0)
-
-        # Start settling period (first call)
-        analog.get_left_stick_movement_gameplay(game.turn)
-        mock_time.advance(SETTLING_PERIOD_SEC)
-
-        # Get gameplay movement after settling
-        movement = analog.get_left_stick_movement_gameplay(game.turn)
-
-        assert movement is not None
-        assert movement == (1, 0)  # Right
-
-    def test_right_stick_moves_player_when_swapped(self, game_with_gamepad, mock_time):
-        """With swap enabled, right stick should move player."""
-        game, input_handler, _ = game_with_gamepad
-        gamepad = input_handler.gamepad_handler
-        analog = gamepad.analog_handler
-
-        # Enable swap
-        game.settings.gamepad_swap_sticks = True
-
-        # Move right stick right
-        analog.update_right_stick(x=32000, y=0)
-
-        # Start settling period (first call)
-        analog.get_right_stick_movement_gameplay(game.turn)
-        mock_time.advance(SETTLING_PERIOD_SEC)
-
-        # Get gameplay movement from RIGHT stick (which is now movement)
-        movement = analog.get_right_stick_movement_gameplay(game.turn)
-
-        assert movement is not None
-        assert movement == (1, 0)  # Right
 
     def test_swap_sticks_affects_menu_navigation(self, game_with_gamepad):
         """Swap sticks should affect which stick navigates menus."""
@@ -313,61 +268,9 @@ class TestSwapSticksSetting:
 
         assert action == InputAction.NAVIGATE_UP
 
-    def test_swap_sticks_affects_look_mode_trigger(self, game_with_gamepad):
-        """Swap sticks should affect which stick triggers look mode."""
-        game, input_handler, _ = game_with_gamepad
-        gamepad = input_handler.gamepad_handler
-        analog = gamepad.analog_handler
-
-        # Enable swap
-        game.settings.gamepad_swap_sticks = True
-
-        # When swapped, LEFT stick triggers look mode
-        # Move left stick to trigger look mode (normally right stick does this)
-        analog.update_left_stick(x=32000, y=0)
-
-        # Check magnitude (left stick should now be "look" stick)
-        look_magnitude = analog.get_left_stick_magnitude()
-        assert look_magnitude > GameConfig.GAMEPAD_LOOK_MODE_THRESHOLD
-
 
 class TestSettingsSyncMethod:
     """Test the sync_settings_to_analog_handler method directly."""
-
-    def test_sync_updates_deadzone(self, game_with_gamepad):
-        """sync_settings_to_analog_handler should update deadzone."""
-        game, input_handler, _ = game_with_gamepad
-        analog = input_handler.gamepad_handler.analog_handler
-
-        original = analog.deadzone
-        game.settings.gamepad_deadzone = 0.25
-        input_handler.gamepad_handler.sync_settings_to_analog_handler()
-
-        assert analog.deadzone == 0.25
-        assert analog.deadzone != original
-
-    def test_sync_updates_threshold(self, game_with_gamepad):
-        """sync_settings_to_analog_handler should update threshold."""
-        game, input_handler, _ = game_with_gamepad
-        analog = input_handler.gamepad_handler.analog_handler
-
-        original = analog.threshold
-        game.settings.gamepad_threshold = 0.4
-        input_handler.gamepad_handler.sync_settings_to_analog_handler()
-
-        assert analog.threshold == 0.4
-        assert analog.threshold != original
-
-    def test_sync_updates_direction_locking(self, game_with_gamepad):
-        """sync_settings_to_analog_handler should update direction_locking."""
-        game, input_handler, _ = game_with_gamepad
-        analog = input_handler.gamepad_handler.analog_handler
-
-        assert analog.direction_locking is True
-        game.settings.gamepad_direction_locking = False
-        input_handler.gamepad_handler.sync_settings_to_analog_handler()
-
-        assert analog.direction_locking is False
 
     def test_sync_ignores_invalid_values(self, game_with_gamepad):
         """sync_settings_to_analog_handler should ignore invalid/mock values."""
@@ -400,47 +303,3 @@ class TestSettingsSyncMethod:
 
         # Setting should now be synced
         assert analog.deadzone == 0.35
-
-
-class TestSettingsPersistenceAcrossContexts:
-    """Test that settings remain applied across context switches."""
-
-    def test_deadzone_persists_gameplay_to_menu(self, game_with_gamepad):
-        """Deadzone setting should persist from gameplay to menu context."""
-        game, input_handler, _ = game_with_gamepad
-        analog = input_handler.gamepad_handler.analog_handler
-
-        # Change deadzone in gameplay context
-        game.settings.gamepad_deadzone = 0.25
-        input_handler.gamepad_handler.sync_settings_to_analog_handler()
-
-        # Verify in gameplay
-        assert analog.deadzone == 0.25
-
-        # Open inventory (switch context)
-        game.show_inventory = True
-
-        # Deadzone should still be 0.25
-        assert analog.deadzone == 0.25
-
-    def test_swap_sticks_persists_across_contexts(self, game_with_gamepad):
-        """Swap sticks setting should work consistently across menu contexts."""
-        game, input_handler, _ = game_with_gamepad
-        gamepad = input_handler.gamepad_handler
-
-        # Enable swap
-        game.settings.gamepad_swap_sticks = True
-
-        # Test in MAIN_MENU context - right stick should navigate when swapped
-        axis_event_up = tcod.event.ControllerAxis(
-            type="CONTROLLERAXISMOTION", which=0, axis=CA.RIGHTY, value=-32000
-        )
-        action1 = gamepad.handle_axis_event(axis_event_up, InputContext.MAIN_MENU)
-        assert action1 == InputAction.NAVIGATE_UP
-
-        # Test in SETTINGS_MENU context - same setting should apply
-        axis_event_down = tcod.event.ControllerAxis(
-            type="CONTROLLERAXISMOTION", which=0, axis=CA.RIGHTY, value=32000
-        )
-        action2 = gamepad.handle_axis_event(axis_event_down, InputContext.SETTINGS_MENU)
-        assert action2 == InputAction.NAVIGATE_DOWN

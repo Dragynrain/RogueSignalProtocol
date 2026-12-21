@@ -15,12 +15,6 @@ import pytest
 class TestRestoreNodeBasics:
     """Test RestoreNode dataclass basic functionality."""
 
-    def test_restore_node_exists(self):
-        """RestoreNode dataclass should exist in game_map module."""
-        from rsp.level.map import RestoreNode
-
-        assert RestoreNode is not None
-
     def test_restore_node_initialization(self):
         """RestoreNode should initialize with correct defaults."""
         from rsp.level.map import RestoreNode

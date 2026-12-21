@@ -45,21 +45,6 @@ class TestGameMapInitialization:
         assert len(game_map.explored_tiles) == 0
         assert len(game_map.last_known_enemy_positions) == 0
 
-    def test_game_map_dimensions_immutable(self):
-        """GameMap dimensions remain constant after initialization."""
-        game_map = GameMap(width=80, height=25)
-
-        original_width = game_map.width
-        original_height = game_map.height
-
-        # Add some content to the map
-        game_map.walls.add((10, 10))
-        game_map.blind_spots.add((15, 15))
-
-        # Dimensions should remain unchanged
-        assert game_map.width == original_width
-        assert game_map.height == original_height
-
 
 class TestTerrainQueries:
     """Test terrain checking methods."""
@@ -306,31 +291,6 @@ class TestLineOfSight:
         # No walls between positions
         assert game_map.has_line_of_sight(start, end)
 
-    def test_has_line_of_sight_blocked_path(self):
-        """has_line_of_sight returns False for blocked paths."""
-        game_map = GameMap(50, 30)
-        start = Position(10, 10)
-        end = Position(15, 10)
-
-        # Add wall between positions
-        game_map.walls.add((12, 10))
-
-        # Mock the TCOD line of sight check
-        with patch.object(game_map, "has_line_of_sight_tcod", return_value=False):
-            assert game_map.has_line_of_sight(start, end) is False
-
-    def test_has_line_of_sight_delegates_to_tcod(self):
-        """has_line_of_sight delegates to TCOD implementation."""
-        game_map = GameMap(50, 30)
-        start = Position(5, 5)
-        end = Position(10, 10)
-
-        with patch.object(game_map, "has_line_of_sight_tcod", return_value=True) as mock_tcod:
-            result = game_map.has_line_of_sight(start, end)
-
-            assert result is True
-            mock_tcod.assert_called_once_with(start, end)
-
     def test_can_see_position_with_range(self):
         """can_see_position considers vision range."""
         game_map = GameMap(50, 30)
@@ -398,6 +358,28 @@ class TestLineOfSight:
 class TestTransparencyCache:
     """Test transparency caching system."""
 
+    def test_transparency_map_marks_walls_opaque_in_y_x_order(self):
+        """Walls are False at [y, x]; the transposed cell stays transparent."""
+        game_map = GameMap(30, 20)
+        game_map.walls.add((12, 5))
+
+        transparency = game_map._get_transparency_map()
+
+        assert transparency.shape == (20, 30)
+        assert not transparency[5, 12]
+        assert transparency[12, 5]
+        assert transparency.sum() == 30 * 20 - 1
+
+    def test_new_wall_seen_only_after_invalidation(self):
+        game_map = GameMap(30, 20)
+        assert game_map._get_transparency_map()[8, 12]
+
+        game_map.walls.add((12, 8))
+        assert game_map._get_transparency_map()[8, 12], "cached until invalidated"
+
+        game_map.invalidate_transparency_cache()
+        assert not game_map._get_transparency_map()[8, 12]
+
     def test_invalidate_transparency_cache(self):
         """invalidate_transparency_cache clears the cache."""
         game_map = GameMap(30, 20)
@@ -414,128 +396,6 @@ class TestTransparencyCache:
 
         # Cache should be deleted entirely (not just set to None)
         assert not hasattr(game_map, "_transparency_cache")
-
-    def test_get_transparency_map(self):
-        """_get_transparency_map creates transparency data."""
-        game_map = GameMap(20, 15)
-
-        # Add some walls
-        game_map.walls.add((5, 5))
-        game_map.walls.add((10, 10))
-
-        transparency_map = game_map._get_transparency_map()
-
-        # Should return a data structure (implementation may vary)
-        assert transparency_map is not None
-
-    def test_transparency_cache_invalidation_on_changes(self):
-        """Transparency cache should be invalidated when map changes."""
-        game_map = GameMap(25, 20)
-
-        # This is more of an integration test to ensure the pattern is followed
-        # In real usage, map changes should call invalidate_transparency_cache()
-        game_map.walls.add((12, 8))
-        game_map.invalidate_transparency_cache()
-
-        # Should work without errors
-        transparency_map = game_map._get_transparency_map()
-        assert transparency_map is not None
-
-
-class TestMemorySystem:
-    """Test explored tiles and enemy memory systems."""
-
-    def test_explored_tiles_management(self):
-        """Explored tiles can be added and queried."""
-        game_map = GameMap(40, 25)
-
-        # Initially no explored tiles
-        assert len(game_map.explored_tiles) == 0
-
-        # Add explored tiles
-        game_map.explored_tiles.add((10, 10))
-        game_map.explored_tiles.add((15, 12))
-
-        assert len(game_map.explored_tiles) == 2
-        assert (10, 10) in game_map.explored_tiles
-        assert (15, 12) in game_map.explored_tiles
-        assert (20, 20) not in game_map.explored_tiles
-
-    def test_last_known_enemy_positions(self):
-        """Last known enemy positions can be tracked."""
-        game_map = GameMap(40, 25)
-
-        # Initially no enemy positions tracked
-        assert len(game_map.last_known_enemy_positions) == 0
-
-        # Track enemy positions
-        enemy_id_1 = 100
-        enemy_id_2 = 101
-        position_1 = Position(20, 15)
-        position_2 = Position(25, 18)
-
-        game_map.last_known_enemy_positions[enemy_id_1] = (position_1, 150)  # Turn 150
-        game_map.last_known_enemy_positions[enemy_id_2] = (position_2, 155)  # Turn 155
-
-        assert len(game_map.last_known_enemy_positions) == 2
-
-        # Verify data integrity
-        stored_pos_1, turn_1 = game_map.last_known_enemy_positions[enemy_id_1]
-        assert stored_pos_1.x == 20 and stored_pos_1.y == 15
-        assert turn_1 == 150
-
-        stored_pos_2, turn_2 = game_map.last_known_enemy_positions[enemy_id_2]
-        assert stored_pos_2.x == 25 and stored_pos_2.y == 18
-        assert turn_2 == 155
-
-    def test_memory_system_updates(self):
-        """Memory system can be updated over time."""
-        game_map = GameMap(40, 25)
-        enemy_id = 200
-
-        # Initial enemy sighting
-        game_map.last_known_enemy_positions[enemy_id] = (Position(10, 10), 100)
-
-        # Update enemy position
-        game_map.last_known_enemy_positions[enemy_id] = (Position(12, 10), 105)
-
-        # Should have updated data
-        stored_pos, turn = game_map.last_known_enemy_positions[enemy_id]
-        assert stored_pos.x == 12 and stored_pos.y == 10
-        assert turn == 105
-
-
-class TestSpecialLocations:
-    """Test special location management."""
-
-    def test_gateway_placement(self):
-        """Gateway location can be set and retrieved."""
-        game_map = GameMap(50, 30)
-
-        # Initially no gateway
-        assert game_map.gateway is None
-
-        # Place gateway
-        gateway_pos = Position(45, 25)
-        game_map.gateway = gateway_pos
-
-        assert game_map.gateway is not None
-        assert game_map.gateway.x == 45
-        assert game_map.gateway.y == 25
-
-    def test_gateway_replacement(self):
-        """Gateway can be moved to a new location."""
-        game_map = GameMap(50, 30)
-
-        # Place initial gateway
-        game_map.gateway = Position(20, 15)
-
-        # Move gateway
-        new_gateway_pos = Position(30, 20)
-        game_map.gateway = new_gateway_pos
-
-        assert game_map.gateway.x == 30
-        assert game_map.gateway.y == 20
 
 
 class TestMapIntegration:
@@ -573,33 +433,6 @@ class TestMapIntegration:
         assert game_map.get_code_hack(Position(15, 15)) is mock_code_hack
         assert game_map.gateway.x == 55
         assert len(game_map.explored_tiles) == 25
-
-    def test_map_query_consistency(self):
-        """Map queries return consistent results across multiple calls."""
-        game_map = GameMap(100, 100)
-
-        # Add substantial content
-        for i in range(0, 100, 10):
-            game_map.walls.add((i, 50))  # Horizontal wall line
-            game_map.blind_spots.add((50, i))  # Vertical shadow line
-
-        # Test consistency for wall position
-        test_wall_pos = Position(20, 50)
-        results = [game_map.is_wall(test_wall_pos) for _ in range(10)]
-        assert all(r == results[0] for r in results), "Wall query inconsistent"
-        assert results[0] is True
-
-        # Test consistency for shadow position
-        test_shadow_pos = Position(50, 30)
-        results = [game_map.is_blind_spot(test_shadow_pos) for _ in range(10)]
-        assert all(r == results[0] for r in results), "Shadow query inconsistent"
-        assert results[0] is True
-
-        # Test consistency for empty position
-        test_empty_pos = Position(25, 25)
-        results = [game_map.is_wall(test_empty_pos) for _ in range(10)]
-        assert all(r == results[0] for r in results), "Empty position query inconsistent"
-        assert results[0] is False
 
     def test_map_state_consistency(self):
         """Map state remains consistent across operations."""

@@ -4,58 +4,70 @@ Test achievements pagination logic.
 Regression test for incorrect page number display when at max scroll.
 """
 
+import tcod.console
+import tcod.event
+
+from rsp.core.config import GameConfig
 from rsp.ui.menu_achievements import AchievementsMenu
+
+
+def _menu_with_lines(n):
+    menu = AchievementsMenu()
+    menu._build_achievement_lines = lambda: [
+        {"x": 0, "text": f"Line {i}", "color": (255, 255, 255)} for i in range(n)
+    ]
+    return menu
+
+
+def _key(sym):
+    return tcod.event.KeyDown(scancode=0, sym=sym, mod=tcod.event.Modifier.NONE)
+
+
+def _footer_text(menu):
+    console = tcod.console.Console(GameConfig.SCREEN_WIDTH, GameConfig.SCREEN_HEIGHT)
+    menu.render(console)
+    return "".join(chr(c) for c in console.ch[GameConfig.SCREEN_HEIGHT - 4, :])
 
 
 class TestAchievementsPagination:
     """Test achievements screen pagination calculations."""
 
-    def test_page_calculation_at_start(self):
-        """At scroll offset 0, should show page 1."""
-        menu = AchievementsMenu()
+    def test_page_indicator_at_start(self):
+        """At scroll offset 0, the rendered footer reads page 1 of 3."""
+        menu = _menu_with_lines(100)
+        assert "Page 1/3" in _footer_text(menu)
 
-        # Mock _build_achievement_lines to return known number of lines
-        menu._build_achievement_lines = lambda: [
-            {"x": 0, "text": f"Line {i}", "color": (255, 255, 255)} for i in range(100)
-        ]
+    def test_page_indicator_at_max_scroll(self):
+        """At max scroll the footer shows the last page (regression: it showed 2/3)."""
+        menu = _menu_with_lines(100)
+        menu.scroll_offset = 100 - menu.max_visible_lines
+        assert "Page 3/3" in _footer_text(menu)
 
-        # At offset 0, should be page 1
-        all_lines = menu._build_achievement_lines()
-        total_pages = (len(all_lines) + menu.max_visible_lines - 1) // menu.max_visible_lines
+    def test_end_key_scrolls_to_bottom(self):
+        """End (MOVE_SOUTHWEST in this context) jumps to the last full page."""
+        menu = _menu_with_lines(100)
+        menu.handle_input(_key(tcod.event.KeySym.END))
+        assert menu.scroll_offset == 100 - menu.max_visible_lines
 
-        # Calculate current page based on last visible line (not just offset)
-        last_visible_line = min(menu.scroll_offset + menu.max_visible_lines - 1, len(all_lines) - 1)
-        current_page = (last_visible_line // menu.max_visible_lines) + 1
+    def test_home_key_scrolls_to_top(self):
+        """Home (MOVE_NORTHWEST in this context) jumps back to offset 0."""
+        menu = _menu_with_lines(100)
+        menu.scroll_offset = 40
+        menu.handle_input(_key(tcod.event.KeySym.HOME))
+        assert menu.scroll_offset == 0
 
-        assert current_page == 1, f"At offset 0, should be page 1, got {current_page}"
-        assert total_pages == 3, f"100 lines / 35 visible should be 3 pages, got {total_pages}"
+    def test_page_down_key_scrolls_one_page(self):
+        """The PageDown key (MOVE_SOUTHEAST globally) pages the list here."""
+        menu = _menu_with_lines(100)
+        _footer_text(menu)  # the screen is rendered once before any input arrives
+        menu.handle_input(_key(tcod.event.KeySym.PAGEDOWN))
+        assert menu.scroll_offset == menu.PAGE_SCROLL_SPEED
 
-    def test_page_calculation_at_max_scroll(self):
-        """At max scroll, should show last page (not second-to-last)."""
-        menu = AchievementsMenu()
-
-        # Mock _build_achievement_lines to return known number of lines
-        menu._build_achievement_lines = lambda: [
-            {"x": 0, "text": f"Line {i}", "color": (255, 255, 255)} for i in range(100)
-        ]
-
-        all_lines = menu._build_achievement_lines()
-        max_scroll = max(0, len(all_lines) - menu.max_visible_lines)
-        menu.scroll_offset = max_scroll  # 100 - 35 = 65
-
-        total_pages = (len(all_lines) + menu.max_visible_lines - 1) // menu.max_visible_lines
-
-        # OLD BUGGY FORMULA: current_page = (offset // max_visible) + 1
-        # At offset 65: (65 // 35) + 1 = 1 + 1 = 2 ❌ WRONG!
-
-        # NEW CORRECT FORMULA: based on last visible line
-        last_visible_line = min(menu.scroll_offset + menu.max_visible_lines - 1, len(all_lines) - 1)
-        current_page = (last_visible_line // menu.max_visible_lines) + 1
-
-        # At offset 65, viewing lines 65-99, last_visible = 99
-        # current_page = (99 // 35) + 1 = 2 + 1 = 3 ✓ CORRECT!
-        assert current_page == 3, f"At max scroll, should be page 3, got {current_page}"
-        assert current_page == total_pages, "At max scroll, should be on last page"
+    def test_page_up_key_scrolls_one_page_back(self):
+        menu = _menu_with_lines(100)
+        menu.scroll_offset = 50
+        menu.handle_input(_key(tcod.event.KeySym.PAGEUP))
+        assert menu.scroll_offset == 50 - menu.PAGE_SCROLL_SPEED
 
     def test_page_scroll_speed_preserves_context(self):
         """PAGE_SCROLL_SPEED should be less than max_visible_lines to preserve context."""

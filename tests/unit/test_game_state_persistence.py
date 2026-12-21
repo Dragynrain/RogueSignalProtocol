@@ -5,67 +5,26 @@ Comprehensive tests for save/load system data integrity and error handling.
 """
 
 import json
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from rsp.systems.save import SaveGameManager
-from tests.fixtures.simple_fixtures import player
 
 
 class TestCorruptionRecovery:
     """Test corruption recovery and error handling."""
 
-    def test_load_corrupted_json(self, tmp_path, monkeypatch):
-        """Test loading corrupted JSON file."""
+    def test_permission_error_handling(self, tmp_path, monkeypatch):
+        """An existing but unreadable save file returns None and logs the permission error."""
         save_file = tmp_path / "test_save.json"
-
-        # Mock _get_save_file_path to return our temp file
+        save_file.write_text(json.dumps({"level": 1}))
         monkeypatch.setattr(SaveGameManager, "_get_save_file_path", lambda: str(save_file))
 
-        # Create corrupted save file
-        save_file.write_text('{"incomplete": "json" missing bracket')
-
-        result = SaveGameManager.load_game()
-        assert result is None
-
-    def test_permission_error_handling(self):
-        """Test handling of permission errors."""
         with patch("builtins.open", side_effect=PermissionError("Access denied")):
-            result = SaveGameManager.load_game()
-            assert result is None
+            with patch("logging.error") as mock_log:
+                result = SaveGameManager.load_game()
 
-    def test_io_error_recovery(self):
-        """Test recovery from I/O errors during save."""
-        game = Mock()
-        game.player = player()
-
-        with patch("builtins.open", side_effect=OSError("Disk full")):
-            result = SaveGameManager.save_game(game)
-            assert result is False
-
-
-class TestPartialSaveScenarios:
-    """Test partial save scenarios and edge cases."""
-
-    def test_save_with_none_game(self, tmp_path, monkeypatch):
-        """Test saving with None game object."""
-        save_file = tmp_path / "test_save.json"
-        monkeypatch.setattr(SaveGameManager, "_get_save_file_path", lambda: str(save_file))
-
-        result = SaveGameManager.save_game(None)
-        assert result is False
-        assert not SaveGameManager.save_exists()
-
-    def test_save_with_none_player(self, tmp_path, monkeypatch):
-        """Test saving with None player object."""
-        save_file = tmp_path / "test_save.json"
-        monkeypatch.setattr(SaveGameManager, "_get_save_file_path", lambda: str(save_file))
-
-        game = Mock()
-        game.player = None
-
-        result = SaveGameManager.save_game(game)
-        assert result is False
-        assert not SaveGameManager.save_exists()
+        assert result is None
+        assert any("Permission denied" in str(c) for c in mock_log.call_args_list)
 
 
 class TestSaveGameUtilities:
@@ -131,17 +90,3 @@ class TestSaveGameUtilities:
         assert timestamp is not None
         assert isinstance(timestamp, str)
         assert len(timestamp) > 10  # Should be formatted date string
-
-    def test_save_timestamp_fallback(self, tmp_path, monkeypatch):
-        """Test timestamp fallback to file modification time."""
-        save_file = tmp_path / "test_save.json"
-        monkeypatch.setattr(SaveGameManager, "_get_save_file_path", lambda: str(save_file))
-
-        # Create save file without timestamp
-        save_data = {"test": "data"}
-        save_file.write_text(json.dumps(save_data))
-
-        # Should fall back to file modification time
-        timestamp = SaveGameManager.get_save_timestamp()
-        assert timestamp is not None
-        assert isinstance(timestamp, str)

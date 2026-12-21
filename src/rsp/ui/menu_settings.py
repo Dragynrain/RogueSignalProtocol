@@ -478,6 +478,13 @@ class SettingsMenu(BaseMenu):
 
     def handle_mouse_motion(self, event) -> str:
         """Handle mouse motion - update selection in settings menu."""
+        index = self._option_index_at(event)
+        if index is not None:
+            self.selected_option = index
+        return ""
+
+    def _option_index_at(self, event) -> int | None:
+        """Return the selectable option index under the mouse, or None if no option is there."""
         from rsp.core.config import GameConfig
 
         # Check for tile coordinates (set by MenuMouseHandler.convert_to_tile_coords)
@@ -493,7 +500,7 @@ class SettingsMenu(BaseMenu):
                     except (TypeError, ValueError, AttributeError):
                         continue
         if tile_y is None:
-            return ""
+            return None
 
         # Calculate box dimensions the same way render() does
         menu_height = GameConfig.SCREEN_HEIGHT - 4  # Must match render() method (46 tiles)
@@ -512,33 +519,29 @@ class SettingsMenu(BaseMenu):
 
         # Calculate which option was hovered
         # Note: separators don't take up space, so we need to map render_index to actual option index
-        if tile_y >= start_y:
-            render_index = (tile_y - start_y) // spacing
+        if tile_y < start_y:
+            return None
+        render_index = (tile_y - start_y) // spacing
 
-            # Map render_index to actual option index (skipping separators)
-            actual_index = 0
-            rendered_count = 0
-            for idx, opt in enumerate(self.options):
-                if opt.get("type") == "separator":
-                    continue  # Separators don't count toward render position
-                if rendered_count == render_index:
-                    actual_index = idx
-                    break
-                rendered_count += 1
-
-            if 0 <= actual_index < len(self.options):
-                # Skip section headers and separators - they're not selectable
-                if self.options[actual_index]["type"] in ("section_header", "separator"):
-                    return ""
-
-                self.selected_option = actual_index
-
-        return ""
+        # Map render_index to actual option index (separators take no rows)
+        rendered_count = 0
+        for idx, opt in enumerate(self.options):
+            if opt.get("type") == "separator":
+                continue
+            if rendered_count == render_index:
+                # Section headers are not selectable
+                if opt["type"] == "section_header":
+                    return None
+                return idx
+            rendered_count += 1
+        return None
 
     def handle_left_click(self, event) -> str:
         """Handle left click - activate clicked option."""
-        # First update selection based on click position
-        self.handle_mouse_motion(event)
+        index = self._option_index_at(event)
+        if index is None:
+            return ""
+        self.selected_option = index
 
         option = self.options[self.selected_option]
 

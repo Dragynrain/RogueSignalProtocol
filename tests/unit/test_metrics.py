@@ -576,3 +576,48 @@ def test_highest_trace_serialization(clean_metrics):
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+def test_lifetime_exploit_totals_accumulate(clean_metrics, tmp_path, monkeypatch):
+    import rsp.systems.metrics as game_metrics
+
+    monkeypatch.setattr(game_metrics, "_get_progress_file_path", lambda: tmp_path / "progress.json")
+
+    for uses in (2, 3):
+        init_session_metrics()
+        track("exploits_used", category="threat_scan", amount=uses)
+        update_lifetime_metrics(
+            finalize_session(victory=False, death_cause="combat", death_level=1)
+        )
+
+    assert load_lifetime_metrics().total_exploits_used["threat_scan"] == 5
+
+
+@pytest.mark.parametrize("loader_name", ["load_lifetime_metrics", "load_unlocked_achievements"])
+def test_corrupt_progress_file_is_a_fatal_error(tmp_path, monkeypatch, loader_name):
+    """A corrupt progress file must not silently reset player progress to defaults."""
+    import rsp.systems.metrics as game_metrics
+
+    progress = tmp_path / "progress.json"
+    progress.write_text("{not json")
+    monkeypatch.setattr(game_metrics, "_get_progress_file_path", lambda: progress)
+    calls = []
+    monkeypatch.setattr(
+        game_metrics.GameErrorHandler,
+        "handle_error",
+        staticmethod(lambda *args, **kwargs: calls.append(kwargs)),
+    )
+
+    getattr(game_metrics, loader_name)()
+
+    assert calls and calls[0].get("fatal") is True
+    assert progress.read_text() == "{not json", "the corrupt file must be left for inspection"
+
+
+def test_missing_progress_file_means_new_player(tmp_path, monkeypatch):
+    import rsp.systems.metrics as game_metrics
+
+    monkeypatch.setattr(game_metrics, "_get_progress_file_path", lambda: tmp_path / "none.json")
+
+    assert game_metrics.load_unlocked_achievements() == []
+    assert load_lifetime_metrics().total_games == 0

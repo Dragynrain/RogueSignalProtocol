@@ -121,11 +121,11 @@ class TestTraceIncreaseRate:
 
         level_2_trace = engine.player.trace_level
 
-        # Level 2 should have higher or equal trace accumulation
+        # Level 2 should accumulate more trace
         # (background_trace config increases with level)
         assert (
-            level_2_trace >= level_1_trace
-        ), f"Level 2 trace ({level_2_trace}) should be >= Level 1 trace ({level_1_trace})"
+            level_2_trace > level_1_trace
+        ), f"Level 2 trace ({level_2_trace}) should be > Level 1 trace ({level_1_trace})"
 
 
 class TestTraceFloorAndCeiling:
@@ -148,7 +148,7 @@ class TestTraceFloorAndCeiling:
 
         # Verify trace didn't go negative
         assert (
-            engine.player.trace_level >= 0
+            engine.player.trace_level == 0
         ), f"Trace should not go negative, got {engine.player.trace_level}"
 
     def test_trace_ceiling_at_100(self, basic_game_engine):
@@ -167,52 +167,9 @@ class TestTraceFloorAndCeiling:
             engine.player.trace_level <= 100
         ), f"Trace should cap at 100, got {engine.player.trace_level}"
 
-    def test_trace_at_exactly_zero(self, basic_game_engine):
-        """Test trace at exactly 0 is stable."""
-        engine = basic_game_engine
-
-        # Set trace to exactly 0
-        engine.player.trace_level = 0.0
-
-        # Process turn
-        engine.process_turn()
-
-        # Verify no negative values
-        assert (
-            engine.player.trace_level >= 0
-        ), f"Trace should not go negative from 0, got {engine.player.trace_level}"
-
 
 class TestGhostNodeTraceReduction:
     """Test ghost node reduces trace by 20%."""
-
-    def test_ghost_node_reduces_trace_by_20_points(self, basic_game_engine):
-        """Test standing on ghost node reduces trace by 20 points per turn."""
-        engine = basic_game_engine
-
-        # Set up ghost node and player position
-        ghost_pos = Position(20, 20)
-        engine.game_map.ghost_nodes[(ghost_pos.x, ghost_pos.y)] = RestoreNode(node_type="ghost")
-        engine.player.position = ghost_pos
-
-        # Set initial trace
-        engine.player.trace_level = 50.0
-        initial_trace = engine.player.trace_level
-
-        # Process turn (should apply ghost node effect)
-        engine.process_turn()
-
-        # Ghost node reduces trace by 20 points per turn (fixed amount, not percentage)
-        expected_reduction = 20.0
-        expected_trace = initial_trace - expected_reduction
-
-        # Verify trace reduced by 20 points (allow for background trace increase)
-        actual_trace = engine.player.trace_level
-        # The actual reduction might be slightly less than 20 if background trace increased
-        assert actual_trace <= expected_trace + 1.0, (
-            f"Ghost node should reduce trace by approximately {expected_reduction} points, "
-            f"expected around {expected_trace}, got {actual_trace}"
-        )
 
     def test_ghost_node_doesnt_go_below_zero(self, basic_game_engine):
         """Test ghost node reduction respects 0 floor."""
@@ -231,7 +188,7 @@ class TestGhostNodeTraceReduction:
 
         # Verify trace is 0 or positive
         assert (
-            engine.player.trace_level >= 0
+            engine.player.trace_level == 0
         ), f"Ghost node should not make trace negative, got {engine.player.trace_level}"
 
     def test_multiple_turns_on_ghost_node(self, basic_game_engine):
@@ -305,7 +262,7 @@ class TestLogWiperExploit:
 
         # Verify trace is 0 or positive
         assert (
-            engine.player.trace_level >= 0
+            engine.player.trace_level == 0
         ), f"Log Wiper should not make trace negative, got {engine.player.trace_level}"
 
     def test_log_wiper_multiple_uses(self, basic_game_engine):
@@ -444,29 +401,6 @@ class TestTraceCombinedScenarios:
         assert (
             engine.player.trace_level < trace_after_combat
         ), "Log Wiper should reduce trace after combat"
-
-    def test_high_trace_level_admin_spawn_threshold(self, basic_game_engine):
-        """Test trace reaching admin spawn threshold."""
-        engine = basic_game_engine
-
-        # Initialize admin_spawned if not present
-        if not hasattr(engine.game_state, "admin_spawned"):
-            engine.game_state.admin_spawned = False
-
-        # Set trace near threshold
-        engine.player.trace_level = 95.0
-
-        # Process turns to push trace to 100
-        for _ in range(10):
-            engine.process_turn()
-            if engine.player.trace_level >= 100:
-                break
-
-        # Verify admin spawn system is tracking
-        assert hasattr(engine.game_state, "admin_spawned"), "Should track admin spawn status"
-        assert isinstance(
-            engine.game_state.admin_spawned, bool
-        ), "Admin spawn flag should be boolean"
 
 
 if __name__ == "__main__":

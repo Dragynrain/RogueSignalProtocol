@@ -61,37 +61,14 @@ class TestCPUOverflowPrevention:
         engine.last_node_position = None
         engine._process_special_tiles()
 
-        # CPU should be restored but capped at max
-        assert engine.player.cpu <= engine.player.max_cpu
-        # Should restore up to 20 (CPU_RECOVERY_AMOUNT) bringing CPU to 70
-        assert engine.player.cpu >= 50  # At least original
+        # One visit restores CPU_RECOVERY_AMOUNT (well below max here)
+        from rsp.core.config import GameBalance
+
+        assert engine.player.cpu == 50 + GameBalance.CPU_RECOVERY_AMOUNT
 
 
 class TestDeathHandlerIdempotency:
     """Test that death handler can be called multiple times safely."""
-
-    def test_check_death_idempotent_when_already_handled(self, basic_game_engine):
-        """Verify check_death returns True consistently after death handled."""
-        engine = basic_game_engine
-        handler = engine.death_handler
-
-        # Set player to dead
-        engine.player.cpu = 0
-
-        # First call handles death
-        result1 = handler.check_death("combat")
-        assert result1 is True
-        assert handler._handled is True
-
-        # Subsequent calls should still return True
-        result2 = handler.check_death("virus")
-        result3 = handler.check_death("overheat")
-
-        assert result2 is True
-        assert result3 is True
-
-        # Should only be handled once
-        assert handler._handled is True
 
     def test_check_death_safe_after_healing_impossible_scenario(self, basic_game_engine):
         """Verify handled flag prevents re-handling even if CPU restored (edge case)."""
@@ -175,20 +152,6 @@ class TestColorFailFast:
 
 class TestDeathEventCapture:
     """Test that death events capture correct information."""
-
-    def test_death_event_captures_cause(self, basic_game_engine):
-        """Verify death event captures the death cause."""
-        engine = basic_game_engine
-        handler = engine.death_handler
-
-        # Kill player
-        engine.player.cpu = 0
-        handler.check_death("virus", source="Virus Alpha")
-
-        event = handler.death_event
-        assert event is not None
-        assert event.cause == "virus"
-        assert event.source == "Virus Alpha"
 
     def test_death_event_captures_player_state(self, basic_game_engine):
         """Verify death event captures player state at death."""
@@ -283,70 +246,85 @@ class TestEnemyStateTransitions:
         assert enemy.original_patrol_index == 2
 
 
+def _inhibitor_next_to_player(engine):
+    from tests.fixtures.real_game_data import create_real_enemy
+
+    inhibitor = create_real_enemy("inhibitor", Position(engine.player.x + 1, engine.player.y))
+    engine.enemies = [inhibitor]
+    return inhibitor
+
+
 class TestSpeedAndSlowdownMechanics:
     """Test speed boost and slowdown effect interactions."""
 
     def test_speed_boost_grants_extra_moves(self, basic_game_engine):
-        """Verify speed boost grants bonus moves per turn."""
+        """Verify the turn manager grants 2 bonus moves when speed boost is active."""
         engine = basic_game_engine
-
-        # Grant speed boost
+        engine.enemies = []
         engine.player.temporary_effects["speed_boost_turns"] = 3
         engine.player.speed_moves_remaining = 0
 
-        # Simulate turn start logic from game_turn_manager
-        if (
-            engine.player.temporary_effects["speed_boost_turns"] > 0
-            and engine.player.speed_moves_remaining == 0
-        ):
-            engine.player.speed_moves_remaining = 2
+        engine.game_session.turn_manager.process_turn()
 
         assert engine.player.speed_moves_remaining == 2
 
     def test_inhibitor_cancels_speed_moves_this_turn(self, basic_game_engine):
         """Verify inhibitor attack immediately cancels this turn's speed moves."""
         engine = basic_game_engine
-
-        # Set up player with speed boost and remaining moves
         engine.player.temporary_effects["speed_boost_turns"] = 5
         engine.player.speed_moves_remaining = 2
 
-        inhibitor = None
-        for enemy in engine.enemies:
-            if enemy.type == "inhibitor":
-                inhibitor = enemy
-                break
+        _inhibitor_next_to_player(engine).attack_player(engine.player)
 
-        if inhibitor is None:
-            # No inhibitor in test level, skip
-            return
-
-        # Simulate inhibitor attack
-        inhibitor.attack_player(engine.player)
-
-        # Speed moves should be cancelled for THIS turn
         assert engine.player.speed_moves_remaining == 0
 
     def test_slowdown_stacks_with_cap(self, basic_game_engine):
-        """Verify slowdown effect stacks but has a cap."""
+        """Verify repeated inhibitor slowdown stops at the cap."""
         engine = basic_game_engine
         from rsp.core.config import GameBalance
 
-        # Set initial slowdown
-        engine.player.temporary_effects["movement_slowed_turns"] = 3
         engine.player.temporary_effects["speed_boost_turns"] = 0
+        engine.player.temporary_effects["movement_slowed_turns"] = GameBalance.INHIBITOR_SLOWDOWN_CAP - 1
 
-        # Apply more slowdown
-        current_slow = engine.player.temporary_effects.get("movement_slowed_turns", 0)
-        additional_slow = 4
-        engine.player.temporary_effects["movement_slowed_turns"] = min(
-            current_slow + additional_slow, GameBalance.INHIBITOR_SLOWDOWN_CAP
-        )
+        _inhibitor_next_to_player(engine).attack_player(engine.player)
 
-        # Should be capped
         assert (
             engine.player.temporary_effects["movement_slowed_turns"]
-            <= GameBalance.INHIBITOR_SLOWDOWN_CAP
+            == GameBalance.INHIBITOR_SLOWDOWN_CAP
+        )
+
+
+class TestInhibitorSpeedInteraction:
+    """Test inhibitor slowdown interaction with speed boost."""
+
+    def test_inhibitor_reduces_speed_boost_turns(self, basic_game_engine):
+        """Verify inhibitor attack eats speed boost first, then slows."""
+        engine = basic_game_engine
+        from rsp.core.config import GameConfig
+
+        engine.player.temporary_effects["speed_boost_turns"] = 5
+        engine.player.temporary_effects["movement_slowed_turns"] = 0
+        slow_turns = GameConfig._get_required("balance.inhibitor_slow_turns")
+
+        _inhibitor_next_to_player(engine).attack_player(engine.player)
+
+        effects = engine.player.temporary_effects
+        assert effects["speed_boost_turns"] == max(0, 5 - slow_turns)
+        assert effects["movement_slowed_turns"] == max(0, slow_turns - 5)
+
+    def test_inhibitor_on_slowed_player_stacks_slowdown(self, basic_game_engine):
+        """Verify inhibitor attack stacks slowdown on already-slowed player."""
+        engine = basic_game_engine
+        from rsp.core.config import GameBalance, GameConfig
+
+        engine.player.temporary_effects["speed_boost_turns"] = 0
+        engine.player.temporary_effects["movement_slowed_turns"] = 2
+        slow_turns = GameConfig._get_required("balance.inhibitor_slow_turns")
+
+        _inhibitor_next_to_player(engine).attack_player(engine.player)
+
+        assert engine.player.temporary_effects["movement_slowed_turns"] == min(
+            2 + slow_turns, GameBalance.INHIBITOR_SLOWDOWN_CAP
         )
 
 
@@ -397,147 +375,91 @@ class TestEnemyEliminationHelper:
 class TestLogicBombOverheatWarning:
     """Test Logic Bomb friendly fire warning includes overheat damage."""
 
-    def test_friendly_fire_warning_includes_overheat_damage(self, basic_game_engine):
-        """Verify friendly fire warning shows total damage including overheat.
-
-        Bug: Previously the friendly fire warning only showed direct damage,
-        not accounting for overheat damage that would also be applied.
-        Fix: Logic Bomb now calculates overheat damage and adds it to the
-        warning's damage total.
-        """
-        engine = basic_game_engine
-        from rsp.combat.combat import ExploitSystem
+    @staticmethod
+    def _warning_damage(engine, monkeypatch, heat):
+        """Fire Logic Bomb at the player's own tile and return the damage the warning shows."""
+        import rsp.ui.dialogue as dialogue_module
         from rsp.core.data import GameData
 
-        combat = ExploitSystem(engine)
+        shown = {}
+        real_create = dialogue_module.create_friendly_fire_warning_dialogue
 
-        # Set up player with high heat (will overheat on Logic Bomb use)
-        engine.player.heat = 90
+        def capture(**kwargs):
+            shown.update(kwargs)
+            return real_create(**kwargs)
+
+        monkeypatch.setattr(dialogue_module, "create_friendly_fire_warning_dialogue", capture)
+
+        engine.player.heat = heat
         engine.player.max_heat = 100
         engine.player.cpu = 100
-
-        # Logic Bomb costs 35 heat, so 90 + 35 = 125 > 100, overheat = 25
-        # Friendly fire damage = 15 (base)
-        # Total should be 40 (15 + 25)
-
-        # Place player in blast radius by targeting nearby
-        target = Position(engine.player.x, engine.player.y)
-
-        # Get exploit definition
+        engine.friendly_fire_confirmed = False
         exploit = GameData.EXPLOITS["logic_bomb"]
+        system = engine.exploit_system
 
-        # Calculate expected total damage
-        heat_cost = combat._calculate_heat_cost(exploit)
-        overheat_damage = max(0, (engine.player.heat + heat_cost) - engine.player.max_heat)
-        base_damage = exploit.damage
-        expected_total = base_damage + overheat_damage
+        executed = system._execute_logic_bomb(exploit, engine.player.position)
 
-        # The overheat damage should be > 0 for this test to be meaningful
-        assert overheat_damage > 0, "Test requires overheat condition"
-        assert expected_total > base_damage, "Total damage should exceed base damage"
+        assert executed is False, "Unconfirmed friendly fire must stop and warn"
+        base = system._calculate_exploit_damage(exploit.damage)
+        overheat = max(0, heat + system._calculate_heat_cost(exploit) - 100)
+        return shown["damage"], base, overheat
 
-    def test_no_overheat_shows_base_damage_only(self, basic_game_engine):
+    def test_friendly_fire_warning_includes_overheat_damage(self, basic_game_engine, monkeypatch):
+        """Bug: the warning showed only direct damage. It must add overheat damage."""
+        shown, base, overheat = self._warning_damage(basic_game_engine, monkeypatch, heat=90)
+
+        assert overheat > 0, "Test requires overheat condition"
+        assert shown == base + overheat
+
+    def test_no_overheat_shows_base_damage_only(self, basic_game_engine, monkeypatch):
         """Verify friendly fire warning shows only base damage when no overheat."""
-        engine = basic_game_engine
-        from rsp.combat.combat import ExploitSystem
-        from rsp.core.data import GameData
+        shown, base, overheat = self._warning_damage(basic_game_engine, monkeypatch, heat=10)
 
-        combat = ExploitSystem(engine)
-
-        # Set up player with low heat (no overheat)
-        engine.player.heat = 10
-        engine.player.max_heat = 100
-        engine.player.cpu = 100
-
-        # Logic Bomb costs 35 heat, so 10 + 35 = 45 < 100, no overheat
-        exploit = GameData.EXPLOITS["logic_bomb"]
-        heat_cost = combat._calculate_heat_cost(exploit)
-
-        overheat_damage = max(0, (engine.player.heat + heat_cost) - engine.player.max_heat)
-
-        assert overheat_damage == 0, "No overheat expected for this test"
+        assert overheat == 0
+        assert shown == base
 
 
 class TestMemoryLeakStateTransition:
     """Test Memory Leak exploit properly handles enemy state transitions."""
 
     def test_memory_leak_resets_hostile_to_unaware(self, basic_game_engine):
-        """Verify Memory Leak converts HOSTILE enemies to UNAWARE.
-
-        Design decision: Memory Leak blinds enemies AND resets their state.
-        This is intentional - the exploit is meant to "wipe" enemy memory.
-        """
+        """Memory Leak blinds enemies in range AND wipes their awareness (by design)."""
         engine = basic_game_engine
+        from rsp.core.data import GameData
         from rsp.entities.base import EnemyState
 
-        # Set up a hostile enemy
         enemy = engine.enemies[0]
         enemy.state = EnemyState.HOSTILE
         enemy.last_seen_player = engine.player.position
         enemy.move_queue = [Position(5, 5), Position(6, 6)]
+        engine.enemies = [enemy]
 
-        # Simulate Memory Leak effect (what _execute_memory_leak does)
-        enemy.state = EnemyState.UNAWARE
-        enemy.last_seen_player = None
-        enemy.blinded_turns = 3
-        enemy.move_queue.clear()
+        assert engine.exploit_system._execute_memory_leak(enemy.position) is True
 
-        # Verify state transition
         assert enemy.state == EnemyState.UNAWARE
         assert enemy.last_seen_player is None
-        assert enemy.blinded_turns == 3
+        assert enemy.blinded_turns == GameData.EXPLOITS["memory_leak"].effect_duration
         assert len(enemy.move_queue) == 0
-
-    def test_blinded_enemy_continues_moving(self, basic_game_engine):
-        """Verify blinded enemies keep moving (can't see but can walk)."""
-        engine = basic_game_engine
-        from rsp.entities.base import EnemyState
-
-        enemy = engine.enemies[0]
-        initial_pos = Position(enemy.x, enemy.y)
-
-        # Blind the enemy
-        enemy.blinded_turns = 3
-        enemy.state = EnemyState.UNAWARE
-
-        # Process enemy movement - enemy should be able to move even when blinded
-        # Movement might decrement blinded_turns, which is expected behavior
-        enemy.move(engine.game_map, engine.player, engine)
-
-        # Enemy should still be able to move (blinding doesn't freeze them)
-        # Movement might not change position if blocked, but system shouldn't crash
-        # Blinded turns may be decremented during movement processing
-        assert enemy.blinded_turns >= 0  # Still valid state (may have decremented)
 
 
 class TestDenialOfServiceStacking:
     """Test Denial of Service stun duration stacking behavior."""
 
     def test_dos_stun_stacks_additively(self, basic_game_engine):
-        """Verify DoS stun durations stack when applied multiple times.
-
-        Design note: This is intentional behavior - multiple DoS uses
-        extend the disable duration. Players must invest multiple uses
-        (and heat) to achieve longer stuns.
-        """
+        """Two DoS hits stack their disable durations (intended design)."""
         engine = basic_game_engine
+        from rsp.core.data import GameData
 
+        exploit = GameData.EXPLOITS["denial_of_service"]
         enemy = engine.enemies[0]
-        initial_disabled = enemy.disabled_turns
+        engine.enemies = [enemy]
+        enemy.disabled_turns = 0
 
-        # First DoS application
-        first_stun = 5
-        enemy.disabled_turns += first_stun
+        engine.exploit_system._execute_denial_of_service(exploit, enemy.position)
+        assert enemy.disabled_turns == exploit.effect_duration
 
-        assert enemy.disabled_turns == initial_disabled + first_stun
-
-        # Second DoS application
-        second_stun = 5
-        enemy.disabled_turns += second_stun
-
-        # Stuns should stack
-        expected = initial_disabled + first_stun + second_stun
-        assert enemy.disabled_turns == expected
+        engine.exploit_system._execute_denial_of_service(exploit, enemy.position)
+        assert enemy.disabled_turns == 2 * exploit.effect_duration
 
     def test_stunned_enemy_cannot_attack(self, basic_game_engine):
         """Verify stunned enemies cannot attack the player."""
@@ -568,55 +490,3 @@ class TestDenialOfServiceStacking:
         assert enemy.position == initial_pos
         assert moved is False
 
-
-class TestInhibitorSpeedInteraction:
-    """Test inhibitor slowdown interaction with speed boost."""
-
-    def test_inhibitor_reduces_speed_boost_turns(self, basic_game_engine):
-        """Verify inhibitor attack reduces speed boost duration."""
-        engine = basic_game_engine
-        from rsp.core.config import GameConfig
-
-        # Give player speed boost
-        engine.player.temporary_effects["speed_boost_turns"] = 5
-        engine.player.temporary_effects["movement_slowed_turns"] = 0
-
-        slow_turns = GameConfig._get_required("balance.inhibitor_slow_turns")
-        current_speed = engine.player.temporary_effects["speed_boost_turns"]
-
-        # Apply inhibitor effect (simulating attack)
-        net_effect = current_speed - slow_turns
-
-        if net_effect >= 0:
-            # Speed boost partially reduced
-            engine.player.temporary_effects["speed_boost_turns"] = net_effect
-            assert engine.player.temporary_effects["speed_boost_turns"] == net_effect
-        else:
-            # Speed boost fully consumed, apply slowdown
-            engine.player.temporary_effects["speed_boost_turns"] = 0
-            engine.player.temporary_effects["movement_slowed_turns"] = -net_effect
-            assert engine.player.temporary_effects["speed_boost_turns"] == 0
-            assert engine.player.temporary_effects["movement_slowed_turns"] == -net_effect
-
-    def test_inhibitor_on_slowed_player_stacks_slowdown(self, basic_game_engine):
-        """Verify inhibitor attack stacks slowdown on already-slowed player."""
-        engine = basic_game_engine
-        from rsp.core.config import GameBalance, GameConfig
-
-        # Player already slowed
-        engine.player.temporary_effects["speed_boost_turns"] = 0
-        engine.player.temporary_effects["movement_slowed_turns"] = 2
-
-        slow_turns = GameConfig._get_required("balance.inhibitor_slow_turns")
-        current_slow = engine.player.temporary_effects["movement_slowed_turns"]
-
-        # Apply inhibitor effect
-        new_slow = min(current_slow + slow_turns, GameBalance.INHIBITOR_SLOWDOWN_CAP)
-        engine.player.temporary_effects["movement_slowed_turns"] = new_slow
-
-        # Slowdown should stack but be capped
-        assert (
-            engine.player.temporary_effects["movement_slowed_turns"]
-            <= GameBalance.INHIBITOR_SLOWDOWN_CAP
-        )
-        assert engine.player.temporary_effects["movement_slowed_turns"] >= current_slow

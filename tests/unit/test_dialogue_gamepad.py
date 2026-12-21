@@ -14,6 +14,8 @@ from rsp.input.actions import InputAction, InputContext
 from rsp.input.device_tracker import InputDeviceType, set_last_device
 from rsp.input.mappings import InputMapper
 
+CB = tcod.sdl.joystick.ControllerButton
+
 
 class TestDialogueOptionText:
     """Test dynamic dialogue option text generation."""
@@ -290,3 +292,88 @@ class TestDialogueSkipWarningAction:
 
         assert InputAction.DIALOGUE_SKIP_WARNING in ACTION_DISPLAY_NAMES
         assert ACTION_DISPLAY_NAMES[InputAction.DIALOGUE_SKIP_WARNING] == "Don't Warn Again"
+
+
+class TestDialogueGamepadInput:
+    """A/B/X in an active dialogue, through InputHandler.handle_controller_button()."""
+
+    @staticmethod
+    def _show(game, title, keys, pref_key=None):
+        from rsp.ui.dialogue import DialogueBox
+
+        dialogue = DialogueBox(
+            title=title,
+            message="Test dialogue text",
+            options=["test"],
+            valid_keys=keys,
+            title_color=(255, 255, 255),
+            message_color=(255, 255, 255),
+            border_color=(255, 255, 255),
+            bg_color=(0, 0, 0),
+            format_data={},
+            priority=1,
+            user_pref_key=pref_key,
+        )
+        game.dialogue_state.active_dialogue = dialogue
+        return dialogue
+
+    @staticmethod
+    def _press(input_handler, button, pressed=True):
+        event = tcod.event.ControllerButton(
+            type="CONTROLLERBUTTONDOWN" if pressed else "CONTROLLERBUTTONUP",
+            which=0,
+            button=button,
+            pressed=pressed,
+        )
+        return input_handler.handle_controller_button(event)
+
+    def test_a_dismisses_death_dialogue_and_returns_to_menu(self, game_with_gamepad):
+        game, input_handler, _ = game_with_gamepad
+        K = tcod.event.KeySym
+        self._show(game, "SYSTEM PURGED", [K.SPACE, K.RETURN])
+
+        assert self._press(input_handler, CB.A) is False, "False means exit to main menu"
+        assert not game.dialogue_state.is_active()
+
+    def test_b_cancels_yes_no_dialogue(self, game_with_gamepad):
+        game, input_handler, _ = game_with_gamepad
+        K = tcod.event.KeySym
+        self._show(game, "GATEWAY DETECTED", [K.Y, K.N])
+
+        assert self._press(input_handler, CB.B) is True
+        assert not game.dialogue_state.is_active()
+        assert any("Staying in current network" in m.text for m in game.message_log.messages)
+
+    def test_b_dismisses_escape_only_dialogue(self, game_with_gamepad):
+        game, input_handler, _ = game_with_gamepad
+        self._show(game, "Notice", [tcod.event.KeySym.ESCAPE])
+
+        assert self._press(input_handler, CB.B) is True
+        assert not game.dialogue_state.is_active()
+
+    def test_x_disables_dialogue_with_dont_warn_option(self, game_with_gamepad, monkeypatch):
+        game, input_handler, _ = game_with_gamepad
+        K = tcod.event.KeySym
+        disabled = []
+        monkeypatch.setattr(game.dialogue_state, "disable_dialogue", disabled.append)
+        self._show(game, "Some Warning", [K.Y, K.N, K.D], pref_key="show_test_warning")
+
+        assert self._press(input_handler, CB.X) is True
+        assert disabled == ["show_test_warning"]
+        assert not game.dialogue_state.is_active()
+
+    def test_x_without_dont_warn_option_is_consumed(self, game_with_gamepad):
+        game, input_handler, _ = game_with_gamepad
+        K = tcod.event.KeySym
+        self._show(game, "GATEWAY DETECTED", [K.Y, K.N])
+
+        assert self._press(input_handler, CB.X) is True
+        assert game.dialogue_state.is_active(), "X does nothing here, and must not leak"
+
+    def test_button_release_is_ignored(self, game_with_gamepad):
+        game, input_handler, _ = game_with_gamepad
+        K = tcod.event.KeySym
+        self._show(game, "GATEWAY DETECTED", [K.Y, K.N])
+
+        assert self._press(input_handler, CB.B, pressed=False) is True
+        assert game.dialogue_state.is_active()

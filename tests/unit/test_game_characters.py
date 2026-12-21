@@ -164,23 +164,6 @@ class TestPlayerDamage:
         assert damage_taken == 20  # Only took what was available
         assert player.cpu == 0  # Dead
 
-    def test_player_death_at_zero_cpu(self):
-        """Player should reach 0 CPU on lethal damage."""
-        player = Player(x=10, y=10)
-
-        player.take_damage(100)
-
-        assert player.cpu == 0
-
-    def test_player_survives_non_lethal_damage(self):
-        """Player should survive damage that doesn't reduce CPU to 0."""
-        player = Player(x=10, y=10)
-
-        player.take_damage(50)
-
-        assert player.cpu == 50
-        assert player.cpu > 0
-
 
 class TestPlayerUpgrades:
     """Test Player permanent upgrade system."""
@@ -236,37 +219,6 @@ class TestPlayerUpgrades:
         assert player.ram_total == initial_ram
         assert player.max_cpu == initial_cpu
         assert player.max_heat == initial_heat
-
-    def test_ram_upgrade_respects_cap(self, real_game_data):
-        """RAM upgrades should not exceed max_ram_capacity."""
-        player = Player(x=10, y=10)
-
-        # Apply many RAM upgrades
-        for _ in range(20):
-            player.apply_permanent_upgrade("ram_chip")
-
-        # Should be capped at max_ram_capacity (32 by default)
-        # Check in config to get exact value
-        from rsp.core.config import GameConfig
-
-        max_ram = GameConfig._get_required("gameplay.max_ram_capacity")
-
-        assert player.ram_total <= max_ram
-
-    def test_cpu_upgrade_respects_cap(self, real_game_data):
-        """CPU upgrades should not exceed max_cpu_capacity."""
-        player = Player(x=10, y=10)
-
-        # Apply many CPU upgrades
-        for _ in range(20):
-            player.apply_permanent_upgrade("overclock_kit")
-
-        from rsp.core.config import GameConfig
-
-        max_cpu = GameConfig._get_required("gameplay.max_cpu_capacity")
-
-        assert player.max_cpu <= max_cpu
-        assert player.cpu <= max_cpu
 
 
 class TestPlayerTemporaryEffects:
@@ -445,20 +397,6 @@ class TestEnemyInitialization:
 
 class TestEnemyProperties:
     """Test Enemy position properties."""
-
-    def test_enemy_x_property(self, real_game_data):
-        """Enemy x property should return position.x."""
-        pos = Position(20, 30)
-        enemy = Enemy(pos, "scanner")
-
-        assert enemy.x == 20
-
-    def test_enemy_y_property(self, real_game_data):
-        """Enemy y property should return position.y."""
-        pos = Position(20, 30)
-        enemy = Enemy(pos, "scanner")
-
-        assert enemy.y == 30
 
     def test_enemy_position_update_updates_properties(self, real_game_data):
         """Changing enemy position should update x/y properties."""

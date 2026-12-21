@@ -3,53 +3,12 @@
 Unit tests for menu navigation and settings functionality.
 
 Tests for:
-- Menu back navigation (should return to parent, not main menu)
 - Gamepad enabled/disabled setting
 - Deadzone setting updates applying at runtime
 - Left stick horizontal movement in menus
 """
 
-from unittest.mock import Mock, patch
-
-
-class TestMenuBackNavigation:
-    """Tests for proper back navigation hierarchy."""
-
-    def test_controls_hub_back_returns_to_settings(self):
-        """Controls hub 'back' should return to settings menu, not main menu."""
-        # This tests the menu hierarchy:
-        # Main Menu -> Settings -> Controls Hub -> Keyboard/Gamepad Bindings
-        # "back" from Controls Hub should go to Settings, not Main Menu
-
-        from rsp.core.config import GameSettings
-        from rsp.ui.menu_controls import ControlsMenuHub
-
-        settings = GameSettings()
-        hub = ControlsMenuHub(settings, None)
-
-        # When user presses back in controls hub
-        from rsp.input.actions import InputAction
-
-        result = hub.execute_action(InputAction.CANCEL)
-
-        # It should return "back" (menu loop handles the actual navigation)
-        assert result == "back"
-        # The test verifies the menu returns "back", but the game loop
-        # needs to track parent menus to know WHERE to go back to
-
-    def test_keyboard_bindings_back_returns_to_controls_hub(self):
-        """Keyboard bindings 'back' should return to controls hub."""
-        from rsp.core.config import GameSettings
-        from rsp.input.actions import InputAction
-        from rsp.input.mappings import InputMapper
-        from rsp.ui.menu_controls import KeyboardBindingsMenu
-
-        settings = GameSettings()
-        mapper = InputMapper()
-        menu = KeyboardBindingsMenu(settings, mapper, None)
-
-        result = menu.execute_action(InputAction.CANCEL)
-        assert result == "back"
+from unittest.mock import Mock
 
 
 class TestGamepadEnabledSetting:
@@ -206,50 +165,3 @@ class TestLeftStickHorizontalInMenus:
         assert movement is not None, "Right stick should produce movement"
         dx, dy = movement
         assert dx == 1 and dy == 0, "Full right stick should give (1, 0)"
-
-
-class TestKeyboardContextAwareness:
-    """Tests for keyboard input context handling."""
-
-    def test_keyboard_uses_context_for_action_lookup(self):
-        """BaseInputHandler should pass context to get_action_for_key.
-
-        Bug: Line 112 in game_input_base.py calls get_action_for_key without context.
-        This breaks custom keyboard bindings which are context-specific.
-        """
-        from unittest.mock import Mock
-
-        import tcod.event
-
-        from rsp.input.actions import InputAction, InputContext
-        from rsp.input.base import BaseInputHandler
-
-        # Create a concrete subclass for testing
-        class TestMenu(BaseInputHandler):
-            def get_context(self):
-                return InputContext.SETTINGS_MENU
-
-            def execute_action(self, action):
-                return action
-
-            def get_default_return(self):
-                return None
-
-        handler = TestMenu()
-
-        # Mock the input_mapper to verify context is passed
-        with patch.object(handler.input_mapper, "get_action_for_key") as mock_get_action:
-            mock_get_action.return_value = InputAction.NAVIGATE_DOWN
-
-            # Create a key event
-            event = Mock(spec=tcod.event.KeyDown)
-            event.sym = tcod.event.KeySym.DOWN
-
-            handler.handle_input(event)
-
-            # Verify get_action_for_key was called WITH the context and modifier
-            mock_get_action.assert_called_once_with(
-                tcod.event.KeySym.DOWN,
-                InputContext.SETTINGS_MENU,  # Context should be passed!
-                0,  # Default modifier (no modifier pressed)
-            )

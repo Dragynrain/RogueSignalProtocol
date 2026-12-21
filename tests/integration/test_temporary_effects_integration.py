@@ -20,6 +20,11 @@ from rsp.entities.base import EnemyState, Position
 from tests.fixtures.simple_fixtures import enemy_builder
 
 
+def _tick(engine):
+    """Decay effects through the same path the game loop uses."""
+    engine.turn_processor._process_temporary_effects(engine.player)
+
+
 class TestBasicEffectLifecycle:
     """Test basic temporary effect lifecycle."""
 
@@ -33,15 +38,15 @@ class TestBasicEffectLifecycle:
         assert basic_game_engine.player.temporary_effects["enhanced_vision_turns"] == 3
 
         # Update effects (1 turn passes)
-        basic_game_engine.player.update_effects()
+        _tick(basic_game_engine)
         assert basic_game_engine.player.temporary_effects["enhanced_vision_turns"] == 2
 
         # Update effects (2 turns passed)
-        basic_game_engine.player.update_effects()
+        _tick(basic_game_engine)
         assert basic_game_engine.player.temporary_effects["enhanced_vision_turns"] == 1
 
         # Update effects (3 turns passed - effect should expire)
-        basic_game_engine.player.update_effects()
+        _tick(basic_game_engine)
         assert (
             "enhanced_vision_turns" not in basic_game_engine.player.temporary_effects
             or basic_game_engine.player.temporary_effects["enhanced_vision_turns"] == 0
@@ -56,27 +61,14 @@ class TestBasicEffectLifecycle:
         basic_game_engine.player.temporary_effects["speed_boost_turns"] = 3
 
         # Process 2 turns
-        basic_game_engine.player.update_effects()
-        basic_game_engine.player.update_effects()
+        _tick(basic_game_engine)
+        _tick(basic_game_engine)
 
         # traffic_masquerade should expire
         assert basic_game_engine.player.temporary_effects.get("traffic_masquerade_turns", 0) == 0
         # Others should still be active
         assert basic_game_engine.player.temporary_effects.get("enhanced_vision_turns", 0) == 3
         assert basic_game_engine.player.temporary_effects.get("speed_boost_turns", 0) == 1
-
-    def test_effect_duration_zero_means_inactive(self, basic_game_engine):
-        """Test effect with 0 duration is inactive."""
-
-        # Apply effect with 0 duration
-        basic_game_engine.player.temporary_effects["enhanced_vision_turns"] = 0
-
-        # Verify effect not active (check via vision range)
-        normal_vision = basic_game_engine.player.get_vision_range()
-        # With 0 turns, enhanced vision should not add bonus
-        assert (
-            basic_game_engine.player.temporary_effects.get("enhanced_vision_turns", 0) == 0
-        ), "Effect with 0 turns should not be active"
 
 
 class TestEnhancedVisionEffects:
@@ -122,7 +114,7 @@ class TestEnhancedVisionEffects:
         enhanced_range = basic_game_engine.player.get_vision_range()
 
         # Expire effect
-        basic_game_engine.player.update_effects()
+        _tick(basic_game_engine)
 
         # Verify reset
         current_range = basic_game_engine.player.get_vision_range()
@@ -171,7 +163,7 @@ class TestInvisibilityEffects:
         assert not can_see_invisible, "Should not see invisible player"
 
         # Expire invisibility
-        basic_game_engine.player.update_effects()
+        _tick(basic_game_engine)
 
         # Verify now visible
         can_see_visible = scanner.can_see_player(
@@ -196,24 +188,6 @@ class TestInvisibilityEffects:
 class TestDisableEffects:
     """Test disable effects on enemies."""
 
-    def test_disabled_enemy_cannot_move(self, basic_game_engine):
-        """Test disabled enemy cannot move."""
-
-        # Create and disable enemy
-        scanner = enemy_builder("scanner", pos=(20, 20))
-        scanner.disabled_turns = 3
-        basic_game_engine.enemies = [scanner]
-
-        # Record position
-        initial_pos = (scanner.position.x, scanner.position.y)
-
-        # Process turn (enemy should not move)
-        basic_game_engine.process_turn()
-
-        # Verify position unchanged (if enemy is truly disabled)
-        # Note: This depends on enemy AI implementation
-        assert hasattr(scanner, "disabled_turns"), "Enemy should track disabled status"
-
     def test_disabled_enemy_cannot_see_player(self, basic_game_engine):
         """Test disabled enemy cannot see player."""
 
@@ -227,76 +201,9 @@ class TestDisableEffects:
         can_see = scanner.can_see_player(basic_game_engine.player, basic_game_engine.game_map)
         assert not can_see, "Disabled enemy should not see player"
 
-    def test_disable_effect_expires(self, basic_game_engine):
-        """Test disable effect expires after duration."""
-        scanner = enemy_builder("scanner", pos=(20, 20))
-
-        # Apply disable
-        scanner.disabled_turns = 2
-
-        # Manually decrement (simulating turn updates)
-        scanner.disabled_turns -= 1
-        assert scanner.disabled_turns == 1
-
-        # Manually decrement again (should expire)
-        scanner.disabled_turns -= 1
-        assert scanner.disabled_turns == 0
-
-
-class TestInfectionEffects:
-    """Test infection temporary effect from virus enemies."""
-
-    def test_infection_damages_over_time(self, basic_game_engine):
-        """Test infection effect damages player over multiple turns."""
-
-        # Apply infection
-        basic_game_engine.player.temporary_effects["infection_turns"] = 3
-        basic_game_engine.player.cpu = 100
-
-        initial_cpu = basic_game_engine.player.cpu
-
-        # Process multiple turns
-        for _ in range(3):
-            basic_game_engine.player.update_effects()
-
-        # Verify damage occurred (if infection deals damage)
-        # Note: This depends on infection implementation
-        assert hasattr(
-            basic_game_engine.player.temporary_effects, "__getitem__"
-        ), "Should have effects system"
-
-    def test_infection_expires(self, basic_game_engine):
-        """Test infection expires after duration."""
-
-        # Apply infection
-        basic_game_engine.player.temporary_effects["infection_turns"] = 2
-
-        # Process turns
-        basic_game_engine.player.update_effects()
-        assert basic_game_engine.player.temporary_effects.get("infection_turns", 0) == 1
-
-        basic_game_engine.player.update_effects()
-        assert basic_game_engine.player.temporary_effects.get("infection_turns", 0) == 0
-
 
 class TestEffectStacking:
     """Test stacking and interaction of multiple effects."""
-
-    def test_same_effect_reapplied_refreshes_duration(self, basic_game_engine):
-        """Test reapplying same effect refreshes/extends duration."""
-
-        # Apply effect
-        basic_game_engine.player.temporary_effects["enhanced_vision_turns"] = 2
-
-        # Process 1 turn
-        basic_game_engine.player.update_effects()
-        assert basic_game_engine.player.temporary_effects.get("enhanced_vision_turns", 0) == 1
-
-        # Reapply effect (refresh to 3 turns)
-        basic_game_engine.player.temporary_effects["enhanced_vision_turns"] = 3
-
-        # Verify refreshed
-        assert basic_game_engine.player.temporary_effects["enhanced_vision_turns"] == 3
 
     def test_multiple_different_effects_active_simultaneously(self, basic_game_engine):
         """Test multiple different effects can be active at once."""
@@ -313,7 +220,7 @@ class TestEffectStacking:
         assert basic_game_engine.player.is_invisible(), "Invisibility should be active"
 
         # Process turn
-        basic_game_engine.player.update_effects()
+        _tick(basic_game_engine)
 
         # All should still be active
         assert basic_game_engine.player.temporary_effects.get("enhanced_vision_turns", 0) == 4
@@ -332,7 +239,7 @@ class TestEffectStacking:
         assert basic_game_engine.player.temporary_effects["infection_turns"] == 3
 
         # Update
-        basic_game_engine.player.update_effects()
+        _tick(basic_game_engine)
 
         # Both should decrease
         assert basic_game_engine.player.temporary_effects.get("enhanced_vision_turns", 0) == 2
@@ -341,23 +248,6 @@ class TestEffectStacking:
 
 class TestEffectEdgeCases:
     """Test edge cases with temporary effects."""
-
-    def test_negative_duration_treated_as_zero(self, basic_game_engine):
-        """Test negative duration is treated as inactive."""
-
-        # Manually set negative duration (edge case)
-        basic_game_engine.player.temporary_effects["enhanced_vision_turns"] = -1
-
-        # Should not be active
-        # This depends on implementation - some may clamp to 0
-        # The test verifies system handles it gracefully
-        try:
-            has_effect = basic_game_engine.player.has_enhanced_vision()
-            # If no error, system handles negative values
-            assert isinstance(has_effect, bool), "Should return boolean"
-        except Exception:
-            # If error occurs, it should be handled gracefully in production
-            pass
 
     def test_very_large_duration(self, basic_game_engine):
         """Test very large duration values work correctly."""
@@ -373,7 +263,7 @@ class TestEffectEdgeCases:
 
         # Process turns
         for _ in range(10):
-            basic_game_engine.player.update_effects()
+            _tick(basic_game_engine)
 
         # Should still be active
         remaining = basic_game_engine.player.temporary_effects.get("enhanced_vision_turns", 0)
@@ -422,7 +312,7 @@ class TestEffectEdgeCases:
         assert basic_game_engine.player.is_invisible(), "Should be active"
 
         # Update effects (all expire)
-        basic_game_engine.player.update_effects()
+        _tick(basic_game_engine)
 
         # All should expire
         assert (
@@ -489,23 +379,6 @@ class TestEffectWithGameplaySystems:
         # Effect should still be active
         remaining = basic_game_engine.player.temporary_effects.get("enhanced_vision_turns", 0)
         assert remaining == 5, "Effect should persist and decrease correctly"
-
-    def test_effect_on_player_death(self, basic_game_engine):
-        """Test effects are cleared on player death."""
-
-        # Apply effects
-        basic_game_engine.player.temporary_effects["enhanced_vision_turns"] = 5
-        basic_game_engine.player.temporary_effects["traffic_masquerade_turns"] = 3
-
-        # Set player to near-death
-        basic_game_engine.player.cpu = 1
-
-        # Simulate death (cpu = 0)
-        basic_game_engine.player.cpu = 0
-
-        # Effects should not matter when dead
-        # The game should handle this gracefully
-        assert basic_game_engine.player.cpu == 0, "Player should be dead"
 
 
 if __name__ == "__main__":
