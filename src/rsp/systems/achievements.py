@@ -14,7 +14,23 @@ logger = logging.getLogger(__name__)
 
 
 # Constants for collection achievements
-TOTAL_EXPLOITS = 12  # From game_content.json
+
+
+def _exploits_per_run() -> int:
+    """Most different exploits one run can give: the starting one plus every pickup on levels 1-3.
+
+    Pickups never repeat an exploit the player has or has used, so collecting them all
+    reaches this number (game_content.json network_configs exploit_pickups).
+    """
+    from rsp.core.config import GameConfig
+    from rsp.core.data import GameData
+
+    configs = GameConfig.NETWORK_CONFIGS()
+    pickups = sum(configs[level]["exploit_pickups"] for level in (1, 2, 3))
+    return min(len(GameData.EXPLOITS), 1 + pickups)
+
+
+EXPLOITS_PER_RUN = _exploits_per_run()
 # Each code color maps 1:1 to a randomized effect per game session
 # Tracks by code name: "Crimson Code", "Azure Code", "Emerald Code", "Golden Code", "Violet Code", "Silver Code"
 TOTAL_CODE_HACK_TYPES = 6
@@ -284,7 +300,7 @@ MASTERY_ACHIEVEMENTS = {
     "master_hacker": Achievement(
         id="master_hacker",
         name="Master Hacker",
-        description="Use all 12 exploits in one run",
+        description=f"Use {EXPLOITS_PER_RUN} different exploits in one run",
         icon="[HACK]",
         category="mastery",
     ),
@@ -734,7 +750,7 @@ class AchievementChecker:
         # Mastery achievements
         if (
             "master_hacker" not in already_unlocked
-            and len(session.unique_exploits_used_this_run) >= TOTAL_EXPLOITS
+            and len(session.unique_exploits_used_this_run) >= EXPLOITS_PER_RUN
         ):
             newly_unlocked.append("master_hacker")
 
@@ -1096,8 +1112,8 @@ class AchievementManager:
         # Mastery achievements
         if achievement_id == "master_hacker":
             if session:
-                return (len(session.unique_exploits_used_this_run), TOTAL_EXPLOITS)
-            return (0, TOTAL_EXPLOITS)
+                return (len(session.unique_exploits_used_this_run), EXPLOITS_PER_RUN)
+            return (0, EXPLOITS_PER_RUN)
 
         if achievement_id == "code_collector":
             if session:

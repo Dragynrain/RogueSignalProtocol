@@ -460,14 +460,6 @@ class GamepadInputHandler:
         }
         return movement_map.get((dx, dy))
 
-    def has_controllers(self) -> bool:
-        """Check if any controllers are connected."""
-        return len(self.controllers) > 0
-
-    def get_controller_count(self) -> int:
-        """Get number of connected controllers."""
-        return len(self.controllers)
-
     def get_repeat_rate(self, context: InputContext) -> float:
         """
         Get the repeat rate for a given context.
@@ -481,18 +473,6 @@ class GamepadInputHandler:
         if context in self.fast_repeat_contexts:
             return self.button_repeat_rate_fast
         return self.button_repeat_rate
-
-    def get_initial_delay(self, context: InputContext) -> float:
-        """
-        Get the initial delay before repeat starts.
-
-        Args:
-            context: Input context (currently same for all contexts)
-
-        Returns:
-            Initial delay in seconds
-        """
-        return self.button_repeat_initial_delay
 
     def get_button_repeat_action(self, context: InputContext) -> InputAction | None:
         """

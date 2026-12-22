@@ -6,6 +6,7 @@ Tests Phase 4-5 features: T-junctions, landmark rooms, objective-oriented placem
 
 
 import random
+from unittest.mock import patch
 
 import pytest
 
@@ -317,27 +318,75 @@ class TestPhase5PolishFeatures:
         if len(self.level_generator.last_generated_rooms) > 5:
             assert len(self.game_map.loot_room_positions) > 0
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason=(
-            "narrow_corridor_at_position can never add a wall: it only narrows when the "
-            "side tiles are corridor tiles, but then it also sees flow on that axis and "
-            "skips both branches. Choke points are never created. Fixing it changes "
-            "every generated map, so it needs a decision."
-        ),
-    )
-    def test_choke_points_narrow_corridors(self):
-        """Narrowing a 3-wide horizontal corridor walls in its side tiles."""
+    def _carve_corridor(self, xs, ys):
         self._fill_walls()
-        for x in range(10, 20):
-            for y in range(24, 27):
+        for x in xs:
+            for y in ys:
                 self.game_map.walls.discard((x, y))
                 self.level_generator.corridor_tiles.add((x, y))
+
+    def test_choke_points_narrow_corridors(self):
+        """Narrowing a 3-wide horizontal corridor walls in its side tiles."""
+        self._carve_corridor(range(10, 20), range(24, 27))
 
         self.level_generator.tactical_generator.narrow_corridor_at_position((15, 25))
 
         assert {(15, 24), (15, 26)} <= self.game_map.walls
         assert (15, 25) not in self.game_map.walls
+        assert (15, 24) not in self.level_generator.corridor_tiles
+
+    def test_choke_point_narrows_vertical_corridor(self):
+        self._carve_corridor(range(24, 27), range(10, 20))
+
+        self.level_generator.tactical_generator.narrow_corridor_at_position((25, 15))
+
+        assert {(24, 15), (26, 15)} <= self.game_map.walls
+        assert (25, 15) not in self.game_map.walls
+
+    def test_choke_point_narrows_two_wide_corridor_to_one(self):
+        self._carve_corridor(range(10, 20), range(24, 26))
+
+        self.level_generator.tactical_generator.narrow_corridor_at_position((15, 24))
+
+        assert (15, 25) in self.game_map.walls
+        assert (15, 24) not in self.game_map.walls
+
+    def test_choke_point_leaves_one_wide_corridor_alone(self):
+        self._carve_corridor(range(10, 20), [25])
+        walls_before = set(self.game_map.walls)
+
+        self.level_generator.tactical_generator.narrow_corridor_at_position((15, 25))
+
+        assert self.game_map.walls == walls_before
+
+    def test_choke_point_does_not_wall_tile_with_floor_behind_it(self):
+        """A side tile with open floor behind it may be a doorway, so it stays open."""
+        self._carve_corridor(range(10, 20), range(24, 27))
+        self.game_map.walls.discard((15, 27))  # opening below the corridor
+
+        self.level_generator.tactical_generator.narrow_corridor_at_position((15, 25))
+
+        assert (15, 26) not in self.game_map.walls
+        assert (15, 24) in self.game_map.walls
+
+    def test_generated_levels_contain_choke_points(self):
+        """With the config's choke_point_count above 0, real levels get narrowed corridors."""
+        from rsp.level.tactical import TacticalGenerator
+
+        calls = []
+        original = TacticalGenerator.narrow_corridor_at_position
+
+        def recording(self, position):
+            walls_before = len(self.game_map.walls)
+            original(self, position)
+            calls.append(len(self.game_map.walls) - walls_before)
+
+        with patch.object(TacticalGenerator, "narrow_corridor_at_position", recording):
+            for seed in range(10):
+                self.level_generator.generate_level(1, seed)
+
+        assert calls, "create_choke_points never ran"
+        assert sum(calls) > 0, "no choke point added a wall in 10 levels"
 
     def test_map_zones_created(self):
         """Test that map zones are created with correct structure."""

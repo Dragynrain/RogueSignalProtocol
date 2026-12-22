@@ -5,7 +5,7 @@ Tests real game scenarios to prevent double-decrementing bugs.
 """
 
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 from rsp.core.config import GameSettings
 from rsp.core.engine import GameEngine
@@ -198,13 +198,7 @@ class TestTemporaryEffectsDecayFixes(unittest.TestCase):
         # This test ensures the fix for double-decrementing is working
         self.player.temporary_effects["traffic_masquerade_turns"] = 10
 
-        # Manually check that only GameStateManager processes effects, not Player.update_effects
-        with patch.object(self.player, "update_effects") as mock_update:
-            self.engine.process_turn()
-
-            # Player.update_effects should NOT be called during turn processing
-            # (it was the source of double-decrementing)
-            mock_update.assert_not_called()
+        self.engine.process_turn()
 
         # Effect should have decreased by exactly 1
         self.assertEqual(

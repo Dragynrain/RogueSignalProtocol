@@ -10,7 +10,6 @@ import pytest
 
 from rsp.systems.achievements import (
     ALL_ACHIEVEMENTS,
-    TOTAL_EXPLOITS,
     AchievementChecker,
     AchievementManager,
 )
@@ -369,7 +368,7 @@ SESSION_AT_LEAST = [
     ("silent_assassin", _set_attr("max_stealth_streak"), 10, 9),
     ("blind_spot_master", _set_attr("ambushes_from_blind_spots"), 5, 4),
     ("heat_spike", _set_attr("highest_heat_reached"), 50, 49),
-    ("master_hacker", _set_unique("unique_exploits_used_this_run"), 12, 11),
+    ("master_hacker", _set_unique("unique_exploits_used_this_run"), 10, 9),
     ("code_collector", _set_unique("unique_code_hacks_used_this_run"), 6, 5),
     ("enemy_database", _set_unique("unique_enemies_encountered"), 5, 4),
     ("explorer", _set_unique("special_nodes_discovered"), 3, 2),
@@ -449,8 +448,9 @@ def test_efficient_killer_average_boundary(clean_achievement_state):
     assert "efficient_killer" not in AchievementChecker.check_session_achievements(short, set())
 
 
-def test_master_hacker_total_is_reachable():
-    """master_hacker needs TOTAL_EXPLOITS unique exploits, so that many must exist in game content."""
-    from rsp.core.data import GameData
+def test_master_hacker_description_names_the_real_count():
+    from rsp.systems.achievements import EXPLOITS_PER_RUN, MASTERY_ACHIEVEMENTS
 
-    assert TOTAL_EXPLOITS <= len(GameData.EXPLOITS)
+    description = MASTERY_ACHIEVEMENTS["master_hacker"].description
+    assert str(EXPLOITS_PER_RUN) in description
+    assert "all" not in description.lower()

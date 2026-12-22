@@ -27,6 +27,20 @@ from rsp.level.pathfinding import PathfindingHelper
 class TestPlayerInitialization:
     """Test Player initialization and default values."""
 
+    def test_player_starting_stats_come_from_config(self, monkeypatch):
+        """Starting CPU, RAM and max heat follow game_rules.json, not literals."""
+        from rsp.core.config import GameConfig
+
+        monkeypatch.setattr(GameConfig, "DEFAULT_PLAYER_CPU", 77)
+        monkeypatch.setattr(GameConfig, "DEFAULT_PLAYER_RAM", 5)
+        monkeypatch.setattr(GameConfig, "MAX_HEAT", 66)
+
+        player = Player(x=1, y=1)
+
+        assert (player.cpu, player.max_cpu) == (77, 77)
+        assert player.ram_total == 5
+        assert player.max_heat == 66
+
     def test_player_creates_with_correct_position(self):
         """Player should initialize at specified coordinates."""
         player = Player(x=15, y=25)
@@ -224,32 +238,6 @@ class TestPlayerUpgrades:
 class TestPlayerTemporaryEffects:
     """Test Player temporary effect system."""
 
-    def test_update_effects_decrements_all_effects(self):
-        """update_effects should decrement all effect timers by 1."""
-        player = Player(x=10, y=10)
-
-        # Set some effects
-        player.temporary_effects["traffic_masquerade_turns"] = 3
-        player.temporary_effects["enhanced_vision_turns"] = 5
-        player.temporary_effects["speed_boost_turns"] = 2
-
-        player.update_effects()
-
-        assert player.temporary_effects["traffic_masquerade_turns"] == 2
-        assert player.temporary_effects["enhanced_vision_turns"] == 4
-        assert player.temporary_effects["speed_boost_turns"] == 1
-
-    def test_update_effects_does_not_go_negative(self):
-        """Effect timers should not go below 0."""
-        player = Player(x=10, y=10)
-
-        player.temporary_effects["traffic_masquerade_turns"] = 0
-
-        player.update_effects()
-        player.update_effects()
-
-        assert player.temporary_effects["traffic_masquerade_turns"] == 0
-
     def test_is_invisible_when_traffic_masquerade_active(self):
         """Player should be invisible during traffic masquerade."""
         player = Player(x=10, y=10)
@@ -336,6 +324,54 @@ class TestPlayerProperties:
 
         assert player.max_heat == 150
         assert player._max_heat == 150
+
+
+class TestEnemyDamageResistance:
+    """Damage resistance comes from game_content.json enemy data."""
+
+    def test_admin_resistance_loaded_from_content(self, real_game_data):
+        import json
+
+        from rsp.core.data import GameData
+
+        content = json.load(open("game_content.json", encoding="utf-8"))["enemy_types"]["admin"]
+        admin = GameData.ENEMY_TYPES["admin"]
+        assert admin.damage_resistance_percent == content["damage_resistance_percent"]
+        assert admin.damage_resistance_min == content["damage_resistance_min"]
+
+    def test_take_damage_uses_type_resistance_values(self, real_game_data):
+        import dataclasses
+
+        enemy = Enemy(Position(5, 5), "admin")
+        enemy.type_data = dataclasses.replace(
+            enemy.type_data, damage_resistance_percent=25, damage_resistance_min=3
+        )
+        start = enemy.cpu
+
+        enemy.take_damage(40)
+
+        assert start - enemy.cpu == 30  # 25% off 40
+
+    def test_resistance_minimum_applies(self, real_game_data):
+        import dataclasses
+
+        enemy = Enemy(Position(5, 5), "admin")
+        enemy.type_data = dataclasses.replace(
+            enemy.type_data, damage_resistance_percent=90, damage_resistance_min=7
+        )
+        start = enemy.cpu
+
+        enemy.take_damage(10)
+
+        assert start - enemy.cpu == 7
+
+    def test_enemy_without_resistance_takes_full_damage(self, real_game_data):
+        enemy = Enemy(Position(5, 5), "scanner")
+        start = enemy.cpu
+
+        enemy.take_damage(3)
+
+        assert start - enemy.cpu == 3
 
 
 class TestEnemyInitialization:

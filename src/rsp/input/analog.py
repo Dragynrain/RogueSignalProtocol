@@ -131,33 +131,7 @@ class AnalogStickHandler:
 
         return (0.0, 0.0)
 
-    def apply_axial_deadzone(self, x: int, y: int) -> tuple[float, float]:
-        """
-        Apply axial (cardinal) deadzone to each axis independently.
-
-        Simpler than radial, works well for 4-way/8-way tile-based movement.
-        Less accurate for sweeping diagonal motions but easier to implement.
-
-        Args:
-            x: Raw X-axis value (-32768 to 32767)
-            y: Raw Y-axis value (-32768 to 32767)
-
-        Returns:
-            (normalized_x, normalized_y) tuple in range -1.0 to 1.0
-        """
-        # Normalize to -1.0 to 1.0
-        norm_x = x / SDL_JOYSTICK_AXIS_MAX
-        norm_y = y / SDL_JOYSTICK_AXIS_MAX
-
-        # Apply deadzone per axis
-        if abs(norm_x) < self.deadzone:
-            norm_x = 0.0
-        if abs(norm_y) < self.deadzone:
-            norm_y = 0.0
-
-        return (norm_x, norm_y)
-
-    def analog_to_8way(self, x: int, y: int, use_radial: bool = True) -> tuple[int, int]:
+    def analog_to_8way(self, x: int, y: int) -> tuple[int, int]:
         """
         Convert analog stick input to 8-way digital direction using equal angular zones.
 
@@ -167,16 +141,12 @@ class AnalogStickHandler:
         Args:
             x: Raw X-axis value (-32768 to 32767)
             y: Raw Y-axis value (-32768 to 32767)
-            use_radial: Use scaled radial deadzone (True) or axial deadzone (False)
 
         Returns:
             (dx, dy) where each is -1, 0, or 1
         """
         # Apply deadzone
-        if use_radial:
-            norm_x, norm_y = self.apply_scaled_radial_deadzone(x, y)
-        else:
-            norm_x, norm_y = self.apply_axial_deadzone(x, y)
+        norm_x, norm_y = self.apply_scaled_radial_deadzone(x, y)
 
         # Check if stick is past threshold (magnitude check)
         magnitude = math.sqrt(norm_x**2 + norm_y**2)
@@ -237,7 +207,7 @@ class AnalogStickHandler:
 
         return result
 
-    def analog_to_4way(self, x: int, y: int, use_radial: bool = True) -> tuple[int, int]:
+    def analog_to_4way(self, x: int, y: int) -> tuple[int, int]:
         """
         Convert analog stick input to 4-way digital direction (cardinals only).
 
@@ -250,16 +220,12 @@ class AnalogStickHandler:
         Args:
             x: Raw X-axis value (-32768 to 32767)
             y: Raw Y-axis value (-32768 to 32767)
-            use_radial: Use scaled radial deadzone (True) or axial deadzone (False)
 
         Returns:
             (dx, dy) where one is -1/0/1 and the other is always 0
         """
         # Apply deadzone
-        if use_radial:
-            norm_x, norm_y = self.apply_scaled_radial_deadzone(x, y)
-        else:
-            norm_x, norm_y = self.apply_axial_deadzone(x, y)
+        norm_x, norm_y = self.apply_scaled_radial_deadzone(x, y)
 
         # Check if stick is past threshold (magnitude check)
         magnitude = math.sqrt(norm_x**2 + norm_y**2)
@@ -513,19 +479,6 @@ class AnalogStickHandler:
         self.last_gameplay_direction = (0, 0)
         self._settling_start_time = -1.0  # Also reset settling period
 
-    def reset_menu_navigation(self):
-        """Reset menu navigation auto-repeat state."""
-        self.last_menu_move_time = -1.0  # Reset to "never moved" state
-        self.menu_is_repeating = False
-        self.last_menu_direction = (0, 0)
-
-    def reset_cursor_movement(self):
-        """Reset cursor movement state (useful when exiting look/targeting mode)."""
-        self.last_cursor_move_time = -1.0
-        self.cursor_is_repeating = False
-        self.last_cursor_direction = (0, 0)
-        self._cursor_settling_start_time = -1.0
-
     def _get_stick_movement_cursor_impl(self, stick_x: int, stick_y: int) -> tuple[int, int] | None:
         """
         Shared implementation for cursor movement with settling period and direction locking.
@@ -607,15 +560,6 @@ class AnalogStickHandler:
             (dx, dy) tuple if cursor movement available, None otherwise
         """
         return self._get_stick_movement_cursor_impl(self.right_x, self.right_y)
-
-    def get_right_stick_position(self) -> tuple[float, float]:
-        """
-        Get right stick position (raw values for analog input).
-
-        Returns:
-            (normalized_x, normalized_y) in range -1.0 to 1.0
-        """
-        return self.apply_scaled_radial_deadzone(self.right_x, self.right_y)
 
     def get_right_stick_magnitude(self) -> float:
         """

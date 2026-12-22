@@ -7,7 +7,7 @@ Tests verify that ascension modifiers are correctly applied to:
 - Turn processing (heat, trace, alert range)
 """
 
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -15,7 +15,7 @@ from rsp.core.config import GameSettings
 from rsp.core.engine import GameEngine
 from rsp.entities.base import Position
 from rsp.entities.characters import Enemy
-from rsp.systems.ascension import AscensionModifiers
+from rsp.systems.ascension import AscensionModifiers, calculate_ascension_modifiers
 
 # =============================================================================
 # Test Fixtures
@@ -436,47 +436,41 @@ class TestA12SpawnWeightDistribution:
 
     def test_a12_produces_more_dangerous_enemy_mix(self, mock_sound_manager, game_settings):
         """
-        A12 should statistically produce more dangerous enemies.
+        A12 spawns enemies with its own weights, which favour hunters and viruses.
 
-        We generate multiple levels and count enemy types. With A12's increased
-        weights for hunters and viruses, we should see more of them.
+        Records the weights the level generator actually passes to random.choices
+        (a few generated levels are too small a sample to compare counts).
         """
-        # Count enemies across multiple level generations
-        a0_dangerous = 0
-        a0_total = 0
-        a12_dangerous = 0
-        a12_total = 0
+        import random as random_module
 
-        dangerous_types = {"hunter", "virus"}
+        from rsp.core.config import GameConfig
+        from rsp.level import coordinator as coordinator_module
 
-        # Generate A0 levels
-        for _ in range(3):
-            engine = create_game_at_ascension(0, mock_sound_manager, game_settings)
-            for enemy in engine.enemies:
-                a0_total += 1
-                if enemy.type in dangerous_types:
-                    a0_dangerous += 1
+        def spawn_weights(ascension):
+            seen = []
+            real_choices = random_module.choices
 
-        # Generate A12 levels
-        for _ in range(3):
-            engine = create_game_at_ascension(12, mock_sound_manager, game_settings)
-            for enemy in engine.enemies:
-                a12_total += 1
-                if enemy.type in dangerous_types:
-                    a12_dangerous += 1
+            def recording(population, weights=None, **kwargs):
+                if weights is not None and "hunter" in population:
+                    seen.append(dict(zip(population, weights)))
+                return real_choices(population, weights=weights, **kwargs)
 
-        # Calculate percentages
-        a0_dangerous_pct = a0_dangerous / max(a0_total, 1)
-        a12_dangerous_pct = a12_dangerous / max(a12_total, 1)
+            with patch.object(coordinator_module.random, "choices", recording):
+                create_game_at_ascension(ascension, mock_sound_manager, game_settings)
+            assert seen, "no enemy was spawned with weights"
+            return seen[-1]
 
-        # A12 should have higher percentage of dangerous enemies
-        # With 3 level generations each and A9's +5 enemies bonus at A12,
-        # we have enough samples to expect a measurable difference
-        assert a12_dangerous_pct >= a0_dangerous_pct, (
-            f"A12 should have >= dangerous enemy percentage: "
-            f"A0={a0_dangerous_pct:.1%} ({a0_dangerous}/{a0_total}), "
-            f"A12={a12_dangerous_pct:.1%} ({a12_dangerous}/{a12_total})"
-        )
+        def dangerous_share(weights):
+            return (weights["hunter"] + weights["virus"]) / sum(weights.values())
+
+        a0 = spawn_weights(0)
+        a12 = spawn_weights(12)
+
+        base = GameConfig.get_enemy_spawn_weights()
+        assert a0 == {t: base[t] for t in a0}
+        a12_config = calculate_ascension_modifiers(12).spawn_weights
+        assert a12 == {t: a12_config.get(t, base[t]) for t in a12}
+        assert dangerous_share(a12) > dangerous_share(a0)
 
 
 class TestA13NodeCapacitySystem:

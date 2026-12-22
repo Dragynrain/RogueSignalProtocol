@@ -1019,6 +1019,44 @@ class TestDamagePreviewMatchesCombat:
             game, enemy, "code_injection"
         )
 
+    def test_preview_follows_config_and_content_values(self, basic_game_engine, monkeypatch):
+        """The preview reads the same shadow bonus and resistance values as real combat."""
+        import dataclasses
+
+        from rsp.core.config import GameConfig
+        from rsp.entities.characters import Enemy
+
+        real_get = GameConfig._get_required
+
+        def get_required(key):
+            return 7 if key == "balance.shadow_damage_bonus" else real_get(key)
+
+        monkeypatch.setattr(GameConfig, "_get_required", staticmethod(get_required))
+        game = basic_game_engine
+        game.targeting_mode = True
+        game.targeting_exploit = "code_injection"
+        game.game_map.blind_spots.add((game.player.x, game.player.y))
+        enemy = Enemy(Position(game.player.x + 2, game.player.y), "admin")
+        enemy.type_data = dataclasses.replace(
+            enemy.type_data, damage_resistance_percent=20, damage_resistance_min=1
+        )
+
+        preview = EntityInspector._calculate_damage_preview(game, enemy)
+
+        assert "+7" in preview
+        assert "(-20%)" in preview
+        twin = Enemy(Position(enemy.x, enemy.y), "admin")
+        twin.type_data = enemy.type_data
+        twin.cpu = enemy.cpu
+        from rsp.core.data import GameData
+
+        twin.take_damage(
+            game.exploit_system._calculate_exploit_damage(
+                GameData.EXPLOITS["code_injection"].damage
+            )
+        )
+        assert self._preview_remaining(game, enemy) == max(0, twin.cpu)
+
     def test_non_damaging_exploit_has_no_preview(self, basic_game_engine):
         from rsp.entities.characters import Enemy
 

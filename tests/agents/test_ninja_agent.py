@@ -131,12 +131,13 @@ class TestNinjaAgent:
     """Pacifist stealth run outcome on a fixed seed."""
 
     def test_ninja_reaches_gateway_without_fighting(self):
-        """Seed 456: explore, spot the gateway, walk onto it unseen, kill nothing.
+        """Seed 2: explore, spot the gateway, walk onto it unseen, kill nothing.
 
         The route is deterministic per seed. Many seeds still get the agent caught
         (it does not time patrols), so this pins one map with a clean stealth line.
+        Changes to level generation or to the order of random draws can move it.
         """
-        agent = NinjaAgent(seed=456, max_turns=300)
+        agent = NinjaAgent(seed=2, max_turns=300)
 
         result = agent.run_pacifist_attempt()
 

@@ -68,7 +68,18 @@ All notable changes to Rogue Signal Protocol will be documented in this file.
 - Cooling and ghost nodes ignored their strength settings in game_rules.json.
 - The game stops with an error if game_rules.json or its version is missing, instead of showing
   version 0.0.0.
-- The version bump script now lists files it could not update instead of skipping them.
+- The version bump script now lists files it could not update instead of skipping them, and
+  moves the Linux packaging files to the new version even when they still hold an older one.
+- Level generation never made the choke points it was meant to: wide corridors are now
+  narrowed at a few spots, so maps for the same seed look different.
+- The Admin's damage resistance in game_content.json was ignored; the game always used 50%
+  (minimum 5). It now reads the values from the file.
+- The attack preview now uses the same numbers as the real attack, so it follows changes to
+  the shadow bonus and enemy resistance in the config files.
+- The player's starting CPU, RAM and max heat now come from game_rules.json.
+- Master Hacker could never be earned: it asked for 12 different exploits, but a run only
+  offers 10 (the starting exploit plus 9 pickups). It now asks for 10, and exploit pickups
+  never repeat an exploit you have or have already used this run.
 
 ## [1.0.1] - 2026-06-01
 

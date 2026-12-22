@@ -242,18 +242,6 @@ class TestAnalogStickHandler:
         assert abs(x - y) < 0.1
         assert x > 0.0 and y > 0.0
 
-    def test_axial_deadzone_independent_axes(self):
-        """Test that axial deadzone treats X and Y independently."""
-        handler = AnalogStickHandler(deadzone=0.15)
-
-        # X below deadzone, Y above
-        raw_x = int(32768 * 0.1)  # 10% (below)
-        raw_y = int(32768 * 0.5)  # 50% (above)
-        x, y = handler.apply_axial_deadzone(raw_x, raw_y)
-
-        assert x == 0.0  # X filtered out
-        assert y != 0.0  # Y preserved
-
     def test_analog_to_8way_center(self):
         """Test that centered stick returns (0, 0)."""
         handler = AnalogStickHandler()
