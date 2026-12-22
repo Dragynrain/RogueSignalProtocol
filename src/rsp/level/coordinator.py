@@ -288,14 +288,11 @@ class GameLevelCoordinator:
                 logging.info(f"Unlocked {len(newly_unlocked)} achievements on victory")
 
             # Delete save on game completion (no continuing after winning)
-            try:
-                if SaveGameManager.delete_save():
-                    self.game_engine.message_log.add_message("Mission complete - save data purged")
-                else:
-                    logging.warning("Victory: Save deletion returned False")
-                    self.game_engine.message_log.add_message("Mission complete")
-            except OSError as e:
-                logging.error(f"Victory: Failed to delete save file: {e}")
+            # delete_save() catches its own errors and returns False on failure
+            if SaveGameManager.delete_save():
+                self.game_engine.message_log.add_message("Mission complete - save data purged")
+            else:
+                logging.warning("Victory: Save deletion returned False")
                 self.game_engine.message_log.add_message("Mission complete")
 
             # Unlock next ascension level and record victory
@@ -535,12 +532,31 @@ class GameLevelCoordinator:
         return color in self.game_engine.discovered_code_effects
 
     def _place_exploit_pickups(self, exploit_count: int):
-        """Place random exploit pickups throughout the level with clustering in loot rooms."""
-        available_exploits = list(GameData.EXPLOITS.keys())
+        """Place exploit pickups throughout the level with clustering in loot rooms.
+
+        A pickup never offers an exploit the player already has (equipped or in the
+        inventory), has used this run, or that is already on this level, so collecting
+        every pickup in a run gives Master Hacker's EXPLOITS_PER_RUN different exploits.
+        """
+        from rsp.systems.metrics import get_current_session
+
+        inventory = self.game_engine.player.inventory_manager
+        excluded = set(inventory.equipped_exploits)
+        excluded.update(
+            item.exploit_key for item in inventory.items if isinstance(item, ExploitItem)
+        )
+        session = get_current_session()
+        if session:
+            excluded.update(session.unique_exploits_used_this_run)
+        fresh = [key for key in GameData.EXPLOITS if key not in excluded]
 
         def create_exploit_item(x, y):
             """Factory function to create an exploit item."""
-            exploit_key = random.choice(available_exploits)
+            if not fresh:
+                # Every exploit already offered: repeats are the only option left
+                fresh.extend(GameData.EXPLOITS)
+            exploit_key = random.choice(fresh)
+            fresh.remove(exploit_key)
             exploit_def = GameData.EXPLOITS[exploit_key]
             return ExploitItem(exploit_key, exploit_def)
 

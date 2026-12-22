@@ -89,14 +89,12 @@ class TestMainMenuCriticalPath:
         # Quit should return "exit" or "quit"
         assert result in ("exit", "quit")
 
-    def test_keyboard_escape_exits_menu(self, main_menu):
-        """ESC key exits menu."""
+    def test_keyboard_escape_does_not_exit(self, main_menu):
+        """ESC on the main menu is disabled so a stray key cannot quit (menu_main CANCEL)."""
+        initial = main_menu.selected_option
         event = InputTestHelper.create_keyboard_event(tcod.event.KeySym.ESCAPE)
-        result = main_menu.handle_input(event)
-
-        # Main menu typically doesn't allow ESC (prevent accidental quit)
-        # But we verify it's handled
-        assert result is not None
+        assert main_menu.handle_input(event) == ""
+        assert main_menu.selected_option == initial
 
     # ===== D-PAD TESTS =====
 
@@ -151,26 +149,20 @@ class TestMainMenuCriticalPath:
     # ===== ANALOG STICK TESTS =====
 
     def test_left_stick_down_changes_selection(self, main_menu):
-        """Left stick down changes menu selection."""
+        """Left stick: full down deflection moves selection down one option."""
+        main_menu.gamepad_handler.analog_handler.last_menu_move_time = -1.0
         initial = main_menu.selected_option
-
-        # Full down deflection
         event = InputTestHelper.create_stick_event("left", "y", 32767)
         main_menu.handle_input(event)
-
-        # May or may not change immediately (depends on timing)
-        # Just verify it doesn't crash
-        assert main_menu.selected_option >= 0
+        assert main_menu.selected_option == (initial + 1) % len(main_menu.options)
 
     def test_left_stick_up_changes_selection(self, main_menu):
-        """Left stick up changes menu selection."""
+        """Left stick: full up deflection moves selection up one option."""
         main_menu.navigate_down()
-
-        # Full up deflection
+        main_menu.gamepad_handler.analog_handler.last_menu_move_time = -1.0
         event = InputTestHelper.create_stick_event("left", "y", -32767)
         main_menu.handle_input(event)
-
-        assert main_menu.selected_option >= 0
+        assert main_menu.selected_option == 0
 
     def test_left_stick_small_deflection_ignored(self, main_menu):
         """Small left stick movements below deadzone are ignored."""
@@ -208,26 +200,14 @@ class TestMainMenuCriticalPath:
         # Should activate quit/exit
         assert result in ("exit", "quit")
 
-    def test_b_button_cancels(self, main_menu):
-        """B button acts as cancel/back."""
+    def test_b_button_does_not_exit(self, main_menu):
+        """B on the main menu is disabled too."""
+        initial = main_menu.selected_option
         event = InputTestHelper.create_face_button_event("b", pressed=True)
-        result = main_menu.handle_input(event)
-
-        # Main menu may not have back action, but should handle it
-        assert result is not None
+        assert main_menu.handle_input(event) == ""
+        assert main_menu.selected_option == initial
 
     # ===== MOUSE TESTS =====
-
-    def test_mouse_hover_highlights_option(self, main_menu):
-        """Mouse hover highlights menu option."""
-        # Mouse events require position calculation based on menu layout
-        # This is a simplified test - real implementation needs actual coordinates
-        pass  # Placeholder - full implementation requires menu coordinate system
-
-    def test_mouse_click_activates_option(self, main_menu):
-        """Mouse click activates menu option."""
-        # Similar to hover - requires coordinate system
-        pass  # Placeholder
 
     def test_mouse_wheel_does_not_crash(self, main_menu):
         """Mouse wheel on main menu doesn't crash (no-op for short menus)."""
@@ -292,17 +272,51 @@ class TestMainMenuCriticalPath:
         assert 0 <= main_menu.selected_option < len(main_menu.options)
 
     def test_empty_menu_doesnt_crash(self, main_menu):
-        """Menu with no options doesn't crash."""
-        # Clear options
-        original_options = main_menu.options
+        """Navigating and confirming with no options must not raise."""
         main_menu.options = []
+        main_menu.handle_input(InputTestHelper.create_keyboard_event(tcod.event.KeySym.DOWN))
+        assert (
+            main_menu.handle_input(InputTestHelper.create_keyboard_event(tcod.event.KeySym.RETURN))
+            == ""
+        )
 
-        # Try to navigate
-        event = InputTestHelper.create_keyboard_event(tcod.event.KeySym.DOWN)
-        try:
-            main_menu.handle_input(event)
-        except Exception:
-            pass  # Expected to fail gracefully or handle
 
-        # Restore
-        main_menu.options = original_options
+class TestMainMenuOptionCommands:
+    """Enter on each main-menu option returns that option's command (select_current_option)."""
+
+    EXPECTED = [
+        ("New Game", "new_game"),
+        ("Tutorial", "tutorial"),
+        ("Ascension", "ascension"),
+        ("Settings", "settings"),
+        ("Controls", "controls"),
+        ("Help", "help"),
+        ("Achievements", "achievements"),
+        ("Data Fragments", "lore"),
+        ("About", "about"),
+        ("Graphics Preview", "graphics_preview"),
+        ("Exit", "exit"),
+    ]
+
+    @pytest.fixture
+    def full_menu(self, monkeypatch):
+        # No save on disk, so there is no Continue row and New Game skips the overwrite warning
+        monkeypatch.setattr(
+            "rsp.ui.menu_main.SaveGameManager.save_exists", staticmethod(lambda: False)
+        )
+        settings = GameSettings()
+        settings.graphics_mode = "graphics"
+        settings.ascension["highest_unlocked"] = 1
+        return MainMenu(background=Mock(), menus={"graphics_preview_menu": Mock()})
+
+    def test_every_option_is_listed(self, full_menu):
+        labels = [label for label, _ in self.EXPECTED]
+        assert [next(lb for lb in labels if o.startswith(lb)) for o in full_menu.options] == labels
+
+    @pytest.mark.parametrize("label, command", EXPECTED, ids=[c for _, c in EXPECTED])
+    def test_enter_returns_command(self, full_menu, label, command):
+        full_menu.selected_option = next(
+            i for i, o in enumerate(full_menu.options) if o.startswith(label)
+        )
+        event = InputTestHelper.create_keyboard_event(tcod.event.KeySym.RETURN)
+        assert full_menu.handle_input(event) == command

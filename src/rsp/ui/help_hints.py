@@ -216,7 +216,7 @@ def get_keyboard_bindings_help(mapper: InputMapper | None = None) -> tuple[str, 
     """Help for keyboard bindings menu."""
     m = _get_mapper(mapper)
     device = get_last_device()
-    ctx = InputContext.SETTINGS_MENU
+    ctx = InputContext.CONTROLS_MENU  # the bindings menus' own context
     if device == InputDeviceType.GAMEPAD:
         confirm = m.get_button_hint(InputAction.CONFIRM, ctx)
         reset_default = m.get_button_hint(InputAction.CONTROLS_RESET_DEFAULT, ctx)
@@ -234,7 +234,7 @@ def get_gamepad_bindings_help(mapper: InputMapper | None = None) -> tuple[str, s
     """Help for gamepad bindings menu."""
     m = _get_mapper(mapper)
     device = get_last_device()
-    ctx = InputContext.SETTINGS_MENU
+    ctx = InputContext.CONTROLS_MENU  # the bindings menus' own context
     if device == InputDeviceType.GAMEPAD:
         confirm = m.get_button_hint(InputAction.CONFIRM, ctx)
         reset_default = m.get_button_hint(InputAction.CONTROLS_RESET_DEFAULT, ctx)

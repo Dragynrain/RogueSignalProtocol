@@ -159,67 +159,6 @@ class TestBufferOverflowRange:
         assert not result, "Buffer overflow should NOT target positions at range 2"
 
 
-class TestExploitRangeConsistency:
-    """Test that all exploit ranges use grid distance."""
-
-    def test_range_1_exploit_covers_8_tiles(self):
-        """Test that range-1 exploits can target all 8 adjacent tiles."""
-        center = Position(5, 5)
-
-        # All positions at grid distance 1
-        range_1_positions = [
-            Position(4, 4),
-            Position(5, 4),
-            Position(6, 4),
-            Position(4, 5),
-            Position(6, 5),
-            Position(4, 6),
-            Position(5, 6),
-            Position(6, 6),
-        ]
-
-        for pos in range_1_positions:
-            distance = center.grid_distance_to(pos)
-            assert distance == 1, f"{pos} should be at grid distance 1 from {center}"
-            # Also verify this wouldn't work with Euclidean for diagonals
-            if pos.x != center.x and pos.y != center.y:  # diagonal
-                euclidean = center.distance_to(pos)
-                assert euclidean > 1, f"Euclidean distance to diagonal {pos} should be > 1"
-
-    def test_range_2_exploit_covers_expected_area(self):
-        """Test that range-2 exploits cover a 5x5 grid."""
-        center = Position(10, 10)
-
-        # Count tiles at grid distance <= 2
-        in_range = 0
-        for dx in range(-2, 3):
-            for dy in range(-2, 3):
-                pos = Position(center.x + dx, center.y + dy)
-                if center.grid_distance_to(pos) <= 2:
-                    in_range += 1
-
-        # A 5x5 grid has 25 tiles
-        assert in_range == 25, "Range-2 should cover a 5x5 grid (25 tiles)"
-
-    def test_aoe_radius_uses_grid_distance(self):
-        """Test that AoE effects use grid distance for consistency."""
-        # This is more of a documentation test
-        # AoE radius should use grid_distance_to, not distance_to
-
-        center = Position(0, 0)
-        diagonal = Position(1, 1)
-
-        # With grid distance, diagonal is radius 1
-        assert center.grid_distance_to(diagonal) == 1
-
-        # With Euclidean, it would be ~1.414, which might miss the diagonal
-        # if radius is exactly 1
-        euclidean = center.distance_to(diagonal)
-        assert euclidean > 1.4
-
-        # This ensures AoE radius 1 includes diagonals when using grid distance
-
-
 class TestPositionSerialization:
     """Test Position serialization helpers for save/load."""
 

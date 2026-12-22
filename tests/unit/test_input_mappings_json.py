@@ -10,7 +10,6 @@ Includes fail-fast tests to verify behavior when JSON is missing or corrupted
 """
 
 import json
-import os
 
 import pytest
 import tcod.event
@@ -23,20 +22,6 @@ from rsp.input.actions import InputAction, InputContext
 # =============================================================================
 
 
-class TestDefaultBindingsFileExists:
-    """Tests that the default_bindings.json file exists and is valid JSON."""
-
-    def test_default_bindings_json_exists(self):
-        """default_bindings.json should exist in the project root."""
-        assert os.path.exists("default_bindings.json"), "default_bindings.json not found"
-
-    def test_default_bindings_is_valid_json(self):
-        """default_bindings.json should be valid JSON."""
-        with open("default_bindings.json") as f:
-            data = json.load(f)
-        assert isinstance(data, dict)
-
-
 class TestDefaultBindingsStructure:
     """Tests that default_bindings.json has the correct structure."""
 
@@ -46,24 +31,11 @@ class TestDefaultBindingsStructure:
         with open("default_bindings.json") as f:
             return json.load(f)
 
-    def test_has_keyboard_section(self, bindings):
-        """Should have a 'keyboard' section."""
-        assert "keyboard" in bindings
+    def test_top_level_sections_are_dicts(self, bindings):
+        """keyboard, gamepad.buttons and gamepad.axes exist and are mappings."""
         assert isinstance(bindings["keyboard"], dict)
-
-    def test_has_gamepad_section(self, bindings):
-        """Should have a 'gamepad' section."""
-        assert "gamepad" in bindings
         assert isinstance(bindings["gamepad"], dict)
-
-    def test_gamepad_has_buttons_section(self, bindings):
-        """Gamepad section should have a 'buttons' subsection."""
-        assert "buttons" in bindings["gamepad"]
         assert isinstance(bindings["gamepad"]["buttons"], dict)
-
-    def test_gamepad_has_axes_section(self, bindings):
-        """Gamepad section should have an 'axes' subsection."""
-        assert "axes" in bindings["gamepad"]
         assert isinstance(bindings["gamepad"]["axes"], dict)
 
 

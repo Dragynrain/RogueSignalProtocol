@@ -1,235 +1,126 @@
 """
 Test death handling consistency across all death types.
 
-All death types (combat, virus, overheat, self_damage) should:
+Every real damage source (combat, virus, overheat, self_damage) must:
 1. Set game_over = True
-2. Delete save file
-3. Finalize session metrics with correct death_cause
+2. Delete the save file on disk
+3. Record the right death cause (and source) at the damage site
 4. Set pending_death_dialogue = True
-5. Check achievements
+5. Finalize session metrics with that cause
 
-This test ensures the centralized PlayerDeathHandler is used for all deaths.
+Each case drives the real damage code, not check_death() directly, so a
+damage site that forgets to call check_death() (and falls through to the
+turn manager's "unknown" fallback) is caught.
 """
 
-from rsp.systems.metrics import init_session_metrics
+import pytest
+
+from rsp.entities.base import EnemyState, Position
+from rsp.entities.characters import Enemy
+from rsp.systems.metrics import get_current_session, init_session_metrics
+from rsp.systems.save import SaveGameManager
+from tests.fixtures.real_game_data import create_real_enemy
 from tests.test_agent import GameTestAgent
+
+
+def _adjacent_enemy(engine, enemy):
+    """Place an enemy on the tile east of the player and make it ready to act."""
+    enemy.position = Position(engine.player.x + 1, engine.player.y)
+    assert engine.game_map.is_valid_position(enemy.position), "Test needs a floor tile east of the player"
+    enemy.state = EnemyState.HOSTILE
+    enemy.last_seen_player = engine.player.position
+    engine.enemies = [enemy]
+    return enemy
+
+
+def _combat(engine):
+    bot = _adjacent_enemy(engine, create_real_enemy("bot", Position(0, 0)))
+    engine.player.cpu = 1
+    bot.attack_player(engine.player, game_engine=engine)
+    return bot.type_data.name
+
+
+def _virus(engine):
+    engine.enemies = []
+    engine.player.temporary_effects["virus_turns"] = 5
+    engine.player.cpu = 1
+    engine.game_session.process_turn()
+    return None
+
+
+def _overheat(engine):
+    # Bump attack adds 8+ heat: 97 + 8 = 105, overheat damage 5 kills a 5 CPU player
+    enemy = _adjacent_enemy(engine, Enemy(Position(0, 0), "scanner"))
+    engine.player.heat = engine.player.max_heat - 3
+    engine.player.cpu = 5
+    engine._perform_bump_attack(enemy)
+    return None
+
+
+def _logic_bomb(engine):
+    engine.enemies = []
+    engine.player.cpu = 15
+    engine.player.inventory_manager.equipped_exploits = ["logic_bomb"]
+    engine.friendly_fire_confirmed = True
+    engine.exploit_system.execute_exploit("logic_bomb", engine.player.position)
+    return "Logic Bomb"
+
+
+def _system_crash(engine):
+    engine.enemies = []
+    engine.player.cpu = 25
+    engine.player.inventory_manager.equipped_exploits = ["system_crash"]
+    engine.system_crash_confirmed = True
+    engine.exploit_system.execute_exploit("system_crash", engine.player.position)
+    return "System Crash"
+
+
+DEATH_SOURCES = [
+    pytest.param(_combat, "combat", id="combat"),
+    pytest.param(_virus, "virus", id="virus"),
+    pytest.param(_overheat, "overheat", id="overheat"),
+    pytest.param(_logic_bomb, "self_damage", id="logic_bomb"),
+    pytest.param(_system_crash, "self_damage", id="system_crash"),
+]
 
 
 class TestDeathHandlingConsistency:
     """Test that all death types are handled consistently."""
 
-    def test_virus_death_sets_correct_death_cause(self):
-        """Virus death should set death_cause to 'virus'."""
+    @pytest.mark.parametrize("kill, expected_cause", DEATH_SOURCES)
+    def test_real_death_deletes_save_and_records_cause(self, kill, expected_cause):
+        """Each real damage source deletes the save file and records its cause."""
         agent = GameTestAgent(seed=42)
+        engine = agent.engine
+        engine.dialogue_state.close_and_clear_queue()
         init_session_metrics()
 
-        # Give player virus and reduce CPU so virus will kill them
-        agent.engine.player.temporary_effects["virus_turns"] = 5
-        agent.engine.player.cpu = 2  # Low CPU so virus damage will kill
+        assert SaveGameManager.save_game(engine)
+        assert SaveGameManager.save_exists(), "Save should exist before death"
 
-        # Process turn to trigger virus death
-        agent.engine.game_session.process_turn()
+        expected_source = kill(engine)
 
-        # Verify death was handled correctly with correct cause
-        assert agent.engine.game_over is True
-        assert agent.engine.pending_death_dialogue is True
-        assert agent.engine.death_handler.death_event is not None
-        assert agent.engine.death_handler.death_event.cause == "virus"
-
-    def test_combat_death_sets_correct_death_cause(self):
-        """Combat death should set death_cause to 'combat'."""
-        agent = GameTestAgent(seed=42)
-        init_session_metrics()
-
-        # Simulate combat damage and call death handler properly
-        # (in real gameplay, enemy attacks call check_death("combat"))
-        agent.engine.player.cpu = 0
-        agent.engine.death_handler.check_death("combat")
-
-        # Verify death was handled with correct cause
-        assert agent.engine.game_over is True
-        assert agent.engine.death_handler.death_event is not None
-        assert agent.engine.death_handler.death_event.cause == "combat"
-
-    def test_overheat_death_sets_correct_death_cause(self):
-        """Overheat death should set death_cause to 'overheat'."""
-        from rsp.entities.base import Position
-        from rsp.entities.characters import Enemy
-
-        agent = GameTestAgent(seed=42)
-        init_session_metrics()
-
-        # Set heat high so bump attack will exceed max and trigger overheat
-        # Bump attack generates 8+ heat. At 97 heat: 97 + 8 = 105 > 100
-        # Overheat damage = 105 - 100 = 5 (1:1 ratio, kills 5 CPU player)
-        agent.engine.player.heat = agent.engine.player.max_heat - 3  # 97 heat
-        agent.engine.player.cpu = 5
-
-        # Place an enemy adjacent to player for bump attack
-        enemy_pos = Position(agent.engine.player.x + 1, agent.engine.player.y)
-        if agent.engine.game_map.is_valid_position(enemy_pos):
-            enemy = Enemy(enemy_pos, "scanner")
-            agent.engine.enemies.append(enemy)
-            # Bump attack should trigger overheat damage
-            agent.engine._perform_bump_attack(enemy)
-
-        # Verify death was handled with correct cause
-        assert agent.engine.game_over is True
-        assert agent.engine.death_handler.death_event is not None
-        assert agent.engine.death_handler.death_event.cause == "overheat"
-
-    def test_self_damage_death_sets_correct_death_cause(self):
-        """Self-damage death (Logic Bomb friendly fire) should set death_cause to 'self_damage'."""
-        agent = GameTestAgent(seed=42)
-        init_session_metrics()
-
-        # Trigger death via the death handler directly with self_damage cause
-        # (in real gameplay, this is called from exploit system when Logic Bomb hits player)
-        agent.engine.player.cpu = 0
-        agent.engine.death_handler.check_death("self_damage", source="Logic Bomb")
-
-        # Verify death was handled correctly
-        assert agent.engine.game_over is True
-        assert agent.engine.death_handler.death_event is not None
-        assert agent.engine.death_handler.death_event.cause == "self_damage"
-        assert agent.engine.death_handler.death_event.source == "Logic Bomb"
-
-    def test_all_deaths_delete_save(self, tmp_path, monkeypatch):
-        """All death types should delete the save file."""
-        from rsp.systems.save import SaveGameManager
-
-        # Patch save path
-        test_save = tmp_path / "test_save.json"
-        monkeypatch.setattr(SaveGameManager, "_get_save_file_path", lambda: str(test_save))
-
-        # Create a save file
-        test_save.write_text('{"test": "data"}')
-        assert test_save.exists()
-
-        agent = GameTestAgent(seed=42)
-        init_session_metrics()
-
-        # Kill player
-        agent.engine.player.cpu = 0
-        agent.engine.game_session.process_turn()
-
-        # Save should be deleted
-        assert not test_save.exists()
+        assert engine.player.cpu <= 0, "Setup should be lethal"
+        assert engine.game_over is True
+        assert engine.pending_death_dialogue is True
+        assert not SaveGameManager.save_exists(), "Save file must be gone after death"
+        event = engine.death_handler.death_event
+        assert event is not None
+        assert event.cause == expected_cause
+        if expected_source is not None:
+            assert event.source == expected_source
 
     def test_death_metrics_finalized(self):
-        """Session metrics should be finalized on death."""
+        """Session metrics should be finalized with the death outcome."""
         agent = GameTestAgent(seed=42)
         session = init_session_metrics()
-
-        # Record some gameplay
         session.turns_taken = 50
-        session.enemies_killed["scanner"] = 5
 
-        # Kill player
-        agent.engine.player.cpu = 0
-        agent.engine.game_session.process_turn()
-
-        # Session should still have our tracked data
-        assert session.turns_taken >= 50
-        assert session.enemies_killed["scanner"] == 5
-
-
-class TestDeathCauseDetection:
-    """Test correct death cause is detected at damage sites."""
-
-    def test_virus_detected_when_virus_active(self):
-        """Death from virus damage should be classified as virus death."""
-        agent = GameTestAgent(seed=42)
-
-        # Set up virus death conditions
-        agent.engine.player.temporary_effects["virus_turns"] = 3
+        agent.engine.player.temporary_effects["virus_turns"] = 5
         agent.engine.player.cpu = 1
-
-        # Process virus damage (will kill player)
         agent.engine.game_session.process_turn()
 
-        # Should be detected as virus death
-        assert agent.engine.game_over is True
-        assert agent.engine.death_handler.death_event is not None
-        assert agent.engine.death_handler.death_event.cause == "virus"
-
-    def test_overheat_detected_from_bump_attack(self):
-        """Death from bump attack overheat should be classified as overheat."""
-        from rsp.entities.base import Position
-        from rsp.entities.characters import Enemy
-
-        agent = GameTestAgent(seed=42)
-        init_session_metrics()
-
-        # Set heat high so bump attack will exceed max and trigger overheat
-        # Bump attack generates 8+ heat. At 97 heat: 97 + 8 = 105 > 100
-        # Overheat damage = 105 - 100 = 5 (1:1 ratio, kills 5 CPU player)
-        agent.engine.player.heat = agent.engine.player.max_heat - 3  # 97 heat
-        agent.engine.player.cpu = 5
-
-        # Place an enemy adjacent to player for bump attack
-        enemy_pos = Position(agent.engine.player.x + 1, agent.engine.player.y)
-        if agent.engine.game_map.is_valid_position(enemy_pos):
-            enemy = Enemy(enemy_pos, "scanner")
-            agent.engine.enemies.append(enemy)
-            # Bump attack should trigger overheat damage
-            agent.engine._perform_bump_attack(enemy)
-
-        # Should be detected as overheat death
-        assert agent.engine.game_over is True
-        assert agent.engine.death_handler.death_event is not None
-        assert agent.engine.death_handler.death_event.cause == "overheat"
-
-    def test_self_damage_detected_via_death_handler(self):
-        """Self-damage death is now tracked via PlayerDeathHandler, not a flag."""
-        agent = GameTestAgent(seed=42)
-
-        # Self-damage death is now triggered directly at the damage source
-        # (e.g., Logic Bomb friendly fire calls death_handler.check_death("self_damage"))
-        agent.engine.player.cpu = 0
-        agent.engine.death_handler.check_death("self_damage", source="Logic Bomb")
-
-        assert agent.engine.game_over is True
-        # Death event should have correct cause
-        assert agent.engine.death_handler.death_event.cause == "self_damage"
-
-
-class TestDeathHandlerIdempotency:
-    """Test that death handler can be called multiple times safely."""
-
-    def test_death_handled_only_once(self):
-        """Death should only be processed once even if conditions persist."""
-        agent = GameTestAgent(seed=42)
-        init_session_metrics()
-
-        # Kill player
-        agent.engine.player.cpu = 0
-
-        # First turn processes death
-        agent.engine.game_session.process_turn()
-        assert agent.engine.game_over is True
-        assert agent.engine.pending_death_dialogue is True
-        assert agent.engine.death_handler.is_handled is True
-
-        # Second turn should not re-process death
-        # (the death handler is idempotent)
-        agent.engine.game_session.process_turn()
-
-        # State should remain consistent
-        assert agent.engine.game_over is True
-        assert agent.engine.death_handler.is_handled is True
-
-    def test_death_handler_reset_allows_new_game(self):
-        """Resetting the death handler should allow death handling in a new game."""
-        agent = GameTestAgent(seed=42)
-        init_session_metrics()
-
-        # Kill player
-        agent.engine.player.cpu = 0
-        agent.engine.death_handler.check_death("combat")
-        assert agent.engine.death_handler.is_handled is True
-
-        # Reset handler (simulates new game)
-        agent.engine.death_handler.reset()
-        assert agent.engine.death_handler.is_handled is False
-        assert agent.engine.death_handler.death_event is None
+        assert get_current_session() is session
+        assert session.victory is False
+        assert session.death_cause == "virus"
+        assert session.death_level == agent.engine.level

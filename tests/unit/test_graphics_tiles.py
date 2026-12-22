@@ -27,12 +27,9 @@ class TestTileManagerInitialization:
 
         tile_manager = TileManager(mock_context, settings)
 
-        assert tile_manager is not None
         assert tile_manager.context == mock_context
         assert tile_manager.settings == settings
-        assert hasattr(tile_manager, "tile_mappings")
-        assert hasattr(tile_manager, "texture_cache")
-        assert hasattr(tile_manager, "tintable_flags")
+        assert tile_manager.texture_cache == {}
 
     def test_tile_manager_loads_graphics_tiles_json(self):
         """TileManager should successfully load graphics_tiles.json configuration."""
@@ -88,17 +85,11 @@ class TestSpriteConfiguration:
         assert tile_manager.tile_mappings["player"]["file"].endswith(".png")
 
     def test_all_enemy_types_have_sprite_config(self, tile_manager):
-        """All enemy types should have sprite configurations."""
-        expected_enemies = [
-            "Scanner",
-            "Patrol",
-            "Bot",
-            "Hunter",
-            "Virus",
-            "Inhibitor",
-            "Firewall",
-            "Admin Avatar",
-        ]
+        """Every enemy in game_content.json has a sprite (glyph/graphics parity)."""
+        from rsp.core.data import GameData
+
+        expected_enemies = [enemy.name for enemy in GameData.ENEMY_TYPES.values()]
+        assert len(expected_enemies) >= 8
 
         enemies_config = tile_manager.tile_mappings.get("enemies", {})
 

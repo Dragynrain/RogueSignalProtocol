@@ -14,6 +14,7 @@ Test coverage:
 Uses the game_with_gamepad fixture from tests/conftest.py.
 """
 
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import tcod.event
@@ -25,6 +26,12 @@ from tests.integration.input_test_utils import InputTestHelper
 # Shortcuts
 CB = tcod.sdl.joystick.ControllerButton
 CA = tcod.sdl.joystick.ControllerAxis
+
+
+def _connect(input_handler, controller):
+    """Send a CONTROLLERDEVICEADDED event carrying the controller, as SDL does."""
+    event = SimpleNamespace(type="CONTROLLERDEVICEADDED", which=0, controller=controller)
+    input_handler.handle_controller_device(event)
 
 
 class TestDisconnectDuringGameplay:
@@ -169,13 +176,11 @@ class TestControllerReconnect:
         new_controller.name = "Test Controller"
         new_controller.instance_id = 0
 
-        connect_event = tcod.event.ControllerDevice(type="CONTROLLERDEVICEADDED", which=0)
+        game.message_log.messages = []
+        _connect(input_handler, new_controller)
 
-        # Need to manually add controller to test (in real game, SDL handles this)
-        # This tests that the handler's add logic works
-        input_handler.gamepad_handler.controllers.add(new_controller)
-
-        assert len(input_handler.gamepad_handler.controllers) == 1
+        assert input_handler.gamepad_handler.controllers == {new_controller}
+        assert [m.text for m in game.message_log.messages] == ["Controller connected"]
 
     def test_reconnect_different_controller(self, game_with_gamepad):
         """Reconnect different controller (different instance_id)."""
@@ -191,7 +196,7 @@ class TestControllerReconnect:
         new_controller.name = "Different Controller"
         new_controller.instance_id = 1
 
-        input_handler.gamepad_handler.controllers.add(new_controller)
+        _connect(input_handler, new_controller)
 
         assert len(input_handler.gamepad_handler.controllers) == 1
         assert new_controller in input_handler.gamepad_handler.controllers
@@ -218,31 +223,13 @@ class TestRapidConnectDisconnect:
             new_controller = Mock()
             new_controller.name = f"Controller {i}"
             new_controller.instance_id = 0
-            input_handler.gamepad_handler.controllers.add(new_controller)
+            _connect(input_handler, new_controller)
             current_controller = new_controller
 
             assert len(input_handler.gamepad_handler.controllers) == 1
 
         # Final state should be stable
         assert len(input_handler.gamepad_handler.controllers) == 1
-
-    def test_disconnect_within_100ms(self, game_with_gamepad):
-        """Disconnect within 100ms of connect - edge case."""
-        game, input_handler, controller = game_with_gamepad
-
-        # This simulates USB cable wiggle (loose connection)
-        # Controller appears, immediately disappears
-
-        # Start with controller
-        assert len(input_handler.gamepad_handler.controllers) == 1
-
-        # Disconnect
-        disconnect_event = tcod.event.ControllerDevice(type="CONTROLLERDEVICEREMOVED", which=0)
-        InputTestHelper.simulate_controller_disconnect(controller)
-        input_handler.handle_controller_device(disconnect_event)
-
-        # No crash, state consistent
-        assert len(input_handler.gamepad_handler.controllers) == 0
 
 
 class TestDisconnectDuringButtonHold:
@@ -274,7 +261,7 @@ class TestDisconnectDuringButtonHold:
         new_controller = Mock()
         new_controller.name = "Test Controller"
         new_controller.instance_id = 0
-        input_handler.gamepad_handler.controllers.add(new_controller)
+        _connect(input_handler, new_controller)
 
         # Press A button again - should work (no stuck state)
         press_event2 = tcod.event.ControllerButton(

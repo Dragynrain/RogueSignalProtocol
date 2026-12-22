@@ -1,90 +1,100 @@
 #!/usr/bin/env python3
 """
-Test to prevent Unicode characters in logging statements.
+ASCII-only logging check (CLAUDE.md: "Logging = ASCII only").
 
-Windows logging handlers silently fail when encountering Unicode characters
-that can't be encoded in CP1252, causing log messages to disappear without
-raising exceptions. This test enforces ASCII-only logging.
+Windows logging handlers can fail on characters that CP1252 cannot encode, so every
+string literal passed to a logging call must be plain ASCII. The scan parses each
+source file with `ast`, so it sees multi-line calls, every argument (not just the
+first), f-string pieces, `logger.*` / `log.*` calls and `logging.exception`.
+
+The game's MessageLog (TCOD-rendered UI text) is a separate system and may use Unicode.
 """
 
-import re
+import ast
 from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+SCAN_DIRS = [PROJECT_ROOT / "src", PROJECT_ROOT / "build"]
+LOG_METHODS = {"debug", "info", "warning", "error", "critical", "exception", "log"}
+LOGGER_NAMES = {"logging", "logger", "log", "_logger", "LOGGER"}
+
+
+def _is_logging_call(node: ast.Call) -> bool:
+    func = node.func
+    if not isinstance(func, ast.Attribute) or func.attr not in LOG_METHODS:
+        return False
+    target = func.value
+    if isinstance(target, ast.Name):
+        return target.id in LOGGER_NAMES
+    # self.logger.info(...) / logging.getLogger(__name__).info(...)
+    if isinstance(target, ast.Attribute):
+        return target.attr in LOGGER_NAMES
+    if isinstance(target, ast.Call) and isinstance(target.func, ast.Attribute):
+        return target.func.attr == "getLogger"
+    return False
+
+
+def _non_ascii_literals(node: ast.Call):
+    for arg in [*node.args, *(kw.value for kw in node.keywords)]:
+        for sub in ast.walk(arg):
+            if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                if any(ord(ch) > 127 for ch in sub.value):
+                    yield sub.value
+
+
+def find_violations(source: str, filename: str = "<string>") -> list[tuple[int, str]]:
+    """Return (line, literal) for each non-ASCII string literal inside a logging call."""
+    violations = []
+    for node in ast.walk(ast.parse(source, filename=filename)):
+        if isinstance(node, ast.Call) and _is_logging_call(node):
+            for literal in _non_ascii_literals(node):
+                violations.append((node.lineno, literal))
+    return violations
+
+
+def _source_files():
+    for directory in SCAN_DIRS:
+        for path in directory.rglob("*.py"):
+            # build/ holds PyInstaller work dirs; only scan our own scripts there
+            if directory.name == "build" and path.parent != directory:
+                continue
+            yield path
 
 
 def test_no_unicode_in_logging_statements():
-    """
-    Verify no logging statements contain ANY non-ASCII (Unicode) characters.
+    files = list(_source_files())
+    assert len(files) > 50, "scan found too few files - SCAN_DIRS out of date?"
 
-    This prevents silent logging failures on Windows where the logging
-    handler drops messages with Unicode characters it can't encode.
-    """
-    # Build regex pattern to match logging calls
-    # Matches: logging.info("..."), logging.debug(f"..."), etc.
-    # Captures everything after the opening quote/paren
-    logging_pattern = re.compile(
-        r"logging\.(debug|info|warning|error|critical)\s*\((.+)\)", re.DOTALL
+    report = []
+    for path in files:
+        for line, literal in find_violations(path.read_text(encoding="utf-8"), str(path)):
+            report.append(f"{path.relative_to(PROJECT_ROOT)}:{line}: {literal!r}")
+
+    assert (
+        not report
+    ), "Non-ASCII characters in logging calls (use [DEATH], ->, [OK] and similar):\n" + "\n".join(
+        report
     )
 
-    violations = []
 
-    # Scan all Python files in src/ directory (where actual logging happens)
-    project_root = Path(__file__).parent.parent
-    src_dir = project_root / "src"
-    for py_file in src_dir.rglob("*.py"):
-        # Skip test files that might be in src
-        if "test" in py_file.name.lower():
-            continue
-
-        try:
-            content = py_file.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            # Skip files with encoding issues
-            continue
-
-        lines = content.split("\n")
-
-        for line_num, line in enumerate(lines, 1):
-            # Check if this line contains a logging call
-            match = logging_pattern.search(line)
-            if match:
-                log_content = match.group(2)  # The message part
-
-                # Check every character in the logging message
-                for char in log_content:
-                    # Check if character is non-ASCII (ord > 127)
-                    if ord(char) > 127:
-                        violations.append(
-                            {
-                                "file": py_file.name,
-                                "line": line_num,
-                                "char": char,
-                                "ord": ord(char),
-                                "content": line.strip(),
-                            }
-                        )
-                        break  # Only report first Unicode char per line
-
-    # Report violations
-    if violations:
-        error_msg = "\n\nNon-ASCII (Unicode) characters found in logging statements:\n"
-        error_msg += "=" * 80 + "\n"
-        error_msg += "Windows logging handlers SILENTLY FAIL on Unicode characters!\n"
-        error_msg += "This causes log messages to disappear without errors.\n"
-        error_msg += "=" * 80 + "\n\n"
-
-        for v in violations:
-            error_msg += f"{v['file']}:{v['line']}\n"
-            error_msg += f"  Character: '{v['char']}' (Unicode {v['ord']})\n"
-            error_msg += f"  Line: {v['content']}\n\n"
-
-        error_msg += "Fix: Replace Unicode with ASCII equivalents:\n"
-        error_msg += "  ✓/✗ → [MATCH]/[MISMATCH] or OK/FAIL\n"
-        error_msg += "  →/← → -> or <-\n"
-        error_msg += "  💀 → [DEATH]\n"
-        error_msg += "  ⚠️ → [WARNING]\n"
-        error_msg += "  Any non-ASCII → ASCII equivalent\n"
-
-        assert False, error_msg
+def test_detector_catches_every_call_shape():
+    """The scanner itself must flag each form that the older regex checks missed."""
+    arrow = "→"
+    source = f"""
+logging.info(
+    f"moved {arrow} there"
+)
+logging.warning("ok %s", "{arrow}")
+logger.info("x {arrow}")
+logging.exception("x {arrow}")
+logging.info(f"x={{a!r}} " f"{arrow}")
+self.logger.error("x {arrow}")
+logging.getLogger(__name__).debug("x {arrow}")
+message_log.add_message("UI text may use {arrow}")
+print("{arrow}")
+"""
+    lines = sorted({line for line, _ in find_violations(source)})
+    assert lines == [2, 5, 6, 7, 8, 9, 10]
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@ from rsp.systems.achievements import (
     CROWD_CONTROL_AOE_THRESHOLD,
     EFFICIENT_KILLER_TURNS_THRESHOLD,
     ENEMY_DATABASE_UNIQUE_THRESHOLD,
+    EXPLOITS_PER_RUN,
     EXPLORER_NODES_THRESHOLD,
     LEGENDARY_VICTORIES_THRESHOLD,
     MASSACRE_KILLS_THRESHOLD,
@@ -20,7 +21,6 @@ from rsp.systems.achievements import (
     SILENT_ASSASSIN_STREAK_THRESHOLD,
     SURVIVOR_TURNS_THRESHOLD,
     TOTAL_CODE_HACK_TYPES,
-    TOTAL_EXPLOITS,
     VETERAN_GAMES_THRESHOLD,
     AchievementManager,
 )
@@ -121,7 +121,7 @@ class TestMasteryAchievementProgress:
         sample_session.unique_exploits_used_this_run = {"code_injection", "system_hop", "decoy"}
 
         progress = AchievementManager.get_achievement_progress("master_hacker", sample_session)
-        assert progress == (3, TOTAL_EXPLOITS)
+        assert progress == (3, EXPLOITS_PER_RUN)
 
     def test_code_collector_progress(self, fresh_achievements, sample_session):
         """Code collector progress shows unique code hacks vs total types."""

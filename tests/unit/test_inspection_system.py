@@ -976,3 +976,109 @@ class TestInfoPanelColorCoding:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+class TestDamagePreviewMatchesCombat:
+    """The look-mode damage preview must predict the damage combat actually deals."""
+
+    @staticmethod
+    def _preview_remaining(game, enemy):
+        preview = EntityInspector._calculate_damage_preview(game, enemy)
+        result = preview.split("-> ")[-1]
+        return 0 if result == "ELIMINATED" else int(result.split("/")[0])
+
+    @staticmethod
+    def _actual_remaining(game, enemy, exploit_key):
+        from rsp.core.data import GameData
+        from rsp.entities.characters import Enemy
+
+        twin = Enemy(Position(enemy.x, enemy.y), enemy.type)
+        twin.cpu = enemy.cpu
+        damage = game.exploit_system._calculate_exploit_damage(
+            GameData.EXPLOITS[exploit_key].damage
+        )
+        twin.take_damage(damage)
+        return max(0, twin.cpu)
+
+    @pytest.mark.parametrize("enemy_type", ["scanner", "admin"])
+    @pytest.mark.parametrize("from_blind_spot", [False, True], ids=["open", "blind_spot"])
+    def test_preview_equals_real_damage(self, basic_game_engine, enemy_type, from_blind_spot):
+        from rsp.entities.characters import Enemy
+
+        game = basic_game_engine
+        game.targeting_mode = True
+        game.targeting_exploit = "code_injection"
+        pos = (game.player.x, game.player.y)
+        if from_blind_spot:
+            game.game_map.blind_spots.add(pos)
+        else:
+            game.game_map.blind_spots.discard(pos)
+        enemy = Enemy(Position(game.player.x + 2, game.player.y), enemy_type)
+
+        assert self._preview_remaining(game, enemy) == self._actual_remaining(
+            game, enemy, "code_injection"
+        )
+
+    def test_preview_follows_config_and_content_values(self, basic_game_engine, monkeypatch):
+        """The preview reads the same shadow bonus and resistance values as real combat."""
+        import dataclasses
+
+        from rsp.core.config import GameConfig
+        from rsp.entities.characters import Enemy
+
+        real_get = GameConfig._get_required
+
+        def get_required(key):
+            return 7 if key == "balance.shadow_damage_bonus" else real_get(key)
+
+        monkeypatch.setattr(GameConfig, "_get_required", staticmethod(get_required))
+        game = basic_game_engine
+        game.targeting_mode = True
+        game.targeting_exploit = "code_injection"
+        game.game_map.blind_spots.add((game.player.x, game.player.y))
+        enemy = Enemy(Position(game.player.x + 2, game.player.y), "admin")
+        enemy.type_data = dataclasses.replace(
+            enemy.type_data, damage_resistance_percent=20, damage_resistance_min=1
+        )
+
+        preview = EntityInspector._calculate_damage_preview(game, enemy)
+
+        assert "+7" in preview
+        assert "(-20%)" in preview
+        twin = Enemy(Position(enemy.x, enemy.y), "admin")
+        twin.type_data = enemy.type_data
+        twin.cpu = enemy.cpu
+        from rsp.core.data import GameData
+
+        twin.take_damage(
+            game.exploit_system._calculate_exploit_damage(
+                GameData.EXPLOITS["code_injection"].damage
+            )
+        )
+        assert self._preview_remaining(game, enemy) == max(0, twin.cpu)
+
+    def test_non_damaging_exploit_has_no_preview(self, basic_game_engine):
+        from rsp.entities.characters import Enemy
+
+        game = basic_game_engine
+        game.targeting_mode = True
+        game.targeting_exploit = "threat_scan"
+        enemy = Enemy(Position(game.player.x + 2, game.player.y), "scanner")
+
+        assert EntityInspector._calculate_damage_preview(game, enemy) is None
+
+
+def test_inspect_permanent_upgrade_tile(basic_game_engine):
+    from rsp.core.data import GameUpgrades
+
+    game = basic_game_engine
+    key, upgrade = next(iter(GameUpgrades.UPGRADES.items()))
+    pos = Position(game.player.x + 1, game.player.y)
+    game.game_map.code_hacks.pop((pos.x, pos.y), None)
+    game.game_map.exploit_pickups.pop((pos.x, pos.y), None)
+    game.game_map.permanent_upgrades[(pos.x, pos.y)] = key
+
+    info = EntityInspector._inspect_items(game, pos)
+
+    assert info["name"] == upgrade.name
+    assert f"+{upgrade.bonus_amount} {upgrade.stat_type.upper()}" in info["details"]

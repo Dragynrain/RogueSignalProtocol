@@ -5,6 +5,9 @@ Tests Phase 4-5 features: T-junctions, landmark rooms, objective-oriented placem
 """
 
 
+import random
+from unittest.mock import patch
+
 import pytest
 
 from rsp.core.config import GameConfig
@@ -19,6 +22,11 @@ class TestPhase4AdvancedFeatures:
         """Set up test environment."""
         self.game_map = GameMap(GameConfig.MAP_WIDTH, GameConfig.MAP_HEIGHT)
         self.level_generator = LevelGenerator(self.game_map)
+
+    def _fill_walls(self):
+        for x in range(GameConfig.MAP_WIDTH):
+            for y in range(GameConfig.MAP_HEIGHT):
+                self.game_map.walls.add((x, y))
 
     def test_find_corridor_intersections(self):
         """Test finding corridor intersection points."""
@@ -35,112 +43,87 @@ class TestPhase4AdvancedFeatures:
         assert (20, 20) in intersections
 
     def test_expand_intersection_into_junction(self):
-        """Test expanding intersection into junction room."""
-        # Clear area
-        for x in range(15, 26):
-            for y in range(15, 26):
-                if (x, y) in self.game_map.walls:
-                    self.game_map.walls.remove((x, y))
+        """A 3x3 junction is carved from solid wall and gets a shadow in each corner."""
+        self._fill_walls()
+        self.level_generator.corridor_generator.expand_intersection_into_junction((20, 20), 3)
 
-        # Fill with walls for controlled test
-        for x in range(GameConfig.MAP_WIDTH):
-            for y in range(GameConfig.MAP_HEIGHT):
-                if not (15 <= x <= 25 and 15 <= y <= 25):
-                    self.game_map.walls.add((x, y))
-
-        center = (20, 20)
-        self.level_generator.corridor_tiles.add(center)
-
-        # Expand into 3x3 junction
-        self.level_generator.corridor_generator.expand_intersection_into_junction(center, 3)
-
-        # Verify junction area is carved
         for jx in range(19, 22):
             for jy in range(19, 22):
                 assert (jx, jy) not in self.game_map.walls
-
-        # Verify at least some shadows placed in corners
-        # (Shadows are only placed if the corners are in corridor_tiles)
-        corner_shadows = sum(
-            1
-            for corner in [(19, 19), (21, 19), (19, 21), (21, 21)]
-            if corner in self.game_map.blind_spots
-        )
-        # Since we didn't add all corners to corridor_tiles, may not get all 4 shadows
-        # Just verify the method ran without error
-        assert corner_shadows >= 0  # Should not crash
-
-    def test_create_corridor_intersections(self):
-        """Test full corridor intersection creation."""
-        # Generate a level
-        self.level_generator.generate_level(1, 77777)
-
-        # Should complete without errors
-        assert self.game_map.gateway is not None
+                assert (jx, jy) in self.level_generator.corridor_tiles
+        corners = {(19, 19), (21, 19), (19, 21), (21, 21)}
+        assert self.game_map.blind_spots == corners
+        assert (18, 20) in self.game_map.walls  # nothing outside the junction
 
     def test_create_landmark_rooms(self):
-        """Test landmark room creation."""
-        # Generate some base rooms first
-        self.level_generator.generate_level(1, 12345)
-        rooms = self.level_generator.last_generated_rooms
+        """Seed 0 with five corner rooms builds a maze and a server core."""
+        self._fill_walls()
+        w, h = GameConfig.MAP_WIDTH, GameConfig.MAP_HEIGHT
+        rooms = [(2, 2, 8, 8), (w - 10, 2, 6, 6), (2, h - 10, 6, 6), (w - 10, h - 10, 6, 6)]
+        rooms.append((w // 2 - 3, 2, 6, 4))
+        random.seed(0)
 
-        # Create landmark rooms
         landmark_rooms = self.level_generator.advanced_generator.create_landmark_rooms(1, rooms)
 
-        # Should create 1-2 landmarks or 0 if not enough rooms
-        assert 0 <= len(landmark_rooms) <= 2
-
-        # Each landmark should have required fields
+        assert [lm["type"] for lm in landmark_rooms] == ["maze", "server_core"]
         for landmark in landmark_rooms:
-            assert "type" in landmark
-            assert "room" in landmark
-            assert "position" in landmark
-            assert "description" in landmark
+            assert {"type", "room", "position", "description"} <= set(landmark)
+
+    def test_no_landmarks_with_fewer_than_five_rooms(self):
+        rooms = [(2, 2, 8, 8)]
+        assert self.level_generator.advanced_generator.create_landmark_rooms(1, rooms) == []
 
     def test_create_server_core_landmark(self):
-        """Test server core landmark creation."""
-        # Generate base rooms
-        self.level_generator.generate_level(1, 11111)
-        rooms = self.level_generator.last_generated_rooms
+        """The server core is carved at the map centre when the space is free."""
+        self._fill_walls()
+        landmark = self.level_generator.advanced_generator.create_server_core_landmark([], 1)
 
-        # Try to create server core
-        landmark = self.level_generator.advanced_generator.create_server_core_landmark(rooms, 1)
+        assert landmark is not None
+        assert landmark["type"] == "server_core"
+        cx, cy = GameConfig.MAP_WIDTH // 2, GameConfig.MAP_HEIGHT // 2
+        assert landmark["position"] == (cx, cy)
+        assert landmark["room"] == (cx - 5, cy - 5, 10, 10)
 
-        # May or may not succeed depending on room placement
-        if landmark:
-            assert landmark["type"] == "server_core"
-            assert "position" in landmark
-            x, y = landmark["position"]
-            assert 0 <= x < GameConfig.MAP_WIDTH
-            assert 0 <= y < GameConfig.MAP_HEIGHT
+    def test_server_core_refuses_an_occupied_centre(self):
+        cx, cy = GameConfig.MAP_WIDTH // 2, GameConfig.MAP_HEIGHT // 2
+        taken = [(cx - 2, cy - 2, 4, 4)]
+        assert self.level_generator.advanced_generator.create_server_core_landmark(taken, 1) is None
 
     def test_create_vault_landmark(self):
-        """Test vault landmark creation."""
-        # Generate base rooms
+        """A vault is built beside an edge room (seed 22222 has one)."""
         self.level_generator.generate_level(1, 22222)
         rooms = self.level_generator.last_generated_rooms
 
-        # Try to create vault
         landmark = self.level_generator.advanced_generator.create_vault_landmark(rooms)
 
-        # May or may not succeed
-        if landmark:
-            assert landmark["type"] == "vault"
-            assert "position" in landmark
+        assert landmark is not None
+        assert landmark["type"] == "vault"
+        vx, vy, vw, vh = landmark["room"]
+        assert (vw, vh) == (4, 4)
+        assert landmark["position"] not in self.game_map.walls
+
+    def test_vault_needs_an_edge_room(self):
+        cx, cy = GameConfig.MAP_WIDTH // 2, GameConfig.MAP_HEIGHT // 2
+        assert (
+            self.level_generator.advanced_generator.create_vault_landmark([(cx, cy, 4, 4)]) is None
+        )
 
     def test_create_arena_landmark(self):
-        """Test arena landmark creation."""
-        # Generate base rooms
-        self.level_generator.generate_level(1, 33333)
-        rooms = self.level_generator.last_generated_rooms
+        """On an empty map the arena is a carved 14x14 room."""
+        self._fill_walls()
+        landmark = self.level_generator.advanced_generator.create_arena_landmark([])
 
-        # Try to create arena
-        landmark = self.level_generator.advanced_generator.create_arena_landmark(rooms)
-
-        # May or may not succeed
-        if landmark:
-            assert landmark["type"] == "arena"
-            assert "position" in landmark
+        assert landmark is not None
+        assert landmark["type"] == "arena"
+        x, y, w, h = landmark["room"]
+        assert (w, h) == (14, 14)
+        floor = sum(
+            1
+            for ax in range(x, x + w)
+            for ay in range(y, y + h)
+            if (ax, ay) not in self.game_map.walls
+        )
+        assert floor > 14 * 14 * 0.7  # open room, a little cover
 
     def test_get_high_traffic_positions(self):
         """Test identification of high-traffic positions."""
@@ -216,45 +199,13 @@ class TestPhase4AdvancedFeatures:
             assert node not in self.game_map.walls
 
     def test_landmark_rooms_stored_correctly(self):
-        """Test that landmark rooms are stored for later use."""
-        # Generate a level
-        self.level_generator.generate_level(1, 99999)
+        """Full generation keeps its landmarks for item placement (seed 6 makes some)."""
+        self.level_generator.generate_level(1, 6)
 
-        # Check if landmark rooms were stored
-        if hasattr(self.level_generator, "_landmark_rooms"):
-            landmark_rooms = self.level_generator._landmark_rooms
-            assert isinstance(landmark_rooms, list)
-
-            # Each landmark should be a dict
-            for landmark in landmark_rooms:
-                assert isinstance(landmark, dict)
-
-    def test_phase4_full_integration(self):
-        """Test full Phase 4 integration with all features."""
-        # Generate multiple levels to test different scenarios
-        for seed in [111111, 222222, 333333]:
-            self.level_generator._clear_level_data()
-            self.level_generator.generate_level(1, seed)
-
-            # Verify basic level structure
-            assert len(self.game_map.walls) > 0
-            assert self.game_map.gateway is not None
-
-            # Gateway should be on floor
-            gateway_pos = (self.game_map.gateway.x, self.game_map.gateway.y)
-            assert gateway_pos not in self.game_map.walls
-
-            # Should have floor tiles
-            floor_count = sum(
-                1
-                for x in range(GameConfig.MAP_WIDTH)
-                for y in range(GameConfig.MAP_HEIGHT)
-                if (x, y) not in self.game_map.walls
-            )
-            assert floor_count > 50
-
-            # Should have special nodes
-            assert len(self.game_map.cooling_nodes) > 0
+        landmark_rooms = self.level_generator._landmark_rooms
+        assert landmark_rooms
+        for landmark in landmark_rooms:
+            assert {"type", "room", "position", "description"} <= set(landmark)
 
     def test_phase4_deterministic(self):
         """Test that Phase 4 features maintain deterministic generation."""
@@ -281,53 +232,6 @@ class TestPhase4AdvancedFeatures:
         assert first_cooling == second_cooling
         assert first_gateway == second_gateway
 
-    def test_cross_shaped_rooms_exist(self):
-        """Verify cross-shaped rooms can be generated (Phase 2 feature)."""
-        # Fill map with walls
-        for x in range(GameConfig.MAP_WIDTH):
-            for y in range(GameConfig.MAP_HEIGHT):
-                self.game_map.walls.add((x, y))
-
-        # Create a cross-shaped room
-        room = (20, 20, 9, 9)
-        self.level_generator.room_generator.carve_cross_room(room)
-
-        # Verify center column is carved
-        center_x = 20 + 9 // 2
-        for y in range(20, 29):
-            assert (center_x, y) not in self.game_map.walls
-
-        # Verify center row is carved
-        center_y = 20 + 9 // 2
-        for x in range(20, 29):
-            assert (x, center_y) not in self.game_map.walls
-
-    def test_circular_rooms_exist(self):
-        """Verify circular rooms can be generated (Phase 2 feature)."""
-        # Fill map with walls
-        for x in range(GameConfig.MAP_WIDTH):
-            for y in range(GameConfig.MAP_HEIGHT):
-                self.game_map.walls.add((x, y))
-
-        # Create a circular room
-        room = (20, 20, 8, 8)
-        self.level_generator.room_generator.carve_circular_room(room)
-
-        # Verify center is carved
-        center_x, center_y = 20 + 4, 20 + 4
-        assert (center_x, center_y) not in self.game_map.walls
-
-        # Count carved tiles - should be less than rectangular but more than half
-        carved_tiles = 0
-        for x in range(20, 28):
-            for y in range(20, 28):
-                if (x, y) not in self.game_map.walls:
-                    carved_tiles += 1
-
-        full_room_size = 8 * 8
-        assert carved_tiles < full_room_size
-        assert carved_tiles > full_room_size * 0.5
-
 
 class TestPhase5PolishFeatures:
     """Test Phase 5 polish features: curved corridors, defensive positions, item clustering, choke points, zones."""
@@ -336,6 +240,11 @@ class TestPhase5PolishFeatures:
         """Set up test environment."""
         self.game_map = GameMap(GameConfig.MAP_WIDTH, GameConfig.MAP_HEIGHT)
         self.level_generator = LevelGenerator(self.game_map)
+
+    def _fill_walls(self):
+        for x in range(GameConfig.MAP_WIDTH):
+            for y in range(GameConfig.MAP_HEIGHT):
+                self.game_map.walls.add((x, y))
 
     def test_bresenham_line_algorithm(self):
         """Test Bresenham's line algorithm produces correct line points."""
@@ -376,24 +285,25 @@ class TestPhase5PolishFeatures:
         assert len(self.level_generator.corridor_tiles) > 0
 
     def test_defensive_positions_created(self):
-        """Test that defensive positions combine cover and shadows."""
-        # Generate a level to have some rooms
-        self.level_generator.generate_level(1, 12345)
+        """Corner cover: walls on the L and a shadow in its corner."""
+        self._fill_walls()
+        self.level_generator.room_generator.carve_rectangular_room((15, 15, 10, 10))
 
-        # Create a large room for testing
-        test_room = (15, 15, 10, 10)
-        self.level_generator.room_generator.carve_rectangular_room(test_room)
-
-        initial_walls = len(self.game_map.walls)
-        initial_shadows = len(self.game_map.blind_spots)
-
-        # Create a defensive position
         self.level_generator.tactical_generator.create_corner_cover_position(17, 17)
 
-        # Should have added some walls (cover) and possibly shadows
-        # Note: Shadow creation depends on room layout and may not always increase count
-        assert len(self.game_map.walls) >= initial_walls
-        assert len(self.game_map.blind_spots) >= initial_shadows
+        assert {(17, 17), (18, 17), (17, 18)} <= self.game_map.walls
+        assert (18, 18) in self.game_map.blind_spots
+        assert (18, 18) not in self.game_map.walls
+
+    def test_corner_cover_keeps_corridors_clear(self):
+        self._fill_walls()
+        self.level_generator.room_generator.carve_rectangular_room((15, 15, 10, 10))
+        self.level_generator.corridor_tiles.add((18, 17))
+
+        self.level_generator.tactical_generator.create_corner_cover_position(17, 17)
+
+        assert (18, 17) not in self.game_map.walls
+        assert (17, 17) in self.game_map.walls
 
     def test_loot_rooms_identified(self):
         """Test that loot rooms are correctly identified and stored."""
@@ -408,27 +318,75 @@ class TestPhase5PolishFeatures:
         if len(self.level_generator.last_generated_rooms) > 5:
             assert len(self.game_map.loot_room_positions) > 0
 
-    def test_choke_points_narrow_corridors(self):
-        """Test that choke points can narrow corridors."""
-        # Create a wide corridor
-        for x in range(GameConfig.MAP_WIDTH):
-            for y in range(GameConfig.MAP_HEIGHT):
-                self.game_map.walls.add((x, y))
-
-        # Create a 3-wide horizontal corridor
-        for x in range(10, 20):
-            for y in range(24, 27):
+    def _carve_corridor(self, xs, ys):
+        self._fill_walls()
+        for x in xs:
+            for y in ys:
                 self.game_map.walls.discard((x, y))
                 self.level_generator.corridor_tiles.add((x, y))
 
-        initial_corridor_count = len(self.level_generator.corridor_tiles)
+    def test_choke_points_narrow_corridors(self):
+        """Narrowing a 3-wide horizontal corridor walls in its side tiles."""
+        self._carve_corridor(range(10, 20), range(24, 27))
 
-        # Narrow the corridor at a position
         self.level_generator.tactical_generator.narrow_corridor_at_position((15, 25))
 
-        # Should have fewer corridor tiles (some converted to walls)
-        # Note: May not always narrow if corridor is already narrow
-        assert len(self.level_generator.corridor_tiles) <= initial_corridor_count
+        assert {(15, 24), (15, 26)} <= self.game_map.walls
+        assert (15, 25) not in self.game_map.walls
+        assert (15, 24) not in self.level_generator.corridor_tiles
+
+    def test_choke_point_narrows_vertical_corridor(self):
+        self._carve_corridor(range(24, 27), range(10, 20))
+
+        self.level_generator.tactical_generator.narrow_corridor_at_position((25, 15))
+
+        assert {(24, 15), (26, 15)} <= self.game_map.walls
+        assert (25, 15) not in self.game_map.walls
+
+    def test_choke_point_narrows_two_wide_corridor_to_one(self):
+        self._carve_corridor(range(10, 20), range(24, 26))
+
+        self.level_generator.tactical_generator.narrow_corridor_at_position((15, 24))
+
+        assert (15, 25) in self.game_map.walls
+        assert (15, 24) not in self.game_map.walls
+
+    def test_choke_point_leaves_one_wide_corridor_alone(self):
+        self._carve_corridor(range(10, 20), [25])
+        walls_before = set(self.game_map.walls)
+
+        self.level_generator.tactical_generator.narrow_corridor_at_position((15, 25))
+
+        assert self.game_map.walls == walls_before
+
+    def test_choke_point_does_not_wall_tile_with_floor_behind_it(self):
+        """A side tile with open floor behind it may be a doorway, so it stays open."""
+        self._carve_corridor(range(10, 20), range(24, 27))
+        self.game_map.walls.discard((15, 27))  # opening below the corridor
+
+        self.level_generator.tactical_generator.narrow_corridor_at_position((15, 25))
+
+        assert (15, 26) not in self.game_map.walls
+        assert (15, 24) in self.game_map.walls
+
+    def test_generated_levels_contain_choke_points(self):
+        """With the config's choke_point_count above 0, real levels get narrowed corridors."""
+        from rsp.level.tactical import TacticalGenerator
+
+        calls = []
+        original = TacticalGenerator.narrow_corridor_at_position
+
+        def recording(self, position):
+            walls_before = len(self.game_map.walls)
+            original(self, position)
+            calls.append(len(self.game_map.walls) - walls_before)
+
+        with patch.object(TacticalGenerator, "narrow_corridor_at_position", recording):
+            for seed in range(10):
+                self.level_generator.generate_level(1, seed)
+
+        assert calls, "create_choke_points never ran"
+        assert sum(calls) > 0, "no choke point added a wall in 10 levels"
 
     def test_map_zones_created(self):
         """Test that map zones are created with correct structure."""
@@ -445,39 +403,19 @@ class TestPhase5PolishFeatures:
             assert zone["type"] in ["linear", "open", "mixed"]
 
     def test_zone_assignment_for_rooms(self):
-        """Test that rooms are correctly assigned to zones."""
-        zones = self.level_generator.advanced_generator.create_map_zones()
+        """A room belongs to the zone holding its centre row."""
+        zones = [
+            {"type": "linear", "bounds": (0, 0, GameConfig.MAP_WIDTH, 10)},
+            {"type": "open", "bounds": (0, 10, GameConfig.MAP_WIDTH, 20)},
+            {"type": "mixed", "bounds": (0, 20, GameConfig.MAP_WIDTH, 30)},
+        ]
+        get_zone = self.level_generator.advanced_generator.get_zone_for_room
 
-        # Test room in different areas
-        top_room = (10, 5, 5, 5)
-        middle_room = (10, 25, 5, 5)
-        bottom_room = (10, 45, 5, 5)
-
-        top_zone = self.level_generator.advanced_generator.get_zone_for_room(top_room, zones)
-        middle_zone = self.level_generator.advanced_generator.get_zone_for_room(middle_room, zones)
-        bottom_zone = self.level_generator.advanced_generator.get_zone_for_room(bottom_room, zones)
-
-        # Should all return valid zone types
-        assert top_zone in ["linear", "open", "mixed"]
-        assert middle_zone in ["linear", "open", "mixed"]
-        assert bottom_zone in ["linear", "open", "mixed"]
-
-    def test_full_phase5_level_generation(self):
-        """Integration test: Generate a complete level with all Phase 5 features."""
-        self.level_generator.generate_level(1, 99999)
-
-        # Verify basic structure
-        assert len(self.game_map.walls) > 0
-        assert self.game_map.gateway is not None
-
-        # Verify Phase 5 features are present
-        assert hasattr(self.game_map, "loot_room_positions")
-        # _room_zones is set during generation but may be cleared after
-        # Just verify basic structure is valid
-
-        # Verify level is playable (gateway not on wall, etc.)
-        gateway_pos = (self.game_map.gateway.x, self.game_map.gateway.y)
-        assert gateway_pos not in self.game_map.walls
+        assert get_zone((10, 2, 5, 5), zones) == "linear"  # centre y 4
+        assert get_zone((10, 8, 5, 4), zones) == "open"  # centre y 10, boundary
+        assert get_zone((10, 22, 5, 5), zones) == "mixed"
+        assert get_zone((10, 40, 5, 5), zones) == "linear"  # past every zone: first one
+        assert get_zone((10, 40, 5, 5), []) == "open"
 
     def test_corridor_width_variation_phase5(self):
         """Test that curved corridors respect width parameter."""

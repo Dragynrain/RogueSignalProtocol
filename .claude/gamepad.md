@@ -38,12 +38,12 @@ Timings: `game_rules.json` `input.button_repeat_initial_delay`, `input.button_re
 - Gameplay movement waits `GameConfig.ANALOG_SETTLING_PERIOD` for the stick to settle, then, if `settings.gamepad_direction_locking` is on, locks the direction until the stick is released.
 - Menu stick movement (`get_left_stick_movement_menu()` / `get_right_stick_movement_menu()`) is 4-way with time-based repeat.
 
-## In-game polling (`main()` in `src/rsp/core/loop.py`)
+## In-game polling (`_poll_gameplay_gamepad()` in `src/rsp/core/loop.py`)
 
-Each frame, even with no new events, the loop polls `input_handler.gamepad_handler.analog_handler`. `settings.gamepad_swap_sticks` swaps which stick does what.
+Each frame, even with no new events, `main()` calls `_poll_gameplay_gamepad(game, input_handler)`, which polls `input_handler.gamepad_handler.analog_handler` and returns the action to run. It returns None when the gamepad is disabled in settings (stick values are stored even then). `settings.gamepad_swap_sticks` swaps which stick does what. Menus use `_poll_menu_gamepad(current_menu, settings)` from `handle_menu_navigation()`, which takes the repeat context from `current_menu.get_context()`. Tests: `tests/integration/test_loop_gamepad_polling.py`.
 
 1. **Gameplay movement** when none of `show_inventory`, `look_mode`, `targeting_mode`, `show_achievements`, `show_ascension`, `show_help` is set: `get_left_stick_movement_gameplay(game.turn)` (right stick if swapped), converted with `gamepad_handler._delta_to_movement_action(dx, dy)`.
-2. **Modal scrolling** when `show_achievements`, `show_ascension` or `show_help`: `get_left_stick_movement_menu()` (right if swapped). Achievements change `scroll_offset` on the UI renderer's `_achievements_menu`; help calls `_previous_page()` / `_next_page()` on `renderer._get_or_create_help_menu()` when those methods exist. Inventory is not here: it is handled by events in `InventoryInputHandler` to avoid double moves.
+2. **Modal scrolling** when `show_achievements`, `show_ascension` or `show_help`: `get_left_stick_movement_menu()` (right if swapped). Achievements change `scroll_offset` on the UI renderer's `_achievements_menu`; help calls `navigate_left()` / `navigate_right()` on `renderer._get_or_create_help_menu()` (both help menus have them). Inventory is not here: it is handled by events in `InventoryInputHandler` to avoid double moves.
 3. **Look / targeting cursor**: `get_right_stick_movement()` (left if swapped), converted with `_delta_to_movement_action`.
 
 Any resulting action goes through `input_handler._execute_action(action)`.

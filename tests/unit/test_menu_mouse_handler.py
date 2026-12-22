@@ -8,6 +8,7 @@ and edge cases.
 
 from unittest.mock import Mock
 
+import pytest
 import tcod.event
 
 from rsp.utils.mouse import MenuMouseHandler
@@ -268,111 +269,25 @@ class TestMouseButtonChecks:
 
 
 class TestIsInRect:
-    """Test is_in_rect() method for rectangular region checking."""
+    """is_in_rect(x, y, rect_x, rect_y, w, h): left/top edges inclusive, right/bottom exclusive."""
 
-    def test_is_in_rect_center(self):
-        """Coordinate in center of rectangle."""
-        # Rectangle at (10, 10) with size 20x10
-        result = MenuMouseHandler.is_in_rect(20, 15, 10, 10, 20, 10)
-
-        assert result is True
-
-    def test_is_in_rect_top_left_corner(self):
-        """Coordinate at top-left corner (inclusive)."""
-        result = MenuMouseHandler.is_in_rect(10, 10, 10, 10, 20, 10)
-
-        assert result is True
-
-    def test_is_in_rect_bottom_right_edge_exclusive(self):
-        """Coordinate at bottom-right edge (exclusive)."""
-        # Rectangle (10, 10) size 20x10 means right edge is x=30, bottom is y=20
-        # x=30 and y=20 should be OUTSIDE (exclusive)
-        result = MenuMouseHandler.is_in_rect(30, 20, 10, 10, 20, 10)
-
-        assert result is False
-
-    def test_is_in_rect_just_inside_bottom_right(self):
-        """Coordinate just inside bottom-right corner."""
-        # Last valid coordinate inside rectangle
-        result = MenuMouseHandler.is_in_rect(29, 19, 10, 10, 20, 10)
-
-        assert result is True
-
-    def test_is_in_rect_left_edge(self):
-        """Coordinate on left edge (inclusive)."""
-        result = MenuMouseHandler.is_in_rect(10, 15, 10, 10, 20, 10)
-
-        assert result is True
-
-    def test_is_in_rect_right_edge(self):
-        """Coordinate on right edge (exclusive)."""
-        result = MenuMouseHandler.is_in_rect(30, 15, 10, 10, 20, 10)
-
-        assert result is False
-
-    def test_is_in_rect_top_edge(self):
-        """Coordinate on top edge (inclusive)."""
-        result = MenuMouseHandler.is_in_rect(20, 10, 10, 10, 20, 10)
-
-        assert result is True
-
-    def test_is_in_rect_bottom_edge(self):
-        """Coordinate on bottom edge (exclusive)."""
-        result = MenuMouseHandler.is_in_rect(20, 20, 10, 10, 20, 10)
-
-        assert result is False
-
-    def test_is_in_rect_outside_left(self):
-        """Coordinate outside rectangle to the left."""
-        result = MenuMouseHandler.is_in_rect(9, 15, 10, 10, 20, 10)
-
-        assert result is False
-
-    def test_is_in_rect_outside_above(self):
-        """Coordinate outside rectangle above."""
-        result = MenuMouseHandler.is_in_rect(20, 9, 10, 10, 20, 10)
-
-        assert result is False
-
-    def test_is_in_rect_single_tile(self):
-        """Rectangle of size 1x1."""
-        # Only coordinate (5, 5) should be inside
-        assert MenuMouseHandler.is_in_rect(5, 5, 5, 5, 1, 1) is True
-        assert MenuMouseHandler.is_in_rect(6, 5, 5, 5, 1, 1) is False
-        assert MenuMouseHandler.is_in_rect(5, 6, 5, 5, 1, 1) is False
-
-    def test_is_in_rect_menu_button_scenario(self):
-        """Real-world scenario: checking if mouse is over a menu button."""
-        # Button at (30, 20) with text "Start Game" (10 chars wide, 1 tall)
-        button_x, button_y = 30, 20
-        button_width, button_height = 10, 1
-
-        # Mouse over button
-        assert (
-            MenuMouseHandler.is_in_rect(35, 20, button_x, button_y, button_width, button_height)
-            is True
-        )
-
-        # Mouse just left of button
-        assert (
-            MenuMouseHandler.is_in_rect(29, 20, button_x, button_y, button_width, button_height)
-            is False
-        )
-
-        # Mouse just right of button
-        assert (
-            MenuMouseHandler.is_in_rect(40, 20, button_x, button_y, button_width, button_height)
-            is False
-        )
-
-        # Mouse above button
-        assert (
-            MenuMouseHandler.is_in_rect(35, 19, button_x, button_y, button_width, button_height)
-            is False
-        )
-
-        # Mouse below button
-        assert (
-            MenuMouseHandler.is_in_rect(35, 21, button_x, button_y, button_width, button_height)
-            is False
-        )
+    @pytest.mark.parametrize(
+        "x,y,rect,expected",
+        [
+            pytest.param(20, 15, (10, 10, 20, 10), True, id="center"),
+            pytest.param(10, 10, (10, 10, 20, 10), True, id="top_left_corner"),
+            pytest.param(29, 19, (10, 10, 20, 10), True, id="last_cell_inside"),
+            pytest.param(30, 20, (10, 10, 20, 10), False, id="bottom_right_exclusive"),
+            pytest.param(10, 15, (10, 10, 20, 10), True, id="left_edge"),
+            pytest.param(30, 15, (10, 10, 20, 10), False, id="right_edge"),
+            pytest.param(20, 10, (10, 10, 20, 10), True, id="top_edge"),
+            pytest.param(20, 20, (10, 10, 20, 10), False, id="bottom_edge"),
+            pytest.param(9, 15, (10, 10, 20, 10), False, id="outside_left"),
+            pytest.param(20, 9, (10, 10, 20, 10), False, id="outside_above"),
+            pytest.param(5, 5, (5, 5, 1, 1), True, id="single_tile"),
+            pytest.param(6, 5, (5, 5, 1, 1), False, id="single_tile_right"),
+            pytest.param(5, 6, (5, 5, 1, 1), False, id="single_tile_below"),
+        ],
+    )
+    def test_is_in_rect(self, x, y, rect, expected):
+        assert MenuMouseHandler.is_in_rect(x, y, *rect) is expected

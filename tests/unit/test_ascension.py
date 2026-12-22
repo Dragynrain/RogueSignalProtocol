@@ -841,5 +841,18 @@ class TestStoryFragmentAscensionBonus:
         assert thresholds[20] == 0.7  # A20: 70%
 
 
+def test_max_ascension_level_comes_from_game_rules():
+    import json
+
+    from rsp.systems.ascension import get_max_ascension_level, unlock_next_ascension
+
+    with open("game_rules.json", encoding="utf-8") as f:
+        configured = json.load(f)["ascension"]["max_level"]
+    assert get_max_ascension_level() == configured
+    assert (
+        unlock_next_ascension(current_level=configured, highest_unlocked=configured) == configured
+    )
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

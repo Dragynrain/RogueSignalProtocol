@@ -8,6 +8,7 @@ Tests pathfinding, FOV, and map generation.
 
 import os
 import sys
+from collections import deque
 
 import numpy as np
 import pytest
@@ -68,8 +69,6 @@ class ExplorationAgent:
             "tiles_explored": 0,
             "tiles_visible": 0,
             "got_stuck": False,
-            "exploration_percentage": 0.0,
-            "path_found": True,
         }
 
         last_position = None
@@ -138,67 +137,61 @@ class ExplorationAgent:
         # Calculate stats
         stats["tiles_explored"] = len(self.visited_tiles)
         stats["tiles_visible"] = len(self.agent.engine.visible_tiles)
-
-        # Estimate total walkable tiles (rough approximation)
-        # In a typical roguelike, about 30-40% of tiles are walkable
-        total_tiles = 80 * 50
-        estimated_walkable = total_tiles * 0.35
-        stats["exploration_percentage"] = (len(self.visited_tiles) / estimated_walkable) * 100
-
         return stats
 
 
+def reachable_from(game_map, start):
+    """Walkable tiles connected to start (8-way), from the map's walkability grid."""
+    walkable = game_map.get_walkability_map()  # indexed [y, x]
+    height, width = walkable.shape
+    seen = {start}
+    queue = deque([start])
+    while queue:
+        x, y = queue.popleft()
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                nx, ny = x + dx, y + dy
+                if 0 <= nx < width and 0 <= ny < height and (nx, ny) not in seen:
+                    if walkable[ny, nx]:
+                        seen.add((nx, ny))
+                        queue.append((nx, ny))
+    return seen
+
+
 class TestExplorationAgent:
-    """Tests using goal-oriented exploration agents."""
+    """Goal-oriented exploration of level 1 with enemies removed.
 
-    def test_explore_level_1(self):
-        """Agent should be able to explore a significant portion of level 1."""
-        agent = GameTestAgent(seed=42)
+    Enemies are cleared so the run measures pathfinding, map connectivity and
+    FOV exploration. With enemies present the agent walks into them and dies
+    after about 100-180 turns, which says nothing about exploration.
+    """
+
+    MAX_TURNS = 200
+
+    @pytest.mark.parametrize("seed", [1, 100, 300])
+    def test_agent_explores_reachable_map_without_getting_stuck(self, seed):
+        agent = GameTestAgent(seed=seed)
+        agent.engine.enemy_manager.enemies.clear()
+        spawn = (agent.player.x, agent.player.y)
+        reachable = reachable_from(agent.game_map, spawn)
+        gateway = (agent.game_map.gateway.x, agent.game_map.gateway.y)
+        assert gateway in reachable, f"seed {seed}: gateway not reachable from spawn"
+
         explorer = ExplorationAgent(agent)
+        stats = explorer.explore_map(max_turns=self.MAX_TURNS)
 
-        stats = explorer.explore_map(max_turns=300)
-
-        print("\n=== Exploration Stats ===")
-        print(f"Turns taken: {stats['turns_taken']}")
-        print(f"Tiles explored: {stats['tiles_explored']}")
-        print(f"Estimated coverage: {stats['exploration_percentage']:.1f}%")
-        print(f"Got stuck: {stats['got_stuck']}")
-
-        # Agent should explore at least 50 tiles without getting stuck
-        assert (
-            stats["tiles_explored"] >= 50
-        ), f"Only explored {stats['tiles_explored']} tiles - pathfinding issue?"
-        assert not stats["got_stuck"], "Agent got stuck - pathfinding failure"
-
-    def test_exploration_across_seeds(self):
-        """Test exploration on different random seeds."""
-        results = []
-
-        for seed in [1, 42, 100, 200, 300]:
-            agent = GameTestAgent(seed=seed)
-            explorer = ExplorationAgent(agent)
-            stats = explorer.explore_map(max_turns=200)
-
-            results.append(
-                {"seed": seed, "explored": stats["tiles_explored"], "stuck": stats["got_stuck"]}
-            )
-
-        print("\n=== Multi-Seed Exploration ===")
-        for result in results:
-            print(
-                f"Seed {result['seed']}: {result['explored']} tiles explored "
-                f"(Stuck: {result['stuck']})"
-            )
-
-        # No seed should get the agent stuck
-        stuck_seeds = [r["seed"] for r in results if r["stuck"]]
-        assert len(stuck_seeds) == 0, f"Agent got stuck on seeds: {stuck_seeds}"
-
-        # All seeds should allow some exploration
-        min_explored = min(r["explored"] for r in results)
-        assert (
-            min_explored >= 30
-        ), f"Minimum exploration was only {min_explored} tiles - possible map generation issue"
+        assert not agent.engine.game_over, f"seed {seed}: player died with no enemies"
+        assert not stats["got_stuck"], f"seed {seed}: agent stuck at {agent.player.position}"
+        assert stats["turns_taken"] == self.MAX_TURNS, f"seed {seed}: ran out of targets early"
+        # The agent steps onto a new tile on most turns (about 0.9 per turn measured)
+        assert stats["tiles_explored"] >= self.MAX_TURNS * 0.75, stats
+        # Every visited tile is a real floor tile connected to spawn
+        assert explorer.visited_tiles <= reachable
+        # FOV marked a large share of the reachable floor as explored
+        explored_floor = reachable & set(agent.game_map.explored_tiles)
+        assert len(explored_floor) >= 0.5 * len(
+            reachable
+        ), f"seed {seed}: explored {len(explored_floor)} of {len(reachable)} reachable tiles"
 
 
 if __name__ == "__main__":

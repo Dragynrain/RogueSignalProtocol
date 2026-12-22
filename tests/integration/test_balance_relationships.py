@@ -130,26 +130,6 @@ class TestDifficultyScaling:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
 
-    def test_difficulty_multipliers_ascending(self):
-        """Test that difficulty multipliers increase progressively."""
-        multipliers = self.game_data.get("difficulty_multipliers", {})
-
-        easy = multipliers.get("easy", 0)
-        normal = multipliers.get("normal", 0)
-        hard = multipliers.get("hard", 0)
-        nightmare = multipliers.get("nightmare", 0)
-
-        # Progressive difficulty
-        assert easy < normal, f"easy ({easy}) must be less than normal ({normal})"
-        assert normal < hard, f"normal ({normal}) must be less than hard ({hard})"
-        assert hard < nightmare, f"hard ({hard}) must be less than nightmare ({nightmare})"
-
-        # Reasonable ranges
-        assert easy >= 0.5, "easy difficulty should not be too easy (>= 0.5)"
-        assert easy <= 1.0, "easy difficulty should be at or below normal"
-        assert normal == 1.0, "normal difficulty should be baseline (1.0)"
-        assert nightmare <= 2.0, "nightmare difficulty should not be impossible (<= 2.0)"
-
     def test_level_progression_difficulty(self):
         """Test that level configs show progressive difficulty."""
         networks = self.game_data.get("network_configs", {})

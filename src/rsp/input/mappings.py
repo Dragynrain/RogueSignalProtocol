@@ -424,6 +424,9 @@ class InputMapper:
             logging.error(f"{error_msg}: {e}")
             raise
 
+        # Fail fast on any unknown name: a typo would otherwise drop the binding silently
+        errors: list[str] = []
+
         # Load keyboard bindings
         keyboard_data = data.get("keyboard", {})
         for key_name, action_name in keyboard_data.items():
@@ -439,9 +442,9 @@ class InputMapper:
                 self._default_keyboard_map[binding] = action
             else:
                 if keysym is None:
-                    logging.warning(f"Unknown key name in JSON: {key_name}")
+                    errors.append(f"unknown key name {key_name}")
                 if action is None:
-                    logging.warning(f"Unknown action name in JSON: {action_name}")
+                    errors.append(f"unknown action name {action_name}")
 
         # Load gamepad button bindings
         gamepad_data = data.get("gamepad", {})
@@ -449,7 +452,7 @@ class InputMapper:
         for context_name, buttons in buttons_data.items():
             context = _CONTEXT_NAME_TO_VALUE.get(context_name)
             if context is None:
-                logging.warning(f"Unknown context name in JSON: {context_name}")
+                errors.append(f"unknown context name {context_name}")
                 continue
             for button_name, action_name in buttons.items():
                 button = _BUTTON_NAME_TO_VALUE.get(button_name)
@@ -458,16 +461,16 @@ class InputMapper:
                     self._default_gamepad_button_map[(button, context)] = action
                 else:
                     if button is None:
-                        logging.warning(f"Unknown button name in JSON: {button_name}")
+                        errors.append(f"unknown button name {button_name}")
                     if action is None:
-                        logging.warning(f"Unknown action name in JSON: {action_name}")
+                        errors.append(f"unknown action name {action_name}")
 
         # Load gamepad axis bindings
         axes_data = gamepad_data.get("axes", {})
         for context_name, axes in axes_data.items():
             context = _CONTEXT_NAME_TO_VALUE.get(context_name)
             if context is None:
-                logging.warning(f"Unknown context name in JSON: {context_name}")
+                errors.append(f"unknown context name {context_name}")
                 continue
             for axis_name, action_name in axes.items():
                 axis = _AXIS_NAME_TO_VALUE.get(axis_name)
@@ -476,9 +479,14 @@ class InputMapper:
                     self._default_gamepad_axis_map[(axis, context)] = action
                 else:
                     if axis is None:
-                        logging.warning(f"Unknown axis name in JSON: {axis_name}")
+                        errors.append(f"unknown axis name {axis_name}")
                     if action is None:
-                        logging.warning(f"Unknown action name in JSON: {action_name}")
+                        errors.append(f"unknown action name {action_name}")
+
+        if errors:
+            error_msg = f"CRITICAL CONFIG ERROR in {DEFAULT_BINDINGS_PATH}: " + "; ".join(errors)
+            logging.error(error_msg)
+            raise ValueError(error_msg)
 
         logging.info(f"Loaded defaults from {DEFAULT_BINDINGS_PATH}")
 
@@ -992,6 +1000,13 @@ class InputMapper:
 
         if button_name in name_to_button:
             return name_to_button[button_name]
+
+        # Buttons without a short name are saved as "Btn<value>" by button_to_display_name
+        if button_name.startswith("Btn") and button_name[3:].isdigit():
+            try:
+                return CB(int(button_name[3:]))
+            except ValueError:
+                pass
 
         logging.warning(f"Unknown button name: {button_name}")
         return None

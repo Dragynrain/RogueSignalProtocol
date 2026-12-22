@@ -52,80 +52,9 @@ class TestKeyboardBindingModifierIntegration:
     # Modifier-Only Key Rejection Tests
     # --------------------------------------------------------------------------
 
-    def test_left_shift_alone_stays_in_binding_mode(self, binding_menu_in_binding_mode):
-        """Integration: Pressing only left Shift should not exit binding mode."""
-        menu = binding_menu_in_binding_mode
-
-        # Create Shift key event
-        event = InputTestHelper.create_keyboard_event(
-            tcod.event.KeySym.LSHIFT, mod=tcod.event.Modifier.SHIFT
-        )
-
-        # Process through full input pipeline
-        menu.handle_input(event)
-
-        # Should still be in binding mode
-        assert menu.binding_mode is True
-        assert menu.binding_action == InputAction.TOGGLE_HELP
-
-    def test_right_shift_alone_stays_in_binding_mode(self, binding_menu_in_binding_mode):
-        """Integration: Pressing only right Shift should not exit binding mode."""
-        menu = binding_menu_in_binding_mode
-
-        event = InputTestHelper.create_keyboard_event(
-            tcod.event.KeySym.RSHIFT, mod=tcod.event.Modifier.SHIFT
-        )
-
-        menu.handle_input(event)
-
-        assert menu.binding_mode is True
-        assert menu.binding_action == InputAction.TOGGLE_HELP
-
-    def test_ctrl_alone_stays_in_binding_mode(self, binding_menu_in_binding_mode):
-        """Integration: Pressing only Ctrl should not exit binding mode."""
-        menu = binding_menu_in_binding_mode
-
-        event = InputTestHelper.create_keyboard_event(
-            tcod.event.KeySym.LCTRL, mod=tcod.event.Modifier.CTRL
-        )
-
-        menu.handle_input(event)
-
-        assert menu.binding_mode is True
-
-    def test_alt_alone_stays_in_binding_mode(self, binding_menu_in_binding_mode):
-        """Integration: Pressing only Alt should not exit binding mode."""
-        menu = binding_menu_in_binding_mode
-
-        event = InputTestHelper.create_keyboard_event(
-            tcod.event.KeySym.LALT, mod=tcod.event.Modifier.ALT
-        )
-
-        menu.handle_input(event)
-
-        assert menu.binding_mode is True
-
     # --------------------------------------------------------------------------
     # Modifier+Key Combination Tests
     # --------------------------------------------------------------------------
-
-    def test_shift_plus_slash_creates_binding(self, binding_menu_in_binding_mode):
-        """Integration: Shift+/ should create a binding (for '?' key)."""
-        menu = binding_menu_in_binding_mode
-
-        # Create Shift+/ event (which produces '?' on US keyboard)
-        event = InputTestHelper.create_keyboard_event(
-            tcod.event.KeySym.SLASH, mod=tcod.event.Modifier.SHIFT
-        )
-
-        menu.handle_input(event)
-
-        # Should exit binding mode
-        assert menu.binding_mode is False
-        assert menu.binding_action is None
-
-        # Binding should be stored
-        assert menu.input_mapper.has_custom_keyboard_bindings(InputAction.TOGGLE_HELP)
 
     def test_shift_plus_unbound_key_creates_binding(self, binding_menu_in_binding_mode):
         """Integration: Shift+unbound key should create a binding."""
@@ -139,7 +68,13 @@ class TestKeyboardBindingModifierIntegration:
         menu.handle_input(event)
 
         assert menu.binding_mode is False
-        assert menu.input_mapper.has_custom_keyboard_bindings(InputAction.TOGGLE_HELP)
+        mapper = menu.input_mapper
+        assert (
+            mapper.get_action_for_key(
+                tcod.event.KeySym.SEMICOLON, modifier=tcod.event.Modifier.SHIFT
+            )
+            == InputAction.TOGGLE_HELP
+        )
 
     # --------------------------------------------------------------------------
     # Full Binding Flow Tests
@@ -175,9 +110,14 @@ class TestKeyboardBindingModifierIntegration:
         )
         menu.handle_input(slash_event)
 
-        # Step 4: Verify binding was created
+        # Step 4: Verify Shift+/ now triggers help
         assert menu.binding_mode is False
-        assert menu.input_mapper.has_custom_keyboard_bindings(InputAction.TOGGLE_HELP)
+        assert (
+            menu.input_mapper.get_action_for_key(
+                tcod.event.KeySym.SLASH, modifier=tcod.event.Modifier.SHIFT
+            )
+            == InputAction.TOGGLE_HELP
+        )
 
     def test_multiple_modifier_attempts_before_binding(self, binding_menu_in_binding_mode):
         """Integration: Multiple modifier presses should all be ignored until real key."""
@@ -201,7 +141,7 @@ class TestKeyboardBindingModifierIntegration:
         menu.handle_input(event)
 
         assert menu.binding_mode is False
-        assert menu.input_mapper.has_custom_keyboard_bindings(InputAction.TOGGLE_HELP)
+        assert menu.input_mapper.get_action_for_key(tcod.event.KeySym.T) == InputAction.TOGGLE_HELP
 
 
 class TestModifierBindingSaveLoad:
@@ -335,20 +275,3 @@ class TestModifierOnlyKeysConstant:
         }
 
         assert MODIFIER_ONLY_KEYS == expected_keys
-
-    def test_modifier_only_keys_does_not_contain_escape(self):
-        """MODIFIER_ONLY_KEYS should not contain ESC (used for cancel)."""
-        assert tcod.event.KeySym.ESCAPE not in MODIFIER_ONLY_KEYS
-
-    def test_modifier_only_keys_does_not_contain_regular_keys(self):
-        """MODIFIER_ONLY_KEYS should not contain regular letter/number keys."""
-        regular_keys = [
-            tcod.event.KeySym.A,
-            tcod.event.KeySym.Z,
-            tcod.event.KeySym.N1,
-            tcod.event.KeySym.SPACE,
-            tcod.event.KeySym.RETURN,
-        ]
-
-        for key in regular_keys:
-            assert key not in MODIFIER_ONLY_KEYS

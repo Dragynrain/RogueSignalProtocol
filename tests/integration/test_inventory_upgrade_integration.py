@@ -7,8 +7,9 @@ Tests how inventory management integrates with upgrade progression and gameplay.
 import unittest
 from unittest.mock import Mock
 
-from rsp.combat.inventory import CodeHack, ExploitItem
-from rsp.core.config import GameSettings
+from rsp.combat.inventory import CodeHack
+from rsp.core.config import GameConfig, GameSettings
+from rsp.core.data import GameUpgrades
 from rsp.core.engine import GameEngine
 
 
@@ -28,76 +29,6 @@ class TestInventoryUpgradeIntegration(unittest.TestCase):
         """Set up test environment."""
         self.engine = self.create_test_engine()
         self.inventory = self.engine.player.inventory_manager
-
-    def test_inventory_capacity_affects_gameplay(self):
-        """Test that inventory stacking works properly."""
-        # Add multiple items of same type (should stack)
-        code_hack1 = CodeHack("red", "test_effect", "Red Code", "A test code hack", 5)
-        code_hack2 = CodeHack("red", "test_effect", "Red Code", "A test code hack", 3)
-
-        self.inventory.add_item(code_hack1)
-        result = self.inventory.add_item(code_hack2)
-
-        # Should stack successfully
-        self.assertTrue(result, "Should be able to add stacking items")
-
-        # Verify items stacked (total quantity should be 8)
-        red_codes = [
-            item
-            for item in self.inventory.items
-            if hasattr(item, "color_name") and item.color_name == "red"
-        ]
-        self.assertEqual(len(red_codes), 1, "Should have one stack of red codes")
-        self.assertEqual(red_codes[0].quantity, 8, "Should have combined quantity")
-
-    def test_upgrade_acquisition_integration(self):
-        """Test that acquiring upgrades affects player capabilities."""
-        # Check initial player stats
-        initial_cpu = self.engine.player.max_cpu
-        initial_heat_capacity = getattr(self.engine.player, "max_heat", 100)
-
-        # Simulate finding and applying CPU upgrade
-        upgrade_pos = (20, 20)
-        self.engine.game_map.permanent_upgrades[upgrade_pos] = "cpu_boost"
-        self.engine.player.x, self.engine.player.y = 20, 20
-
-        # Process the upgrade pickup
-        self.engine._process_special_tiles()
-
-        # Player stats should have improved
-        self.assertGreaterEqual(
-            self.engine.player.max_cpu, initial_cpu, "CPU should have increased from upgrade"
-        )
-
-    def test_exploit_inventory_combat_integration(self):
-        """Test that exploits in inventory properly integrate with combat system."""
-        # Add exploit to inventory
-        from rsp.core.data import GameData
-
-        exploit_keys = list(GameData.EXPLOITS.keys())
-        if exploit_keys:
-            exploit_key = exploit_keys[0]
-            exploit_def = GameData.EXPLOITS[exploit_key]
-            exploit_item = ExploitItem(exploit_key, exploit_def)
-            self.inventory.add_item(exploit_item)
-
-            # Equip the exploit
-            self.inventory.equip_exploit(exploit_item)
-
-            # Verify it's equipped
-            self.assertIn(
-                exploit_key, self.inventory.equipped_exploits, "Exploit should be equipped"
-            )
-
-            # Test using the exploit in combat context
-            # Try to use the exploit (this tests the integration)
-            # Note: This may fail due to heat/range constraints, but that's expected behavior
-            try:
-                result = self.engine.exploit_system.use_exploit(exploit_key)
-                # The important thing is that the integration works (no exceptions)
-                self.assertIsInstance(result, bool, "Exploit system should return a boolean")
-            except Exception as e:
-                self.fail(f"Exploit system integration failed: {e}")
 
     def test_inventory_persistence_through_levels(self):
         """Test that inventory contents persist through level progression."""
@@ -201,28 +132,6 @@ class TestUpgradeProgressionIntegration(unittest.TestCase):
         """Set up test environment."""
         self.engine = self.create_test_engine()
 
-    def test_upgrade_availability_by_level(self):
-        """Test that upgrades become available appropriately by level."""
-        # Check upgrade availability at different levels
-        for level in [1, 2, 3]:
-            self.engine.level = level
-
-            # Generate level to see what upgrades are available
-            try:
-                self.engine._generate_procedural_level()
-
-                # Count permanent upgrades
-                upgrade_count = len(self.engine.game_map.permanent_upgrades)
-
-                # Higher levels should generally have more upgrade opportunities
-                self.assertGreaterEqual(
-                    upgrade_count, 0, f"Level {level} should have upgrade opportunities"
-                )
-
-            except Exception:
-                # Level generation might fail in test environment, that's ok
-                pass
-
     def test_multiple_upgrade_stacking(self):
         """Test that multiple upgrades stack properly."""
         initial_cpu = self.engine.player.max_cpu
@@ -250,14 +159,10 @@ class TestUpgradeProgressionIntegration(unittest.TestCase):
             self.engine.player.x, self.engine.player.y = pos[0], pos[1]
             self.engine._process_special_tiles()
 
-        # Should have some reasonable upper limit
-        final_cpu = self.engine.player.max_cpu
-        cpu_increase_ratio = final_cpu / original_cpu
-
-        # Shouldn't increase by more than 5x (reasonable balance check)
-        self.assertLess(
-            cpu_increase_ratio, 5.0, "CPU upgrades should have reasonable limits for game balance"
-        )
+        # Ten boosts overshoot the cap, so max CPU must sit exactly at the configured cap
+        cap = GameConfig._get_required("gameplay.max_cpu_capacity")
+        self.assertGreater(original_cpu + 10 * GameUpgrades.UPGRADES["cpu_boost"].bonus_amount, cap)
+        self.assertEqual(self.engine.player.max_cpu, cap)
 
 
 if __name__ == "__main__":

@@ -208,14 +208,15 @@ class TestRenderCharSafe:
 
     def test_console_error_fallback(self):
         """Test that console errors are caught and fallback is used."""
-        self.mock_console.print.side_effect = Exception("TCOD Error")
+        self.mock_console.print.side_effect = [Exception("TCOD Error"), None]
 
         # Should not raise - should catch and use fallback
         render_char_safe(self.mock_console, 5, 10, "@", fg=(255, 0, 0))
 
-        # Should have attempted the fallback with '?' character
-        # First call fails with '@', second call is fallback with '?'
-        assert self.mock_console.print.call_count >= 1
+        # First call fails with '@', second call is the '?' fallback at the same cell
+        assert self.mock_console.print.call_count == 2
+        fallback_args = self.mock_console.print.call_args_list[1].args
+        assert fallback_args == (5, 10, "?")
 
 
 class TestWindowManager:
@@ -236,12 +237,14 @@ class TestWindowManager:
         dims1 = self.window_manager.get_window_pixel_dimensions()
         assert dims1 == (1920, 1080)
 
-        # Second immediate call should use cache
+        # The window is resized, but an immediate second call still returns the cached size
+        self.mock_window.size = (1280, 720)
         dims2 = self.window_manager.get_window_pixel_dimensions()
         assert dims2 == (1920, 1080)
 
-        # Should only have accessed window.size once due to caching
-        assert self.mock_window.size == (1920, 1080)  # Verify it was accessed
+        # Once the cache expires the new size is read
+        self.window_manager._last_check_time -= 1.0
+        assert self.window_manager.get_window_pixel_dimensions() == (1280, 720)
 
     def test_window_dimensions_fallback(self):
         """Test fallback when SDL window is not available."""
@@ -268,53 +271,34 @@ class TestWindowManager:
         assert y == (800 - height) // 2
 
 
-class TestMessageLogIntegration:
-    """Test integration between MessageLog and UI systems."""
+class TestMessageLogRendering:
+    """The rendered log keeps the newest lines when it overflows."""
 
-    def test_message_color_consistency(self):
-        """Test that message colors are consistent with UI expectations."""
+    def test_overflow_shows_newest_messages(self):
+        import types
+
+        import tcod.console
+
+        from rsp.core.config import GameConfig
+        from rsp.ui.message_log import MessageLogRenderer
+
+        log_height = GameConfig.PANEL_Y() - (GameConfig.LOG_START_Y() + 2)
         log = MessageLog()
-        with patch.object(DataLoader, "load_config") as mock_config:
-            mock_config.return_value = {
-                "message_types": {
-                    "patterns": {"error": ["error", "failure"], "success": ["success", "complete"]}
-                },
-                "colors": {
-                    "message_log": {
-                        "error": [255, 0, 0],
-                        "success": [0, 255, 0],
-                        "default": [144, 238, 144],
-                    }
-                },
-            }
+        count = log_height + 5
+        for i in range(count):
+            log.add_message(f"msg {i:02d}")
+        console = tcod.console.Console(GameConfig.SCREEN_WIDTH, GameConfig.SCREEN_HEIGHT)
 
-            log.add_message("System error detected")
-            log.add_message("Operation completed successfully")
+        MessageLogRenderer().render_system_log(console, types.SimpleNamespace(message_log=log))
 
-            # Colors should be valid RGB tuples that render_char_safe can use
-            for message in log.messages:
-                assert isinstance(message.color, tuple)
-                assert len(message.color) == 3
-                assert all(0 <= c <= 255 for c in message.color)
-
-    def test_message_log_ui_rendering_compatibility(self):
-        """Test that MessageLog output is compatible with UI rendering."""
-        log = MessageLog()
-        mock_console = MagicMock()
-
-        # Add various message types
-        log.add_message("Normal message")
-        log.add_message("Warning message", color=(255, 255, 0))
-
-        # Test that all messages can be rendered without errors
-        for i, message in enumerate(log.get_recent_messages(10)):
-            # This should not raise any exceptions
-            render_char_safe(
-                mock_console, 0, i, message.text[0] if message.text else " ", fg=message.color
-            )
-
-        # Verify render_char_safe was called for each message
-        assert mock_console.print.call_count == len(log.messages)
+        x0 = GameConfig.GAME_AREA_WIDTH() + 1
+        rows = [
+            "".join(chr(c) for c in console.ch[y, x0:]).strip()
+            for y in range(GameConfig.LOG_START_Y() + 2, GameConfig.PANEL_Y())
+        ]
+        assert rows[-1] == f"msg {count - 1:02d}"  # newest at the bottom
+        assert rows[0] == f"msg {count - log_height:02d}"  # oldest visible line
+        assert "msg 00" not in rows
 
 
 if __name__ == "__main__":

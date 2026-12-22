@@ -81,12 +81,28 @@ class VersionBumper:
 
             if content != original:
                 file_path.write_text(content, encoding=encoding)
+            else:
+                # The old version string is not in this file, so it was left unchanged.
+                # Report it: a silent skip leaves the file on a stale version.
+                self.errors.append(
+                    f"No old version string found in {rel_path} (looked for '{patterns[0][0]}'), file not updated"
+                )
 
             return total_count
 
         except Exception as e:
             self.errors.append(f"Error processing {rel_path}: {e}")
             return 0
+
+    def packaging_version(self) -> str | None:
+        """Version in packaging/linux/PKGBUILD (pkgver=...), or None if not found."""
+        import re
+
+        pkgbuild = self.project_root / "packaging/linux/PKGBUILD"
+        if not pkgbuild.exists():
+            return None
+        match = re.search(r"^pkgver=(\S+)$", pkgbuild.read_text(encoding="utf-8"), re.M)
+        return match.group(1) if match else None
 
     def bump(self, old_ver: str, new_ver: str, build_type: str) -> bool:
         """Perform version bump across static files."""
@@ -121,12 +137,17 @@ class VersionBumper:
             [(f"**Current Version:** {old['full']}", f"**Current Version:** {new['full']}")],
         )
 
+        # Linux packaging tracks the last published release, which can lag behind
+        # game_rules.json, so its old version is read from PKGBUILD itself.
+        pkg_old = self.packaging_version() or old["underscore"]
+        pkg_old_tag = pkg_old.replace("_", "-")
+
         # Linux packaging - PKGBUILD
         self.replace_in_file(
             "packaging/linux/PKGBUILD",
             [
-                (f"pkgver={old['underscore']}", f"pkgver={new['underscore']}"),
-                (f"_vertag={old['hyphen']}", f"_vertag={new['hyphen']}"),
+                (f"pkgver={pkg_old}", f"pkgver={new['underscore']}"),
+                (f"_vertag={pkg_old_tag}", f"_vertag={new['hyphen']}"),
             ],
         )
 
@@ -134,15 +155,15 @@ class VersionBumper:
         self.replace_in_file(
             "packaging/linux/.SRCINFO",
             [
-                (f"pkgver = {old['underscore']}", f"pkgver = {new['underscore']}"),
-                (old["hyphen"], new["hyphen"]),
+                (f"pkgver = {pkg_old}", f"pkgver = {new['underscore']}"),
+                (pkg_old_tag, new["hyphen"]),
             ],
         )
 
         # Linux packaging - AppImageBuilder.yml
         self.replace_in_file(
             "packaging/linux/AppImageBuilder.yml",
-            [(f"version: {old['hyphen']}", f"version: {new['hyphen']}")],
+            [(f"version: {pkg_old_tag}", f"version: {new['hyphen']}")],
         )
 
         # Linux packaging - metainfo.xml (add new release entry)

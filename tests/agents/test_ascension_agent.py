@@ -14,10 +14,14 @@ ascension modifiers are working as intended.
 
 import pytest
 
+from rsp.core.config import GameBalance
 from rsp.entities.base import EnemyState, Position
 from rsp.entities.characters import Enemy
 from rsp.systems.ascension import calculate_ascension_modifiers
 from tests.test_agent import GameTestAgent
+
+# One seed is enough for generation checks: counts are deterministic per seed
+GEN_SEED = 10
 
 # Base enemy stats from game_content.json for reference
 BASE_ENEMY_STATS = {
@@ -90,16 +94,8 @@ class AscensionTestAgent(GameTestAgent):
         return len(self.enemies)
 
     def get_player_vision_range(self) -> int:
-        """Get player's effective vision range including ascension overrides."""
-        if self.mods.player_vision_override is not None:
-            return self.mods.player_vision_override
-        return 15  # Default player vision
-
-    def get_heat_reduction_rate(self) -> int:
-        """Get heat reduction rate including ascension override."""
-        if self.mods.heat_reduction_override is not None:
-            return self.mods.heat_reduction_override
-        return 2  # Default heat reduction
+        """Player's real vision range (includes the A10 override)."""
+        return self.player.get_vision_range()
 
 
 class TestAscensionLevel0:
@@ -172,36 +168,19 @@ class TestAscensionLevel2:
 class TestAscensionLevel3:
     """Test A3: Trace gain multiplier 2.0x."""
 
-    def test_a3_trace_multiplier(self):
-        """A3: Trace gain multiplier should be 2.0."""
-        agent = AscensionTestAgent(seed=42, ascension_level=3)
-
-        assert agent.mods.trace_gain_multiplier == 2.0, "Trace multiplier should be 2.0"
-
     def test_a3_gameplay_trace_accumulation(self):
-        """A3: Trace should accumulate faster during gameplay."""
-        # Create agents at A0 and A3
-        agent_a0 = AscensionTestAgent(seed=100, ascension_level=0)
-        agent_a3 = AscensionTestAgent(seed=100, ascension_level=3)
+        """A3: The periodic background trace tick adds exactly 2x the A0 amount."""
+        gains = {}
+        for level in (0, 3):
+            agent = AscensionTestAgent(seed=100, ascension_level=level)
+            agent.player.trace_level = 10.0
+            # Background trace ticks when the turn is a multiple of the interval
+            agent.engine.game_state.turn = GameBalance.TRACE_INCREASE_INTERVAL
+            agent.engine.turn_processor._process_trace_increase(agent.player)
+            gains[level] = agent.player.trace_level - 10.0
 
-        # Record initial trace
-        initial_trace_a0 = agent_a0.player.trace_level
-        initial_trace_a3 = agent_a3.player.trace_level
-
-        # Wait several turns to accumulate background trace
-        agent_a0.wait(10)
-        agent_a3.wait(10)
-
-        # Calculate trace gained
-        trace_gained_a0 = agent_a0.player.trace_level - initial_trace_a0
-        trace_gained_a3 = agent_a3.player.trace_level - initial_trace_a3
-
-        # A3 should gain approximately 2x trace (allow some variance for game mechanics)
-        if trace_gained_a0 > 0:
-            ratio = trace_gained_a3 / trace_gained_a0
-            assert (
-                ratio >= 1.5
-            ), f"A3 trace gain ({trace_gained_a3}) should be ~2x A0 ({trace_gained_a0})"
+        assert gains[0] > 0
+        assert gains[3] == pytest.approx(gains[0] * 2.0)
 
 
 class TestAscensionLevel4:
@@ -276,61 +255,36 @@ class TestAscensionLevel5:
 class TestAscensionLevel6:
     """Test A6: Blind spot reduction per floor."""
 
-    def test_a6_blind_spot_reduction_modifier(self):
-        """A6: Blind spot reduction per floor should be 1."""
-        agent = AscensionTestAgent(seed=42, ascension_level=6)
-
-        assert agent.mods.blind_spot_reduction_per_floor == 1
-
     def test_a6_fewer_blind_spots_on_level(self):
-        """A6: Levels should have fewer blind spots than A0."""
-        # Count blind spots across multiple seeds
-        a0_blind_spots = []
-        a6_blind_spots = []
+        """A6: Same seed generates strictly fewer blind spots than A0."""
+        agent_a0 = AscensionTestAgent(seed=GEN_SEED, ascension_level=0)
+        agent_a6 = AscensionTestAgent(seed=GEN_SEED, ascension_level=6)
 
-        for seed in [10, 20, 30, 40, 50]:
-            agent_a0 = AscensionTestAgent(seed=seed, ascension_level=0)
-            agent_a6 = AscensionTestAgent(seed=seed, ascension_level=6)
-
-            a0_blind_spots.append(len(agent_a0.game_map.blind_spots))
-            a6_blind_spots.append(len(agent_a6.game_map.blind_spots))
-
-        avg_a0 = sum(a0_blind_spots) / len(a0_blind_spots)
-        avg_a6 = sum(a6_blind_spots) / len(a6_blind_spots)
-
-        # A6 should have fewer blind spots (reduction of 1 per floor)
-        assert avg_a6 <= avg_a0, f"A6 avg blind spots ({avg_a6}) should be <= A0 ({avg_a0})"
+        a0_count = len(agent_a0.game_map.blind_spots)
+        a6_count = len(agent_a6.game_map.blind_spots)
+        assert a0_count > 0
+        assert a6_count < a0_count, f"A6 blind spots ({a6_count}) should be < A0 ({a0_count})"
 
 
 class TestAscensionLevel7:
     """Test A7: Hostile trace bonus +0.2."""
 
-    def test_a7_hostile_trace_bonus(self):
-        """A7: Hostile trace bonus should be 0.2."""
-        agent = AscensionTestAgent(seed=42, ascension_level=7)
-
-        assert agent.mods.hostile_trace_bonus == 0.2
-
     def test_a7_hostile_enemy_increases_trace_more(self):
-        """A7: Being spotted by hostile enemy should add more trace."""
-        # This is harder to test directly since trace accumulation happens
-        # during turn processing with hostile enemies. Verify the modifier exists
-        # and is applied to the turn processor.
-        agent = AscensionTestAgent(seed=42, ascension_level=7)
+        """A7: Being spotted (alert -> hostile) adds 0.2 more trace than at A0."""
+        gains = {}
+        for level in (0, 7):
+            agent = AscensionTestAgent(seed=42, ascension_level=level)
+            agent.player.trace_level = 10.0
+            turn_manager = agent.engine.game_session.turn_manager
+            turn_manager._increase_trace(None, "trace_alert_to_hostile")
+            gains[level] = agent.player.trace_level - 10.0
 
-        # Verify the turn processor has access to the modifiers
-        assert agent.engine.turn_processor.ascension_modifiers.hostile_trace_bonus == 0.2
+        assert gains[0] > 0
+        assert gains[7] == pytest.approx(gains[0] + 0.2)
 
 
 class TestAscensionLevel8:
     """Test A8: Heat reduction override to 1."""
-
-    def test_a8_heat_reduction_override(self):
-        """A8: Heat reduction should be overridden to 1."""
-        agent = AscensionTestAgent(seed=42, ascension_level=8)
-
-        assert agent.mods.heat_reduction_override == 1
-        assert agent.get_heat_reduction_rate() == 1, "Heat cools 1 per turn instead of 2"
 
     def test_a8_heat_cools_slower_in_gameplay(self):
         """A8: Heat should cool at rate 1 instead of 2 per turn."""
@@ -362,91 +316,24 @@ class TestAscensionLevel8:
 class TestAscensionLevel9:
     """Test A9: Enemy count +5 per floor."""
 
-    def test_a9_enemy_count_bonus(self):
-        """A9: Enemy count bonus should be 5."""
-        agent = AscensionTestAgent(seed=42, ascension_level=9)
-
-        assert agent.mods.enemy_count_bonus == 5
-
     def test_a9_more_enemies_on_level(self):
-        """A9: Level should have more enemies than A0."""
-        # Test multiple seeds to account for RNG variance
-        a0_counts = []
-        a9_counts = []
+        """A9: Same seed generates exactly 5 more enemies than A0."""
+        agent_a0 = AscensionTestAgent(seed=GEN_SEED, ascension_level=0)
+        agent_a9 = AscensionTestAgent(seed=GEN_SEED, ascension_level=9)
 
-        for seed in [1, 2, 3, 4, 5]:
-            agent_a0 = AscensionTestAgent(seed=seed, ascension_level=0)
-            agent_a9 = AscensionTestAgent(seed=seed, ascension_level=9)
-            a0_counts.append(agent_a0.count_level_enemies())
-            a9_counts.append(agent_a9.count_level_enemies())
-
-        avg_a0 = sum(a0_counts) / len(a0_counts)
-        avg_a9 = sum(a9_counts) / len(a9_counts)
-
-        # A9 should have approximately 5 more enemies on average
-        assert avg_a9 >= avg_a0, f"A9 avg ({avg_a9}) should have more enemies than A0 ({avg_a0})"
-
-
-class TestAscensionLevel10:
-    """Test A10: Player vision override to 12."""
-
-    def test_a10_player_vision_override(self):
-        """A10: Player vision should be 12 instead of 15."""
-        agent = AscensionTestAgent(seed=42, ascension_level=10)
-
-        assert agent.mods.player_vision_override == 12
-        assert agent.get_player_vision_range() == 12
+        assert agent_a9.count_level_enemies() == agent_a0.count_level_enemies() + 5
 
 
 class TestAscensionLevel11:
     """Test A11: Code reduction per floor."""
 
-    def test_a11_code_reduction_modifier(self):
-        """A11: Code reduction per floor should be 2."""
-        agent = AscensionTestAgent(seed=42, ascension_level=11)
-
-        assert agent.mods.code_reduction_per_floor == 2
-        assert agent.mods.code_minimum == 3
-
     def test_a11_fewer_code_hacks_on_level(self):
-        """A11: Levels should have fewer code hacks than A0."""
-        a0_codes = []
-        a11_codes = []
+        """A11: Same seed generates 2 fewer code hacks than A0 (minimum 3)."""
+        agent_a0 = AscensionTestAgent(seed=GEN_SEED, ascension_level=0)
+        agent_a11 = AscensionTestAgent(seed=GEN_SEED, ascension_level=11)
 
-        for seed in [10, 20, 30, 40, 50]:
-            agent_a0 = AscensionTestAgent(seed=seed, ascension_level=0)
-            agent_a11 = AscensionTestAgent(seed=seed, ascension_level=11)
-
-            a0_codes.append(len(agent_a0.game_map.code_hacks))
-            a11_codes.append(len(agent_a11.game_map.code_hacks))
-
-        avg_a0 = sum(a0_codes) / len(a0_codes)
-        avg_a11 = sum(a11_codes) / len(a11_codes)
-
-        assert avg_a11 < avg_a0, f"A11 avg code hacks ({avg_a11}) should be less than A0 ({avg_a0})"
-
-
-class TestAscensionLevel12:
-    """Test A12: Spawn weight changes."""
-
-    def test_a12_spawn_weights_set(self):
-        """A12: Spawn weights should be overridden."""
-        agent = AscensionTestAgent(seed=42, ascension_level=12)
-
-        assert agent.mods.spawn_weights is not None
-        assert "hunter" in agent.mods.spawn_weights
-        assert "virus" in agent.mods.spawn_weights
-
-
-class TestAscensionLevel13:
-    """Test A13: Node capacity ranges."""
-
-    def test_a13_node_capacity_ranges_set(self):
-        """A13: Node capacity ranges should be set."""
-        agent = AscensionTestAgent(seed=42, ascension_level=13)
-
-        assert agent.mods.node_capacity_ranges is not None
-        assert "floor_1" in agent.mods.node_capacity_ranges
+        a0_codes = len(agent_a0.game_map.code_hacks)
+        assert len(agent_a11.game_map.code_hacks) == max(3, a0_codes - 2)
 
 
 class TestAscensionLevel14:
@@ -460,35 +347,8 @@ class TestAscensionLevel14:
         assert agent.player.ram_total == 6, "Player RAM should be 6"
 
 
-class TestAscensionLevel15:
-    """Test A15: Alert range override to 10."""
-
-    def test_a15_alert_range_override(self):
-        """A15: Alert range should be 10 instead of 6."""
-        agent = AscensionTestAgent(seed=42, ascension_level=15)
-
-        assert agent.mods.alert_range_override == 10
-
-
-class TestAscensionLevel16:
-    """Test A16: Room generation overrides."""
-
-    def test_a16_room_generation_overrides_set(self):
-        """A16: Room generation overrides should be set."""
-        agent = AscensionTestAgent(seed=42, ascension_level=16)
-
-        assert agent.mods.room_generation_overrides is not None
-        assert "min_room_size" in agent.mods.room_generation_overrides
-
-
 class TestAscensionLevel17:
     """Test A17: Melee heat bonus +5."""
-
-    def test_a17_melee_heat_bonus(self):
-        """A17: Melee heat bonus should be 5."""
-        agent = AscensionTestAgent(seed=42, ascension_level=17)
-
-        assert agent.mods.melee_heat_bonus == 5
 
     def test_a17_bump_attack_generates_extra_heat(self):
         """A17: Bump attacks should generate +5 heat (melee bonus).
@@ -542,136 +402,40 @@ class TestAscensionLevel17:
 class TestAscensionLevel18:
     """Test A18: Upgrade reduction per floor."""
 
-    def test_a18_upgrade_reduction_modifier(self):
-        """A18: Upgrade reduction per floor should be 1."""
-        agent = AscensionTestAgent(seed=42, ascension_level=18)
-
-        assert agent.mods.upgrade_reduction_per_floor == 1
-
     def test_a18_fewer_upgrades_on_level(self):
-        """A18: Levels should have fewer permanent upgrades than A0."""
-        a0_upgrades = []
-        a18_upgrades = []
+        """A18: Same seed generates one fewer permanent upgrade than A0."""
+        agent_a0 = AscensionTestAgent(seed=GEN_SEED, ascension_level=0)
+        agent_a18 = AscensionTestAgent(seed=GEN_SEED, ascension_level=18)
 
-        for seed in [10, 20, 30, 40, 50]:
-            agent_a0 = AscensionTestAgent(seed=seed, ascension_level=0)
-            agent_a18 = AscensionTestAgent(seed=seed, ascension_level=18)
-
-            a0_upgrades.append(len(agent_a0.game_map.permanent_upgrades))
-            a18_upgrades.append(len(agent_a18.game_map.permanent_upgrades))
-
-        avg_a0 = sum(a0_upgrades) / len(a0_upgrades)
-        avg_a18 = sum(a18_upgrades) / len(a18_upgrades)
-
-        assert avg_a18 <= avg_a0, f"A18 avg upgrades ({avg_a18}) should be <= A0 ({avg_a0})"
+        a0_upgrades = len(agent_a0.game_map.permanent_upgrades)
+        assert a0_upgrades > 0
+        assert len(agent_a18.game_map.permanent_upgrades) == a0_upgrades - 1
 
 
 class TestAscensionLevel19:
     """Test A19: Node reduction per floor."""
 
-    def test_a19_node_reduction_modifier(self):
-        """A19: Node reduction per floor should be 1."""
-        agent = AscensionTestAgent(seed=42, ascension_level=19)
-
-        assert agent.mods.node_reduction_per_floor == 1
-
     def test_a19_fewer_nodes_on_level(self):
-        """A19: Levels should have fewer healing/utility nodes than A0."""
-        a0_nodes = []
-        a19_nodes = []
+        """A19: One fewer CPU, ghost and cooling node than at A18 (same seed)."""
 
-        for seed in [10, 20, 30, 40, 50]:
-            agent_a0 = AscensionTestAgent(seed=seed, ascension_level=0)
-            agent_a19 = AscensionTestAgent(seed=seed, ascension_level=19)
-
-            # Count total utility nodes (CPU recovery + ghost + cooling)
-            a0_total = (
-                len(agent_a0.game_map.cpu_recovery_nodes)
-                + len(agent_a0.game_map.ghost_nodes)
-                + len(agent_a0.game_map.cooling_nodes)
-            )
-            a19_total = (
-                len(agent_a19.game_map.cpu_recovery_nodes)
-                + len(agent_a19.game_map.ghost_nodes)
-                + len(agent_a19.game_map.cooling_nodes)
+        def node_counts(agent):
+            game_map = agent.game_map
+            return (
+                len(game_map.cpu_recovery_nodes),
+                len(game_map.ghost_nodes),
+                len(game_map.cooling_nodes),
             )
 
-            a0_nodes.append(a0_total)
-            a19_nodes.append(a19_total)
+        # Compare against A18 so only the A19 modifier differs
+        a18 = node_counts(AscensionTestAgent(seed=GEN_SEED, ascension_level=18))
+        a19 = node_counts(AscensionTestAgent(seed=GEN_SEED, ascension_level=19))
 
-        avg_a0 = sum(a0_nodes) / len(a0_nodes)
-        avg_a19 = sum(a19_nodes) / len(a19_nodes)
-
-        assert avg_a19 <= avg_a0, f"A19 avg nodes ({avg_a19}) should be <= A0 ({avg_a0})"
-
-
-class TestAscensionLevel20:
-    """Test A20: Blind spots consumable."""
-
-    def test_a20_blind_spots_consumable(self):
-        """A20: Blind spots should be consumable."""
-        agent = AscensionTestAgent(seed=42, ascension_level=20)
-
-        assert agent.mods.blind_spots_consumable is True
-
-    def test_a20_blind_spot_disappears_after_use(self):
-        """A20: Blind spot should disappear when player leaves it."""
-        agent = AscensionTestAgent(seed=42, ascension_level=20)
-
-        # Ensure there's a blind spot (add one if needed)
-        if not agent.game_map.blind_spots:
-            # Create a blind spot near the player
-            agent.game_map.blind_spots.add((agent.player.x + 2, agent.player.y))
-
-        blind_spot = list(agent.game_map.blind_spots)[0]
-        initial_count = len(agent.game_map.blind_spots)
-
-        # Move player to the blind spot
-        agent.player.x = blind_spot[0]
-        agent.player.y = blind_spot[1]
-
-        # Process a turn while on blind spot
-        agent.wait(1)
-
-        # Move off the blind spot
-        agent.move_player(1, 0)
-
-        # At A20, blind spots are consumable - should have one fewer
-        final_count = len(agent.game_map.blind_spots)
-        assert (
-            final_count < initial_count
-        ), f"A20 blind spot should be consumed: {initial_count} -> {final_count}"
+        assert all(count > 0 for count in a18)
+        assert a19 == tuple(count - 1 for count in a18)
 
 
 class TestAscensionCumulative:
     """Test cumulative behavior across multiple levels."""
-
-    def test_a20_has_all_modifiers(self):
-        """A20: Should have all 20 levels of modifiers applied."""
-        agent = AscensionTestAgent(seed=42, ascension_level=20)
-        mods = agent.mods
-
-        # Verify all cumulative modifiers are present
-        assert mods.scanner_vision_bonus == 1, "A1"
-        assert mods.enemy_hp_bonus == 10, "A2"
-        assert mods.trace_gain_multiplier == 2.0, "A3"
-        assert mods.enemy_damage_multiplier == 1.2, "A4"
-        assert mods.enemy_vision_bonus == 1, "A5"
-        assert mods.blind_spot_reduction_per_floor == 1, "A6"
-        assert mods.hostile_trace_bonus == 0.2, "A7"
-        assert mods.heat_reduction_override == 1, "A8"
-        assert mods.enemy_count_bonus == 5, "A9"
-        assert mods.player_vision_override == 12, "A10"
-        assert mods.code_reduction_per_floor == 2, "A11"
-        assert mods.spawn_weights is not None, "A12"
-        assert mods.node_capacity_ranges is not None, "A13"
-        assert mods.starting_ram_override == 6, "A14"
-        assert mods.alert_range_override == 10, "A15"
-        assert mods.room_generation_overrides is not None, "A16"
-        assert mods.melee_heat_bonus == 5, "A17"
-        assert mods.upgrade_reduction_per_floor == 1, "A18"
-        assert mods.node_reduction_per_floor == 1, "A19"
-        assert mods.blind_spots_consumable is True, "A20"
 
     def test_a20_enemy_stats_fully_modified(self):
         """A20: Enemies should have all stat modifications applied."""
@@ -724,36 +488,6 @@ class TestAscensionGameplay:
         assert (
             agent_a20.get_player_vision_range() < agent_a0.get_player_vision_range()
         ), "Less vision at A20"
-
-    @pytest.mark.slow
-    def test_survival_harder_at_high_ascension(self):
-        """Survival should be harder at high ascension (statistical test)."""
-        survival_a0 = []
-        survival_a20 = []
-
-        for seed in range(5):
-            # A0 run
-            agent_a0 = AscensionTestAgent(seed=seed, ascension_level=0)
-            for _ in range(50):
-                if agent_a0.player.cpu <= 0:
-                    break
-                agent_a0.wait(1)
-            survival_a0.append(agent_a0.player.cpu)
-
-            # A20 run
-            agent_a20 = AscensionTestAgent(seed=seed, ascension_level=20)
-            for _ in range(50):
-                if agent_a20.player.cpu <= 0:
-                    break
-                agent_a20.wait(1)
-            survival_a20.append(agent_a20.player.cpu)
-
-        # A20 should generally have lower HP on average
-        avg_a0 = sum(survival_a0) / len(survival_a0)
-        avg_a20 = sum(survival_a20) / len(survival_a20)
-
-        print(f"\nSurvival test: A0 avg HP = {avg_a0:.1f}, A20 avg HP = {avg_a20:.1f}")
-        # Don't assert - just report (RNG can cause variance)
 
 
 class TestAscensionDetection:

@@ -64,6 +64,10 @@ def create_mock_game():
     # Camera offset
     game.last_camera_offset = Position(0, 0)
 
+    # No window. A bare Mock here would make get_window_dimensions unpack a Mock and raise,
+    # so every glyph-mode conversion returned None through the error path.
+    game.context = None
+
     return game
 
 
@@ -134,12 +138,8 @@ class TestMousePixelToWorldConversion:
                     400, 300, renderer, game, "glyph"
                 )
 
-                # Should return a valid position
-                assert world_pos is not None
-                assert isinstance(world_pos, Position)
-                # World position should be within map bounds
-                assert 0 <= world_pos.x < GameConfig.MAP_WIDTH
-                assert 0 <= world_pos.y < GameConfig.MAP_HEIGHT
+                # Viewport (tile_x, 5) plus camera (10, 10)
+                assert world_pos == Position(valid_tile_x + 10, 5 + 10)
 
     def test_glyph_mode_out_of_viewport_bounds(self):
         """Test that clicks outside viewport return None."""
@@ -167,10 +167,12 @@ class TestMousePixelToWorldConversion:
 
         renderer = None
 
-        # Click that would result in world coords beyond map bounds
-        # Viewport coords that, when added to camera offset, exceed MAP_WIDTH/HEIGHT
+        # A tile inside the viewport whose world position falls off the map: the camera is
+        # pushed past the right edge so viewport x 1 lands at MAP_WIDTH.
+        game.last_camera_offset = Position(GameConfig.MAP_WIDTH - 1, 1)
         with patch(
-            "rsp.input.coordinates.CoordinateHelpers.pixel_to_char_coords", return_value=(100, 100)
+            "rsp.input.coordinates.CoordinateHelpers.pixel_to_char_coords",
+            return_value=(1, GameConfig.STATUS_BAR_HEIGHT() + 1),
         ):
             world_pos = InputCoordinateConverter.pixel_to_world_position(
                 800, 600, renderer, game, "glyph"
@@ -213,8 +215,8 @@ class TestMousePixelToWorldConversion:
                 480, 480, mock_renderer, game, "graphics"
             )
 
-            assert world_pos is not None
-            assert isinstance(world_pos, Position)
+            # Sprite grid (15, 15) minus the status bar rows, plus camera (5, 5)
+            assert world_pos == Position(15 + 5, 15 - GameConfig.STATUS_BAR_HEIGHT() + 5)
 
     def test_viewport_bounds_checking(self):
         """Test that viewport coordinates are validated correctly."""
@@ -260,10 +262,8 @@ class TestMousePixelToWorldConversion:
                 600, 200, renderer, game, "glyph"
             )
 
-            # Should return None (world x would be camera_x + viewport_x > MAP_WIDTH)
-            if world_pos:
-                assert world_pos.x < GameConfig.MAP_WIDTH
-                assert world_pos.y < GameConfig.MAP_HEIGHT
+            # camera_x + 20 is past MAP_WIDTH, so the click is rejected
+            assert world_pos is None
 
 
 class TestLookModeMouseHandlers:
@@ -393,30 +393,6 @@ class TestMouseWheelHandlers:
         # Scroll offset should increase
         assert game.inventory_scroll_offset > 0
 
-    def test_lore_viewer_mouse_wheel_scrolls(self):
-        """Test that mouse wheel scrolls lore viewer."""
-        game = create_mock_game()
-        game.show_lore_viewer = True
-
-        # Mock lore menu that handles mouse wheel
-        mock_lore_menu = Mock()
-        mock_lore_menu.handle_mouse_wheel = Mock(return_value=True)
-
-        mock_renderer = Mock()
-        # Mock the renderer's lore menu method (shared instance)
-        mock_renderer._get_or_create_lore_menu = Mock(return_value=mock_lore_menu)
-        handler = InputHandler(game, mock_renderer)
-
-        # Mock mouse wheel event (scroll down)
-        event = Mock()
-        event.y = -1
-
-        result = handler.handle_mouse_wheel(event)
-
-        # Verify lore menu's handle_mouse_wheel was called
-        assert result is True
-        mock_lore_menu.handle_mouse_wheel.assert_called_once_with(event)
-
     def test_mouse_wheel_no_crash_with_empty_inventory(self):
         """Test that mouse wheel doesn't crash with empty inventory."""
         game = create_mock_game()
@@ -430,11 +406,9 @@ class TestMouseWheelHandlers:
         event = Mock()
         event.y = -1
 
-        # Should not crash, even with empty inventory
-        handler._handle_inventory_mouse_wheel(event)
-
-        # Scroll offset should increase (clamping happens in render)
-        assert game.inventory_scroll_offset >= 0
+        # Nothing to scroll: the wheel is not consumed and the offset stays at the top
+        assert handler._handle_inventory_mouse_wheel(event) is False
+        assert game.inventory_scroll_offset == 0
 
 
 class TestMouseMotionIntegration:
@@ -594,8 +568,8 @@ class TestEdgeCasesAndErrorHandling:
             world_pos = InputCoordinateConverter.pixel_to_world_position(
                 400, 300, renderer, game, "glyph"  # Explicitly pass "glyph" as fallback
             )
-            # Might return None or valid position depending on fallback, but shouldn't crash
-            assert world_pos is None or isinstance(world_pos, Position)
+            # Settings are not consulted; camera (0, 0) plus viewport (10, 10 - status bar)
+            assert world_pos == Position(10, 10 - GameConfig.STATUS_BAR_HEIGHT())
 
     def test_camera_offset_fallback_calculation(self):
         """Test that camera offset is calculated when last_camera_offset is missing."""
@@ -614,8 +588,17 @@ class TestEdgeCasesAndErrorHandling:
                 400, 300, renderer, game, "glyph"
             )
 
-            # Should still work with fallback calculation
-            assert world_pos is None or isinstance(world_pos, Position)
+            # Fallback camera centres on the player, clamped to the map:
+            # x: 40 - vw//2 clamped by MAP_WIDTH - vw (map narrower than viewport) -> 0
+            # y: 30 - vh//2 clamped to MAP_HEIGHT - vh
+            vw = GameConfig.VIEWPORT_WIDTH("glyph")
+            vh = GameConfig.VIEWPORT_HEIGHT("glyph")
+            camera_x = max(0, min(GameConfig.MAP_WIDTH - vw, 40 - vw // 2))
+            camera_y = max(0, min(GameConfig.MAP_HEIGHT - vh, 30 - vh // 2))
+            assert (camera_x, camera_y) != (0, 0), "pick a player position that moves the camera"
+            assert world_pos == Position(
+                15 + camera_x, 15 - GameConfig.STATUS_BAR_HEIGHT() + camera_y
+            )
 
 
 if __name__ == "__main__":

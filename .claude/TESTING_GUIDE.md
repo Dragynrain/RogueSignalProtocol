@@ -62,6 +62,8 @@ The hook's failure message mentions `--no-verify`. Do not use it: fix the failin
 
 Top level: `tests/conftest.py` (global fixtures and options), `tests/test_agent.py` (`GameTestAgent`), `tests/test_no_unicode_in_logging.py` (ASCII-only logging check).
 
+Autouse fixtures in `tests/conftest.py` run for every test: a per-worker data dir with `saves/user_settings.json` removed before each test, `GameEngine()` gets a `NullSoundManager` unless the test is marked `audio` or lives in an audio module (a real `SoundManager` decodes every sound, about 0.8 s), the input device tracker is reset to keyboard, and random seeds are fixed per test.
+
 Fixtures in `tests/fixtures/`:
 
 - `quick_fixtures.py` - `quick_engine()`, `positioned_enemy()`, `hostile_enemy()`, `silent_settings()`, `mock_sound_manager()`
@@ -93,15 +95,17 @@ Options from `tests/conftest.py`:
 | `src/rsp/core/loop.py` | `tests/integration/test_game_loop_integration.py`, `test_input_edge_cases.py`, `test_menu_auto_repeat_real.py` |
 | `src/rsp/input/gamepad.py`, `analog.py` | `tests/unit/test_gamepad_handler.py`, `test_gamepad_integration.py`, `tests/integration/test_gamepad_*.py` |
 | `src/rsp/input/mappings.py` | `tests/unit/test_input_mapper_bindings.py`, `test_input_mappings_json.py` |
-| `src/rsp/input/coordinates.py`, `src/rsp/utils/mouse.py` | `tests/unit/test_input_mouse_handling.py`, `test_menu_mouse_handler.py`, `tests/integration/test_input_mouse.py` |
+| `src/rsp/input/coordinates.py`, `src/rsp/utils/mouse.py` | `tests/unit/test_input_mouse_handling.py`, `test_menu_mouse_handler.py`, `tests/integration/test_mouse_interaction_contexts.py` |
 | `src/rsp/rendering/coordinates.py` | `tests/unit/test_coordinate_helpers.py`, `test_rendering_coordinates.py` |
+| `src/rsp/rendering/glyphs.py`, `graphics.py`, `core.py` | `tests/unit/test_glyph_rendering.py`, `test_movement_arrows.py`, `tests/integration/test_rendering_integration.py` (they make render errors fail the test) |
+| `src/rsp/rendering/font_loader.py` | `tests/unit/test_font_loader.py` |
 | `src/rsp/rendering/dimensions.py` | `tests/unit/test_tile_dimension_calculator.py`, `test_viewport_rendering.py` |
 | `src/rsp/level/visibility.py` | `tests/unit/test_visibility_manager.py`, `test_vision_line_of_sight.py` |
-| `src/rsp/level/map.py`, `generator.py` | `tests/unit/test_map.py`, `test_map_generation.py`, `tests/integration/test_level_generation.py` |
+| `src/rsp/level/map.py`, `generator.py` | `tests/unit/test_map.py`, `test_map_generation.py`, `tests/integration/test_generated_maps.py` (shared set of generated maps, one test per invariant) |
 | `src/rsp/systems/save.py` | `tests/unit/test_game_state_persistence.py`, `tests/integration/test_save_load.py` |
 | `src/rsp/systems/audio.py` | `tests/unit/test_audio_system.py` |
 | `src/rsp/systems/achievements.py` | `tests/unit/test_achievements.py`, `tests/integration/test_achievement_*.py` |
-| Any logging call | `tests/test_no_unicode_in_logging.py`, `tests/integration/test_logging_ascii_safety.py` |
+| Any logging call | `tests/test_no_unicode_in_logging.py` |
 
 For anything else, `-k "<keyword>"` over `tests/` usually finds the right files.
 

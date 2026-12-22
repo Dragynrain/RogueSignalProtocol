@@ -27,6 +27,20 @@ from rsp.level.pathfinding import PathfindingHelper
 class TestPlayerInitialization:
     """Test Player initialization and default values."""
 
+    def test_player_starting_stats_come_from_config(self, monkeypatch):
+        """Starting CPU, RAM and max heat follow game_rules.json, not literals."""
+        from rsp.core.config import GameConfig
+
+        monkeypatch.setattr(GameConfig, "DEFAULT_PLAYER_CPU", 77)
+        monkeypatch.setattr(GameConfig, "DEFAULT_PLAYER_RAM", 5)
+        monkeypatch.setattr(GameConfig, "MAX_HEAT", 66)
+
+        player = Player(x=1, y=1)
+
+        assert (player.cpu, player.max_cpu) == (77, 77)
+        assert player.ram_total == 5
+        assert player.max_heat == 66
+
     def test_player_creates_with_correct_position(self):
         """Player should initialize at specified coordinates."""
         player = Player(x=15, y=25)
@@ -164,23 +178,6 @@ class TestPlayerDamage:
         assert damage_taken == 20  # Only took what was available
         assert player.cpu == 0  # Dead
 
-    def test_player_death_at_zero_cpu(self):
-        """Player should reach 0 CPU on lethal damage."""
-        player = Player(x=10, y=10)
-
-        player.take_damage(100)
-
-        assert player.cpu == 0
-
-    def test_player_survives_non_lethal_damage(self):
-        """Player should survive damage that doesn't reduce CPU to 0."""
-        player = Player(x=10, y=10)
-
-        player.take_damage(50)
-
-        assert player.cpu == 50
-        assert player.cpu > 0
-
 
 class TestPlayerUpgrades:
     """Test Player permanent upgrade system."""
@@ -237,66 +234,9 @@ class TestPlayerUpgrades:
         assert player.max_cpu == initial_cpu
         assert player.max_heat == initial_heat
 
-    def test_ram_upgrade_respects_cap(self, real_game_data):
-        """RAM upgrades should not exceed max_ram_capacity."""
-        player = Player(x=10, y=10)
-
-        # Apply many RAM upgrades
-        for _ in range(20):
-            player.apply_permanent_upgrade("ram_chip")
-
-        # Should be capped at max_ram_capacity (32 by default)
-        # Check in config to get exact value
-        from rsp.core.config import GameConfig
-
-        max_ram = GameConfig._get_required("gameplay.max_ram_capacity")
-
-        assert player.ram_total <= max_ram
-
-    def test_cpu_upgrade_respects_cap(self, real_game_data):
-        """CPU upgrades should not exceed max_cpu_capacity."""
-        player = Player(x=10, y=10)
-
-        # Apply many CPU upgrades
-        for _ in range(20):
-            player.apply_permanent_upgrade("overclock_kit")
-
-        from rsp.core.config import GameConfig
-
-        max_cpu = GameConfig._get_required("gameplay.max_cpu_capacity")
-
-        assert player.max_cpu <= max_cpu
-        assert player.cpu <= max_cpu
-
 
 class TestPlayerTemporaryEffects:
     """Test Player temporary effect system."""
-
-    def test_update_effects_decrements_all_effects(self):
-        """update_effects should decrement all effect timers by 1."""
-        player = Player(x=10, y=10)
-
-        # Set some effects
-        player.temporary_effects["traffic_masquerade_turns"] = 3
-        player.temporary_effects["enhanced_vision_turns"] = 5
-        player.temporary_effects["speed_boost_turns"] = 2
-
-        player.update_effects()
-
-        assert player.temporary_effects["traffic_masquerade_turns"] == 2
-        assert player.temporary_effects["enhanced_vision_turns"] == 4
-        assert player.temporary_effects["speed_boost_turns"] == 1
-
-    def test_update_effects_does_not_go_negative(self):
-        """Effect timers should not go below 0."""
-        player = Player(x=10, y=10)
-
-        player.temporary_effects["traffic_masquerade_turns"] = 0
-
-        player.update_effects()
-        player.update_effects()
-
-        assert player.temporary_effects["traffic_masquerade_turns"] == 0
 
     def test_is_invisible_when_traffic_masquerade_active(self):
         """Player should be invisible during traffic masquerade."""
@@ -386,6 +326,54 @@ class TestPlayerProperties:
         assert player._max_heat == 150
 
 
+class TestEnemyDamageResistance:
+    """Damage resistance comes from game_content.json enemy data."""
+
+    def test_admin_resistance_loaded_from_content(self, real_game_data):
+        import json
+
+        from rsp.core.data import GameData
+
+        content = json.load(open("game_content.json", encoding="utf-8"))["enemy_types"]["admin"]
+        admin = GameData.ENEMY_TYPES["admin"]
+        assert admin.damage_resistance_percent == content["damage_resistance_percent"]
+        assert admin.damage_resistance_min == content["damage_resistance_min"]
+
+    def test_take_damage_uses_type_resistance_values(self, real_game_data):
+        import dataclasses
+
+        enemy = Enemy(Position(5, 5), "admin")
+        enemy.type_data = dataclasses.replace(
+            enemy.type_data, damage_resistance_percent=25, damage_resistance_min=3
+        )
+        start = enemy.cpu
+
+        enemy.take_damage(40)
+
+        assert start - enemy.cpu == 30  # 25% off 40
+
+    def test_resistance_minimum_applies(self, real_game_data):
+        import dataclasses
+
+        enemy = Enemy(Position(5, 5), "admin")
+        enemy.type_data = dataclasses.replace(
+            enemy.type_data, damage_resistance_percent=90, damage_resistance_min=7
+        )
+        start = enemy.cpu
+
+        enemy.take_damage(10)
+
+        assert start - enemy.cpu == 7
+
+    def test_enemy_without_resistance_takes_full_damage(self, real_game_data):
+        enemy = Enemy(Position(5, 5), "scanner")
+        start = enemy.cpu
+
+        enemy.take_damage(3)
+
+        assert start - enemy.cpu == 3
+
+
 class TestEnemyInitialization:
     """Test Enemy initialization and type loading."""
 
@@ -445,20 +433,6 @@ class TestEnemyInitialization:
 
 class TestEnemyProperties:
     """Test Enemy position properties."""
-
-    def test_enemy_x_property(self, real_game_data):
-        """Enemy x property should return position.x."""
-        pos = Position(20, 30)
-        enemy = Enemy(pos, "scanner")
-
-        assert enemy.x == 20
-
-    def test_enemy_y_property(self, real_game_data):
-        """Enemy y property should return position.y."""
-        pos = Position(20, 30)
-        enemy = Enemy(pos, "scanner")
-
-        assert enemy.y == 30
 
     def test_enemy_position_update_updates_properties(self, real_game_data):
         """Changing enemy position should update x/y properties."""

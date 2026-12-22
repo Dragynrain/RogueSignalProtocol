@@ -214,7 +214,7 @@ class GameTurnManager:
         if self.game_engine.game_map.is_cooling_node(self.game_engine.player.position):
             node = self.game_engine.game_map.cooling_nodes.get(player_pos)
             if node and not node.depleted:
-                wanted_reduction = 20
+                wanted_reduction = GameBalance.COOLING_NODE_EFFECT
                 # Calculate actual benefit needed (don't waste capacity)
                 actual_benefit = min(wanted_reduction, self.game_engine.player.heat)
                 if actual_benefit > 0:
@@ -270,7 +270,8 @@ class GameTurnManager:
         if self.game_engine.game_map.is_ghost_node(self.game_engine.player.position):
             node = self.game_engine.game_map.ghost_nodes.get(player_pos)
             if node and not node.depleted:
-                wanted_reduction = 20
+                # Trace is a 0-100 scale, so the percent is also the point reduction
+                wanted_reduction = int(GameBalance.GHOST_NODE_DETECTION_REDUCTION_PERCENT)
                 # Calculate actual benefit needed (don't waste capacity)
                 actual_benefit = min(wanted_reduction, self.game_engine.player.trace_level)
                 if actual_benefit > 0:

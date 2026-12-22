@@ -46,6 +46,9 @@ class GameData:
                 movement=movement,
                 name=data["name"],
                 damage=data["damage"],
+                description=data.get("description", ""),
+                damage_resistance_percent=data.get("damage_resistance_percent", 0),
+                damage_resistance_min=data.get("damage_resistance_min", 0),
             )
 
         return enemy_types

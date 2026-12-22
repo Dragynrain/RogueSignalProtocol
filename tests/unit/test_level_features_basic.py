@@ -6,6 +6,7 @@ Tests Phase 1-2 features: variable corridor widths, wall-adjacent shadows, alcov
 
 import math
 import random
+from unittest.mock import patch
 
 import pytest
 
@@ -44,10 +45,10 @@ class TestVariableCorridorWidths:
         # narrow ~50, medium ~35, wide ~15 (allow ±20 variance for randomness)
         assert 30 <= narrow_count <= 70
         assert 15 <= medium_count <= 55
-        assert 0 <= wide_count <= 35
+        assert 1 <= wide_count <= 35
 
-        # Verify narrow is most common
-        assert narrow_count > medium_count > wide_count or narrow_count > medium_count
+        # Narrow is the most common width
+        assert narrow_count > medium_count > wide_count
 
     def test_carve_corridor_segment_horizontal(self):
         """Test horizontal corridor segment carving with different widths."""
@@ -558,28 +559,20 @@ class TestStrategicCoverClusters:
             (GameConfig.MAP_WIDTH + 1, GameConfig.MAP_HEIGHT + 1)
         )
 
-    def test_create_cover_cluster_small(self):
-        """Test creation of small cover cluster."""
-        # Clear area for cover
-        for x in range(15, 20):
-            for y in range(15, 20):
-                if (x, y) in self.game_map.walls:
-                    self.game_map.walls.remove((x, y))
-
-        walls_before = len(self.game_map.walls)
-
-        # Create a small cluster
-        random.seed(100)  # Force 'small' cluster type
-        # Try multiple times to get 'small' type
-        for _ in range(10):
+    @pytest.mark.parametrize(
+        "cluster_type,expected",
+        [
+            ("small", {(15, 15), (16, 15), (15, 16), (16, 16)}),
+            ("l_shaped", {(15, 15), (16, 15), (17, 15), (15, 16), (15, 17)}),
+            ("scattered", {(15, 15), (17, 15), (16, 16), (15, 17), (17, 17)}),
+        ],
+    )
+    def test_create_cover_cluster_patterns(self, cluster_type, expected):
+        """Each cluster type places its documented wall pattern on open floor."""
+        self.game_map.walls.clear()
+        with patch("rsp.level.tactical.random.choice", return_value=cluster_type):
             self.level_generator.tactical_generator.create_cover_cluster((15, 15))
-            if len(self.game_map.walls) > walls_before:
-                break
-
-        # Should have added some walls
-        walls_after = len(self.game_map.walls)
-        # May or may not add walls depending on random cluster type selected
-        assert walls_after >= walls_before
+        assert self.game_map.walls == expected
 
     def test_cover_clusters_avoid_corridors(self):
         """Test that cover clusters don't block corridors."""
@@ -594,33 +587,11 @@ class TestStrategicCoverClusters:
         # Try to create cover at corridor position
         assert not self.level_generator.tactical_generator.is_valid_cover_position(corridor_pos)
 
-    def test_level_generation_with_cover_clusters(self):
-        """Test that full level generation works with cover clusters."""
-        # Generate a level and verify it completes successfully
-        self.level_generator.generate_level(1, 77777)
-
-        # Should have walls (map generated)
-        assert len(self.game_map.walls) > 0
-
-        # Should have some floor tiles
-        floor_count = 0
-        for x in range(GameConfig.MAP_WIDTH):
-            for y in range(GameConfig.MAP_HEIGHT):
-                if (x, y) not in self.game_map.walls:
-                    floor_count += 1
-
-        assert floor_count > 100  # Should have substantial open area
-
-    def test_poisson_disc_sampling_empty_area(self):
-        """Test Poisson disc sampling with area that's too small."""
-        # Very small area
-        area = (10, 10, 3, 3)
-        radius = 5.0
-
-        points = self.level_generator.tactical_generator.poisson_disc_sampling(area, radius)
-
-        # May generate 0 or very few points due to space constraints
-        assert isinstance(points, list), "Should return a list (possibly empty)"
+    def test_poisson_disc_sampling_area_too_small(self):
+        """A 3x3 area cannot hold two points 5 apart, so at most one is returned."""
+        points = self.level_generator.tactical_generator.poisson_disc_sampling((10, 10, 3, 3), 5.0)
+        assert len(points) <= 1
+        assert all(10 <= x < 13 and 10 <= y < 13 for x, y in points)
 
 
 if __name__ == "__main__":

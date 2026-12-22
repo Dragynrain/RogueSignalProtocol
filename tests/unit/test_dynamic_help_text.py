@@ -5,6 +5,8 @@ Verifies that help hints at the bottom of screens dynamically reflect
 the current key/button bindings, updating when users remap controls.
 """
 
+import pytest
+
 from rsp.input.actions import InputAction, InputContext
 from rsp.input.mappings import InputMapper
 
@@ -73,8 +75,8 @@ class TestDynamicHelpText:
 
         hint = mapper.get_button_hint(InputAction.CONFIRM, InputContext.MAIN_MENU)
 
-        # Should include B now (may also have A)
-        assert "B" in hint or "A" in hint  # A is default, B is custom
+        # The custom binding replaces the default A in the hint
+        assert hint == "B"
 
     def test_get_combined_hint_shows_both_key_and_button(self):
         """Test getting combined keyboard + gamepad hint."""
@@ -110,8 +112,8 @@ class TestDynamicHelpText:
         assert "{CONFIRM}" not in result
         assert "{CANCEL}" not in result
         # Should contain actual control names
-        assert "Enter" in result or "A" in result  # CONFIRM
-        assert "ESC" in result.upper() or "B" in result  # CANCEL
+        assert "Select: Enter" in result  # CONFIRM
+        assert "Back: ESC" in result  # CANCEL
 
     def test_get_key_hint_returns_first_binding_when_multiple(self):
         """Test that multiple bindings are handled correctly."""
@@ -120,9 +122,8 @@ class TestDynamicHelpText:
         # CONFIRM might have multiple bindings (Enter, Space, Numpad Enter)
         hint = mapper.get_key_hint(InputAction.CONFIRM)
 
-        # Should return something sensible (not empty)
-        assert hint
-        assert len(hint) > 0
+        # Enter is the first CONFIRM binding (Numpad Enter is second)
+        assert hint == "Enter"
 
     def test_get_hint_for_movement_actions(self):
         """Test hints for movement actions (MOVE_NORTH vs MOVE_SOUTH)."""
@@ -144,8 +145,7 @@ class TestDynamicHelpText:
         # In gameplay context, RT might be bound to exploit execute
         hint = mapper.get_button_hint(InputAction.EXPLOIT_EXECUTE, InputContext.GAMEPLAY)
 
-        # Should return something (RT or similar)
-        assert hint is not None
+        assert hint == "RT"
 
     def test_get_nav_hint(self):
         """Test nav hint helper method."""
@@ -316,6 +316,39 @@ class TestDeviceAwareHints:
         # Should show gamepad hint despite keyboard mode
         assert "A" in hint
         assert "Enter" not in hint
+
+
+class TestBindingsMenuGamepadHelp:
+    """The bindings menus run in CONTROLS_MENU, so their gamepad footer reads that context."""
+
+    def teardown_method(self):
+        from rsp.input.device_tracker import reset_to_default
+
+        reset_to_default()
+
+    @pytest.mark.parametrize(
+        "help_func_name", ["get_keyboard_bindings_help", "get_gamepad_bindings_help"]
+    )
+    def test_gamepad_footer_names_the_reset_buttons(self, help_func_name):
+        from rsp.input.device_tracker import InputDeviceType, set_last_device
+        from rsp.ui import help_hints
+
+        set_last_device(InputDeviceType.GAMEPAD)
+        main, _nav = getattr(help_hints, help_func_name)(InputMapper())
+
+        # X and Y are CONTROLS_RESET_DEFAULT / CONTROLS_RESET_ALL in default_bindings.json
+        assert main == "A: Edit  X: Default  Y: Reset All  B: Back"
+
+    @pytest.mark.parametrize(
+        "help_func_name", ["get_keyboard_bindings_help", "get_gamepad_bindings_help"]
+    )
+    def test_keyboard_footer(self, help_func_name):
+        from rsp.input.device_tracker import InputDeviceType, set_last_device
+        from rsp.ui import help_hints
+
+        set_last_device(InputDeviceType.KEYBOARD)
+        main, _nav = getattr(help_hints, help_func_name)(InputMapper())
+        assert main == "Enter: Edit  Del: Default  R: Reset All  ESC: Back"
 
 
 class TestEndToEndDeviceSwitching:
@@ -582,8 +615,8 @@ class TestGamepadControlsHelpPageDynamic:
         controls = HelpContent.get_gamepad_controls(mapper=mapper)
         cycle_btn = self._find_control(controls["gameplay"], "Cycle exploits")
 
-        # Default should show both RB and LB
-        assert "RB" in cycle_btn or "LB" in cycle_btn
+        # Default shows both buttons of the pair
+        assert cycle_btn == "RB / LB"
 
     def test_analog_controls_remain_static(self):
         """Analog stick controls (movement) don't change with remapping."""

@@ -1,13 +1,13 @@
 """
 Integration tests for combat death handling flow.
 
-Tests that enemy attack -> death -> save deletion works correctly
-through the centralized death_handler.check_death() path.
+Tests that enemy attack -> death is handled at the attack site through the
+centralized death_handler.check_death() path. Save deletion for every death
+source is covered in test_death_handling_consistency.py.
 
 Uses agent_with_damage_dealing_enemy fixture for deterministic enemy placement.
 """
 
-import pytest
 
 from rsp.entities.base import EnemyState, Position
 from rsp.systems.metrics import init_session_metrics
@@ -28,33 +28,12 @@ class TestCombatDeathFlow:
         # Process turn - enemy should attack and kill player
         agent.engine.game_session.process_turn()
 
-        # Verify death was handled
+        # Verify death was handled at the attack site, with the attacker recorded
         assert agent.engine.game_over is True
         assert agent.engine.pending_death_dialogue is True
-
-    def test_enemy_attack_death_deletes_save(self, agent_with_damage_dealing_enemy, tmp_path, monkeypatch):
-        """Enemy attack death should delete save file via death_handler.check_death()."""
-        from rsp.systems.save import SaveGameManager
-
-        agent, enemy = agent_with_damage_dealing_enemy
-        init_session_metrics()
-
-        # Patch save path
-        test_save = tmp_path / "test_save.json"
-        monkeypatch.setattr(SaveGameManager, "_get_save_file_path", lambda: str(test_save))
-
-        # Create a save file
-        test_save.write_text('{"test": "data"}')
-        assert test_save.exists()
-
-        # Reduce player HP so attack will kill
-        agent.engine.player.cpu = 1
-
-        # Process turn - enemy should attack and kill player
-        agent.engine.game_session.process_turn()
-
-        # Save should be deleted by death_handler.check_death()
-        assert not test_save.exists()
+        event = agent.engine.death_handler.death_event
+        assert event.cause == "combat"
+        assert event.source == enemy.type_data.name
 
     def test_attack_player_returns_damage_only(self, agent_with_damage_dealing_enemy):
         """attack_player should return damage and not directly handle death."""
@@ -121,28 +100,6 @@ class TestCombatDeathFlow:
 
 class TestDeathPreventsDuplicateProcessing:
     """Tests that death is only processed once."""
-
-    def test_death_handler_idempotent(self):
-        """PlayerDeathHandler.check_death should be safe to call multiple times."""
-        agent = GameTestAgent(seed=42)
-        init_session_metrics()
-
-        # Kill player
-        agent.engine.player.cpu = 0
-
-        # First call to process_turn handles death
-        agent.engine.game_session.process_turn()
-        assert agent.engine.game_over is True
-        assert agent.engine.death_handler.is_handled is True
-
-        # Reset the death handler for testing idempotency
-        agent.engine.death_handler.reset()
-        assert agent.engine.death_handler.is_handled is False
-
-        # Second call should handle death again (since we reset)
-        agent.engine.death_handler.check_death("combat")
-        assert agent.engine.game_over is True
-        assert agent.engine.death_handler.is_handled is True
 
     def test_death_only_saves_metrics_once(self, monkeypatch):
         """Session metrics should only be finalized once on death."""

@@ -4,11 +4,8 @@ Phase 3.3: Performance and Stress Tests
 Tests system performance under high load and stress conditions.
 
 Test coverage:
-- Event flood handling (1000+ events/second)
-- Button spam (rapid presses)
-- Simultaneous multi-button presses
-- Axis event deduplication
-- Memory leaks from repeated actions
+- Axis event flood: 100 events stay fast and all reach the analog handler
+- Button spam: 50 presses stay fast and each runs exactly one turn
 """
 
 import time
@@ -81,14 +78,18 @@ class TestEventFloodHandling:
 
         # Should process 100 events in under 100ms (1ms per event avg)
         assert elapsed < 0.1, f"Took {elapsed:.3f}s to process 100 events (too slow)"
+        # Every event reached the analog handler: it holds the last value sent
+        assert input_handler.gamepad_handler.analog_handler.left_x == int(9 * 3276.7)
 
     def test_button_spam_performance(self, game_setup):
         """Handle rapid button presses without performance degradation."""
         game, input_handler = game_setup
+        game.enemy_manager.enemies.clear()
+        start_turn = game.turn
 
         start_time = time.process_time()
 
-        # Spam A button 50 times
+        # Spam A button (WAIT in gameplay) 50 times
         for i in range(50):
             press = tcod.event.ControllerButton(
                 type="CONTROLLERBUTTONDOWN", which=0, button=CB.A, pressed=True
@@ -105,31 +106,5 @@ class TestEventFloodHandling:
         # Should process 100 button events in under 500ms (5ms per event is acceptable)
         # Button events are more expensive than axis events due to action execution
         assert elapsed < 0.5, f"Took {elapsed:.3f}s to process 100 button events (too slow)"
-
-
-class TestMemoryLeaks:
-    """Test for memory leaks from repeated actions."""
-
-    def test_repeated_context_switches_dont_leak(self, game_setup):
-        """Rapidly switching contexts doesn't leak memory."""
-        game, input_handler = game_setup
-
-        # Switch contexts 100 times - memory leak would cause slowdown/crash
-        for i in range(100):
-            # Toggle inventory state
-            game.show_inventory = not game.show_inventory
-        # No exception means no memory leak detected
-
-    def test_repeated_navigation_doesnt_leak(self, game_setup):
-        """Repeated menu navigation doesn't leak memory."""
-        game, input_handler = game_setup
-        game.show_inventory = True
-
-        # Navigate up/down 200 times
-        for i in range(200):
-            direction = CB.DPAD_UP if i % 2 == 0 else CB.DPAD_DOWN
-            event = tcod.event.ControllerButton(
-                type="CONTROLLERBUTTONDOWN", which=0, button=direction, pressed=True
-            )
-            input_handler.handle_controller_button(event)
-        # No exception after 200 navigations means no memory leak
+        # Each press ran exactly one wait turn; releases did nothing
+        assert game.turn == start_turn + 50

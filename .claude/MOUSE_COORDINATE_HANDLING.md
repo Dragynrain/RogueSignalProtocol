@@ -66,4 +66,4 @@ if world_pos:
 - Menu loops: convert with `isinstance` checks before dispatching, keep the original event on `None`.
 - Works in both glyph and graphics mode, and at different window sizes.
 - Clicks at the screen edges and rapid clicking do not crash.
-- Existing tests: `tests/unit/test_input_mouse_handling.py`, `tests/unit/test_menu_mouse_handler.py`, `tests/integration/test_input_mouse.py`, `tests/integration/test_mouse_interaction_contexts.py`.
+- Existing tests: `tests/unit/test_input_mouse_handling.py`, `tests/unit/test_menu_mouse_handler.py`, `tests/integration/test_mouse_interaction_contexts.py`.

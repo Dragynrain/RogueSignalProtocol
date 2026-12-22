@@ -2,15 +2,17 @@
 """
 Integration tests for Ascension Save/Load System (Phase 5).
 
-Tests save/load roundtrip for ascension level, node capacity states,
-and used blind spots.
+Tests save/load of ascension state. The full round-trip of used blind spots and
+node capacity is in tests/integration/test_save_load.py::TestFullStateRoundTrip.
 """
 
+import json
 from unittest.mock import MagicMock
 
 import pytest
 
-from rsp.level.map import RestoreNode
+from rsp.systems.persistence import GameStatePersistence
+from rsp.systems.save import SaveGameManager
 
 
 class TestAscensionSaveLoadRoundtrip:
@@ -97,164 +99,43 @@ class TestAscensionSaveLoadRoundtrip:
         assert save_data["ascension_level"] == 20
 
 
-class TestUsedBlindSpotsSaveLoad:
-    """Test used blind spots (A20) persist across save/load."""
+class TestAscensionLoad:
+    """Loading restores the ascension level and rebuilds its modifiers."""
 
-    def test_used_blind_spots_saved(self):
-        """Used blind spots should be saved."""
-        # Test the serialization format directly
-        used_blind_spots = {(5, 5), (10, 10)}
-        serialized = [f"{x},{y}" for x, y in used_blind_spots]
+    def _rewrite_save(self, edit):
+        path = SaveGameManager._get_save_file_path()
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        edit(data)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
 
-        assert len(serialized) == 2
-        assert all(isinstance(pos, str) for pos in serialized)
+    def test_load_recalculates_modifiers_from_saved_level(self, basic_game_engine):
+        game = basic_game_engine
+        assert SaveGameManager.save_game(game)
+        self._rewrite_save(lambda d: d.update(ascension_level=7))
 
-    def test_used_blind_spots_format(self):
-        """Used blind spots should be saved as coordinate strings."""
-        used_blind_spots = {(5, 5), (10, 10)}
-        serialized = [f"{x},{y}" for x, y in used_blind_spots]
+        assert GameStatePersistence(game).load_from_save() is True
+        assert game.ascension_level == 7
+        assert game.ascension_modifiers.hostile_trace_bonus == 0.2  # A7
+        assert game.ascension_modifiers.enemy_damage_multiplier == 1.2  # A4
 
-        # Should be strings like "5,5" and "10,10"
-        assert all("," in pos for pos in serialized)
-        assert "5,5" in serialized
-        assert "10,10" in serialized
+    def test_old_save_without_ascension_fields_loads_at_a0(self, basic_game_engine):
+        game = basic_game_engine
+        game.ascension_level = 9
+        assert SaveGameManager.save_game(game)
 
+        def strip(d):
+            del d["ascension_level"]
+            del d["map_state"]["used_blind_spots"]
+            del d["map_state"]["node_capacity"]
 
-class TestNodeCapacitySaveLoad:
-    """Test node capacity state (A13) persists across save/load."""
+        self._rewrite_save(strip)
 
-    def test_node_capacity_serialization(self):
-        """Node capacity states should serialize correctly."""
-        # Set up nodes with capacity
-        cooling_node = RestoreNode(node_type="cooling", total_capacity=150)
-        cooling_node.used_capacity = 60  # Partially used
-
-        cpu_node = RestoreNode(node_type="cpu", total_capacity=100)
-        cpu_node.used_capacity = 100  # Depleted
-
-        ghost_node = RestoreNode(node_type="ghost", total_capacity=75)
-        ghost_node.used_capacity = 0  # Unused
-
-        cooling_nodes = {(5, 5): cooling_node}
-        cpu_recovery_nodes = {(10, 10): cpu_node}
-        ghost_nodes = {(15, 15): ghost_node}
-
-        # Test serialization format (same as in game_save.py)
-        node_capacity = {
-            "cooling": {
-                f"{pos[0]},{pos[1]}": node.used_capacity for pos, node in cooling_nodes.items()
-            },
-            "cpu": {
-                f"{pos[0]},{pos[1]}": node.used_capacity for pos, node in cpu_recovery_nodes.items()
-            },
-            "ghost": {
-                f"{pos[0]},{pos[1]}": node.used_capacity for pos, node in ghost_nodes.items()
-            },
-        }
-
-        assert "cooling" in node_capacity
-        assert "cpu" in node_capacity
-        assert "ghost" in node_capacity
-
-    def test_cooling_node_capacity_serialized(self):
-        """Cooling node used_capacity should serialize correctly."""
-        cooling_node = RestoreNode(node_type="cooling", total_capacity=150)
-        cooling_node.used_capacity = 60
-
-        cooling_nodes = {(5, 5): cooling_node}
-        serialized = {
-            f"{pos[0]},{pos[1]}": node.used_capacity for pos, node in cooling_nodes.items()
-        }
-
-        assert "5,5" in serialized
-        assert serialized["5,5"] == 60
-
-    def test_cpu_node_capacity_serialized(self):
-        """CPU node used_capacity should serialize (including depleted)."""
-        cpu_node = RestoreNode(node_type="cpu", total_capacity=100)
-        cpu_node.used_capacity = 100  # Depleted
-
-        cpu_nodes = {(10, 10): cpu_node}
-        serialized = {f"{pos[0]},{pos[1]}": node.used_capacity for pos, node in cpu_nodes.items()}
-
-        assert "10,10" in serialized
-        assert serialized["10,10"] == 100
-
-    def test_ghost_node_capacity_serialized(self):
-        """Ghost node used_capacity should serialize correctly."""
-        ghost_node = RestoreNode(node_type="ghost", total_capacity=75)
-        ghost_node.used_capacity = 0  # Unused
-
-        ghost_nodes = {(15, 15): ghost_node}
-        serialized = {f"{pos[0]},{pos[1]}": node.used_capacity for pos, node in ghost_nodes.items()}
-
-        assert "15,15" in serialized
-        assert serialized["15,15"] == 0
-
-
-class TestOldSaveMigration:
-    """Test old saves without ascension data default correctly."""
-
-    def test_missing_ascension_defaults_to_zero(self):
-        """Old save without ascension_level should default to A0."""
-        # Simulate old save data without ascension field
-        old_save = {
-            "level": 1,
-            "turn": 100,
-            "game_over": False,
-            "admin_spawned": False,
-            "dungeon_seed": 12345,
-            "player": {"x": 10, "y": 10, "cpu": 100},
-            "map": {"tiles": {}},
-            "enemies": [],
-        }
-
-        # The get with default should handle this
-        ascension_level = old_save.get("ascension_level", 0)
-        assert ascension_level == 0
-
-    def test_missing_used_blind_spots_defaults_to_empty(self):
-        """Old save without used_blind_spots should default to empty."""
-        old_map_data = {
-            "tiles": {},
-            "blind_spots": ["5,5", "10,10"],
-            # No used_blind_spots key
-        }
-
-        used_blind_spots = old_map_data.get("used_blind_spots", [])
-        assert used_blind_spots == []
-
-    def test_missing_node_capacity_defaults_to_empty(self):
-        """Old save without node_capacity should default to empty."""
-        old_map_data = {
-            "tiles": {},
-            "cooling_nodes": ["5,5"],
-            # No node_capacity key
-        }
-
-        node_capacity = old_map_data.get("node_capacity", {})
-        assert node_capacity == {}
-
-
-class TestAscensionModifiersRecalculatedOnLoad:
-    """Test that ascension modifiers are recalculated when loading."""
-
-    def test_modifiers_recalculated_from_saved_level(self):
-        """Loading A7 save should recalculate A7 modifiers."""
-        from rsp.systems.ascension import calculate_ascension_modifiers
-
-        # Simulate what happens on load
-        saved_ascension = 7
-        modifiers = calculate_ascension_modifiers(saved_ascension)
-
-        # Should have cumulative modifiers from A1-A7
-        assert modifiers.scanner_vision_bonus == 1  # A1
-        assert modifiers.enemy_hp_bonus == 10  # A2
-        assert modifiers.trace_gain_multiplier == 2.0  # A3
-        assert modifiers.enemy_damage_multiplier == 1.2  # A4
-        assert modifiers.enemy_vision_bonus == 1  # A5
-        assert modifiers.blind_spot_reduction_per_floor == 1  # A6
-        assert modifiers.hostile_trace_bonus == 0.2  # A7
+        assert GameStatePersistence(game).load_from_save() is True
+        assert game.ascension_level == 0
+        assert game.ascension_modifiers.enemy_hp_bonus == 0
+        assert game.game_map.used_blind_spots == set()
 
 
 class TestTraceIncreaseWithAscensionModifiers:

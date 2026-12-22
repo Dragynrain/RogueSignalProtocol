@@ -41,12 +41,45 @@ All notable changes to Rogue Signal Protocol will be documented in this file.
 - Dialogue boxes fit their text.
 
 ### Fixed
+- Level generation no longer leaves walled-off pockets of floor, so pickups, nodes and enemies
+  are never placed where the player cannot reach them (about 1 level in 13 had one).
 - Explosions started a row above the enemy, flew off the map before they could be seen, and were
   drawn over open dialogues.
 - The brightest sprite colors were left out of explosions.
 - On large displays the status bar covered the top of the map.
 - Ascension modifiers were cut off, and locked levels looked ticked.
 - Help labels were not centered over their sprites.
+- Clicking empty space in the Settings menu changed a setting (master volume, or whichever
+  option was selected).
+- Right-clicking while a dialogue or achievement popup was up closed the inventory, look mode or
+  targeting behind it.
+- A misspelled name in default_bindings.json now stops the game with an error instead of
+  silently dropping that binding.
+- Gamepad remaps to buttons without a short name (paddles, MISC1) were lost on restart.
+- The gamepad footer in the binding menus showed "?" instead of the X and Y buttons.
+- Help text named the wait key "Numpad5" instead of "Numpad 5".
+- Turning the gamepad off in Settings did not stop a held stick from moving the player.
+- Holding the D-pad left or right did not repeat in the Controls, key and button binding, and
+  Ascension menus.
+- Holding the stick left or right did not turn help pages in glyph mode.
+- Badly damaged enemies never fled: the escape route came back empty every time. They now run
+  once their CPU drops below the flee threshold.
+- The death screen said "Save data purged" even when the save file could not be deleted.
+- Cooling and ghost nodes ignored their strength settings in game_rules.json.
+- The game stops with an error if game_rules.json or its version is missing, instead of showing
+  version 0.0.0.
+- The version bump script now lists files it could not update instead of skipping them, and
+  moves the Linux packaging files to the new version even when they still hold an older one.
+- Level generation never made the choke points it was meant to: wide corridors are now
+  narrowed at a few spots, so maps for the same seed look different.
+- The Admin's damage resistance in game_content.json was ignored; the game always used 50%
+  (minimum 5). It now reads the values from the file.
+- The attack preview now uses the same numbers as the real attack, so it follows changes to
+  the shadow bonus and enemy resistance in the config files.
+- The player's starting CPU, RAM and max heat now come from game_rules.json.
+- Master Hacker could never be earned: it asked for 12 different exploits, but a run only
+  offers 10 (the starting exploit plus 9 pickups). It now asks for 10, and exploit pickups
+  never repeat an exploit you have or have already used this run.
 
 ## [1.0.1] - 2026-06-01
 

@@ -17,198 +17,6 @@ class TestMovementQueueBasics:
 
         assert enemy.move_queue == []
 
-    def test_add_moves_to_queue(self):
-        """Enemy can add moves to queue."""
-        enemy = enemy_builder("scanner", pos=(10, 10))
-
-        enemy.move_queue = [Position(11, 10), Position(12, 10)]
-
-        assert len(enemy.move_queue) == 2
-        assert enemy.move_queue[0] == Position(11, 10)
-        assert enemy.move_queue[1] == Position(12, 10)
-
-    def test_move_queue_fifo_order(self):
-        """Queue should consume moves in FIFO order (first in, first out)."""
-        enemy = enemy_builder("scanner", pos=(10, 10))
-        game_map = map_builder()
-
-        # Queue up 3 moves
-        enemy.move_queue = [
-            Position(11, 10),  # First move
-            Position(12, 10),  # Second move
-            Position(13, 10),  # Third move
-        ]
-
-        # Execute first move
-        if enemy.move_queue:
-            next_move = enemy.move_queue.pop(0)  # FIFO
-            enemy.position = next_move
-
-        assert enemy.position == Position(11, 10)
-        assert len(enemy.move_queue) == 2
-        assert enemy.move_queue[0] == Position(12, 10)
-
-
-class TestMovementQueueSizeLimit:
-    """Test movement queue size constraints."""
-
-    def test_move_queue_size_limit_three(self):
-        """Movement queue should be limited to 3 positions."""
-        enemy = enemy_builder("patrol", pos=(5, 5))
-
-        # Try to add 5 moves
-        full_path = [
-            Position(6, 5),
-            Position(7, 5),
-            Position(8, 5),
-            Position(9, 5),
-            Position(10, 5),
-        ]
-
-        # Queue should only store first 3
-        enemy.move_queue = full_path[:3]
-
-        assert len(enemy.move_queue) == 3
-        assert enemy.move_queue[0] == Position(6, 5)
-        assert enemy.move_queue[2] == Position(8, 5)
-
-    def test_queue_doesnt_overflow(self):
-        """Adding to full queue should not cause errors."""
-        enemy = enemy_builder("patrol", pos=(5, 5))
-
-        # Fill queue
-        enemy.move_queue = [Position(6, 5), Position(7, 5), Position(8, 5)]
-
-        # Verify full
-        assert len(enemy.move_queue) == 3
-
-
-class TestQueueRefillBehavior:
-    """Test queue refill when empty."""
-
-    def test_empty_queue_triggers_refill(self):
-        """When queue is empty, enemy should calculate new path."""
-        enemy = enemy_builder("patrol", pos=(10, 10), patrol_points=[(15, 15), (20, 20)])
-        game_map = map_builder(width=40, height=40)
-
-        # Start with empty queue
-        enemy.move_queue = []
-
-        # After calling move() with empty queue, it should refill
-        # (This would be tested in integration - here we test the condition)
-        assert len(enemy.move_queue) == 0  # Starts empty
-
-    def test_queue_exhaustion_during_patrol(self):
-        """Patrol enemy exhausts queue and needs new path to next point."""
-        enemy = enemy_builder("patrol", pos=(10, 10), patrol_points=[(10, 15), (15, 15)])
-
-        # Simulate exhausting queue
-        enemy.move_queue = [Position(10, 11)]
-
-        # Pop last move
-        enemy.move_queue.pop(0)
-
-        # Queue now empty - enemy needs to recalculate
-        assert len(enemy.move_queue) == 0
-
-
-class TestStateChangeQueueBehavior:
-    """Test how state changes affect movement queue."""
-
-    def test_becoming_hostile_clears_old_patrol_queue(self):
-        """When enemy becomes HOSTILE, old patrol queue should be cleared."""
-        enemy = enemy_builder(
-            "patrol",
-            pos=(10, 10),
-            state=EnemyState.UNAWARE,
-            patrol_points=[(15, 15)],
-            move_queue=[(11, 10), (12, 10)],
-        )
-
-        # Enemy has patrol queue
-        assert len(enemy.move_queue) == 2
-
-        # Enemy spots player and becomes HOSTILE
-        enemy.state = EnemyState.HOSTILE
-        enemy.last_seen_player = Position(20, 20)
-
-        # Old patrol queue should be cleared (in actual move() logic)
-        # This test verifies the state change occurred
-        assert enemy.state == EnemyState.HOSTILE
-
-    def test_alert_state_keeps_queue(self):
-        """ALERT state (heard something) may keep partial queue."""
-        enemy = enemy_builder(
-            "scanner", pos=(10, 10), state=EnemyState.UNAWARE, move_queue=[(11, 10), (12, 10)]
-        )
-
-        # Enemy becomes ALERT (heard player)
-        enemy.state = EnemyState.ALERT
-
-        # Queue behavior depends on alert logic - just test state
-        assert enemy.state == EnemyState.ALERT
-
-
-class TestQueueBlockageRecovery:
-    """Test queue behavior when path becomes blocked."""
-
-    def test_blocked_move_in_queue(self):
-        """If queued move is blocked, enemy should handle gracefully."""
-        game_map = map_builder(width=30, height=30, walls=[(11, 10), (12, 10)])  # Block path
-
-        enemy = enemy_builder(
-            "scanner", pos=(10, 10), move_queue=[(11, 10), (12, 10)]
-        )  # Blocked path
-
-        # Enemy has moves queued to blocked positions
-        assert len(enemy.move_queue) == 2
-
-        # When trying to move to (11, 10), should detect wall
-        next_move = enemy.move_queue[0]
-        is_blocked = game_map.is_wall(next_move)
-
-        assert is_blocked is True  # Move is blocked
-
-    def test_queue_with_partial_blockage(self):
-        """Queue where second move is blocked but first is valid."""
-        game_map = map_builder(width=30, height=30, walls=[(12, 10)])  # Only second move blocked
-
-        enemy = enemy_builder("scanner", pos=(10, 10), move_queue=[(11, 10), (12, 10), (13, 10)])
-
-        # First move should be valid
-        assert not game_map.is_wall(enemy.move_queue[0])
-        # Second move is blocked
-        assert game_map.is_wall(enemy.move_queue[1])
-
-
-class TestQueueFromPathfinding:
-    """Test queue population from pathfinding results."""
-
-    def test_path_to_queue_conversion(self):
-        """Path from TCOD pathfinding should populate queue correctly."""
-        enemy = enemy_builder("scanner", pos=(5, 5))
-
-        # Simulate TCOD pathfinding result (list of (x, y) tuples)
-        pathfinding_result = [(6, 5), (7, 5), (8, 5), (9, 5)]
-
-        # Convert to queue (first 3 moves)
-        enemy.move_queue = [Position(x, y) for x, y in pathfinding_result[:3]]
-
-        assert len(enemy.move_queue) == 3
-        assert enemy.move_queue[0] == Position(6, 5)
-        assert enemy.move_queue[2] == Position(8, 5)
-
-    def test_empty_path_results_in_empty_queue(self):
-        """No path found should result in empty queue."""
-        enemy = enemy_builder("scanner", pos=(5, 5))
-
-        # Pathfinding failed - no path
-        pathfinding_result = []
-
-        enemy.move_queue = [Position(x, y) for x, y in pathfinding_result[:3]]
-
-        assert len(enemy.move_queue) == 0
-
 
 class TestPathfindingHelper:
     """Test centralized pathfinding helper."""
@@ -789,27 +597,14 @@ class TestQueueMaintenance:
 class TestQueueInvalidation:
     """Test queue invalidation triggers."""
 
-    def test_queue_clears_on_state_change(self):
-        """Queue clears when enemy state changes."""
-        enemy = enemy_builder("scanner", pos=(10, 10))
-        enemy.state = EnemyState.UNAWARE
-        enemy.move_queue = [Position(11, 10), Position(12, 10), Position(13, 10)]
-
-        # Simulate state change (actual clearing happens in game_session.py)
-        old_state = enemy.state
-        enemy.state = EnemyState.HOSTILE
-        if enemy.state != old_state:
-            enemy.move_queue.clear()
-
-        assert len(enemy.move_queue) == 0, "Queue should clear on state change"
-
     def test_queue_clears_on_blocked_move(self):
         """Queue clears when move is blocked."""
         from unittest.mock import Mock
 
         game_map = map_builder(width=40, height=40, walls=[(11, 10)])
         enemy = enemy_builder("scanner", pos=(10, 10))
-        enemy.move_queue = [Position(11, 10)]  # Blocked position
+        # First step is a wall; the rest of the plan must be thrown away too
+        enemy.move_queue = [Position(11, 10), Position(12, 10), Position(13, 10)]
         player = Mock()
         player.x = 20
         player.y = 20
@@ -820,7 +615,8 @@ class TestQueueInvalidation:
         result = enemy.move(game_map, player, game_engine)
 
         assert result is False, "Move should fail when blocked"
-        assert len(enemy.move_queue) == 0, "Queue should clear when blocked"
+        assert enemy.move_queue == [], "Queue should clear when blocked"
+        assert enemy.position == Position(10, 10)
 
     def test_queue_does_not_clear_on_successful_move(self):
         """Queue should NOT clear when move succeeds, only when blocked or state changes."""

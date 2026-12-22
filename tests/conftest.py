@@ -218,11 +218,16 @@ def global_file_isolation(request, isolated_data_dir, monkeypatch):
     Scope: function (every test gets a fresh patch)
     Applied: automatically to all tests (except those marked with skip_file_isolation)
     """
-    # Skip isolation for tests that specifically test file path initialization
-    if "skip_file_isolation" in request.keywords:
-        return
-
     import rsp.core.file_paths as game_file_paths
+
+    # Skip isolation for tests that specifically test file path initialization, but put the
+    # module state back afterwards: they reset _data_directory, and class-scoped fixtures of
+    # later tests on this worker run before this fixture can patch it again
+    if "skip_file_isolation" in request.keywords:
+        saved = (game_file_paths._data_directory, game_file_paths._is_portable_mode)
+        yield
+        game_file_paths._data_directory, game_file_paths._is_portable_mode = saved
+        return
 
     # Patch the main entry point for all file paths
     monkeypatch.setattr(game_file_paths, "get_data_directory", lambda: isolated_data_dir)
@@ -230,6 +235,25 @@ def global_file_isolation(request, isolated_data_dir, monkeypatch):
     # Also ensure the module-level cache is set
     monkeypatch.setattr(game_file_paths, "_data_directory", isolated_data_dir)
     monkeypatch.setattr(game_file_paths, "_is_portable_mode", True)
+
+    # The data dir is shared by every test on this worker: drop settings a previous
+    # test saved so each test starts from the defaults
+    (isolated_data_dir / "saves" / "user_settings.json").unlink(missing_ok=True)
+    yield
+
+
+@pytest.fixture(scope="class", autouse=True)
+def data_directory_for_class_fixtures(isolated_data_dir):
+    """Class- and module-scoped fixtures run before global_file_isolation patches the data dir.
+
+    If an earlier test on this worker left the file_paths module uninitialized, point it at the
+    worker's isolated dir so those fixtures can build a GameEngine.
+    """
+    import rsp.core.file_paths as game_file_paths
+
+    if game_file_paths._data_directory is None:
+        game_file_paths._data_directory = isolated_data_dir
+        game_file_paths._is_portable_mode = True
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -308,6 +332,32 @@ def isolate_config_state():
         GameBalance.load_from_json()
     except Exception:
         pass  # Ignore errors during cleanup (some tests intentionally break config)
+
+
+@pytest.fixture(autouse=True)
+def null_engine_audio(request, monkeypatch):
+    """Give GameEngine() a NullSoundManager when a test does not pass one.
+
+    A real SoundManager decodes every sound file, about 0.8 s per engine. Tests
+    marked `audio` and the audio test modules keep the real class.
+    """
+    module_name = getattr(request.module, "__name__", "")
+    if "audio" in request.keywords or "audio" in module_name:
+        return
+    import rsp.core.engine as engine_module
+    from rsp.systems.audio import NullSoundManager
+
+    monkeypatch.setattr(engine_module, "SoundManager", NullSoundManager)
+
+
+@pytest.fixture(autouse=True)
+def reset_input_device_tracker():
+    """Start every test on keyboard so help-text device detection does not leak."""
+    from rsp.input.device_tracker import reset_to_default
+
+    reset_to_default()
+    yield
+    reset_to_default()
 
 
 @pytest.fixture(autouse=True)

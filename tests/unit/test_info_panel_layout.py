@@ -14,7 +14,10 @@ from rsp.ui.info_panel import InfoPanelRenderer, InfoProvider
 
 
 def _info(n):
-    return {"title": "INFO", "lines": [{"text": f"line {i}", "color": (255, 255, 255)} for i in range(n)]}
+    return {
+        "title": "INFO",
+        "lines": [{"text": f"line {i}", "color": (255, 255, 255)} for i in range(n)],
+    }
 
 
 def _render(n_lines):

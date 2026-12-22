@@ -14,6 +14,7 @@ import os
 import sys
 
 import pytest
+import tcod
 
 # Add the project root directory to sys.path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
@@ -24,6 +25,8 @@ from rsp.entities.base import Position
 from rsp.level.generator import LevelGenerator
 from rsp.level.map import GameMap
 from rsp.level.structure import BSPRoomGenerator, RoomGenerator
+from rsp.rendering.core import GameRenderer
+from rsp.utils.unicode import GameGlyphs
 
 
 class TestNewGameSmokeTests:
@@ -60,6 +63,9 @@ class TestNewGameSmokeTests:
 
         # Validate level generator is properly initialized
         assert isinstance(engine.level_generator.room_generator, RoomGenerator)
+
+        # Noise-based blind spots (shadows) were placed
+        assert len(engine.game_map.blind_spots) > 0
 
     def test_new_game_with_bsp_generation(self):
         """Test New Game explicitly with BSP generation enabled."""
@@ -107,38 +113,6 @@ class TestNewGameSmokeTests:
         assert len(game_map.walls) > 0
         assert len(level_generator.last_generated_rooms) > 0
 
-    def test_new_game_ascii_rendering_mode(self):
-        """
-        Test New Game startup with ASCII/glyphs rendering mode.
-
-        Validates that ASCII rendering doesn't cause startup crashes.
-        """
-        settings = GameSettings()
-        settings.graphics_mode = "glyphs"  # ASCII mode
-
-        engine = GameEngine(settings=settings)
-
-        # Validate game started successfully
-        assert engine.game_state.level == 1
-        assert len(engine.enemies) > 0
-        assert settings.graphics_mode == "glyphs"
-
-    def test_new_game_graphics_rendering_mode(self):
-        """
-        Test New Game startup with graphics rendering mode.
-
-        Validates that graphics rendering doesn't cause startup crashes.
-        """
-        settings = GameSettings()
-        settings.graphics_mode = "graphics"  # Graphics mode
-
-        engine = GameEngine(settings=settings)
-
-        # Validate game started successfully
-        assert engine.game_state.level == 1
-        assert len(engine.enemies) > 0
-        assert settings.graphics_mode == "graphics"
-
     def test_new_game_deterministic_generation(self):
         """
         Test that same seed produces identical game states.
@@ -184,71 +158,6 @@ class TestNewGameSmokeTests:
         # If this fails, it's astronomically unlikely but not a bug
         assert walls_1 != walls_2
 
-    def test_new_game_all_tcod_features_active(self):
-        """
-        Comprehensive test ensuring all new TCOD features work together.
-
-        Tests:
-        - BSP generation
-        - TCOD random (reproducible RNG)
-        - Perlin noise (shadow placement)
-        - Dijkstra maps (enemy AI capabilities)
-        """
-        settings = GameSettings()
-        engine = GameEngine(settings=settings)
-
-        # Validate traditional room generation
-        assert isinstance(engine.level_generator.room_generator, RoomGenerator)
-
-        # Validate shadows were placed (noise-based)
-        assert len(engine.game_map.blind_spots) > 0
-
-        # Validate enemy pathfinding works (uses Dijkstra capabilities)
-        if len(engine.enemies) > 0:
-            enemy = engine.enemies[0]
-            # Enemy should have valid pathfinding capabilities
-            assert enemy.position.is_valid(GameConfig.MAP_WIDTH, GameConfig.MAP_HEIGHT)
-
-        # Validate deterministic generation (TCOD random)
-        # This is implicitly tested by deterministic_generation test above
-
-    def test_new_game_multiple_levels_progression(self):
-        """
-        Test that game can generate multiple levels without crashing.
-
-        This catches issues with state cleanup between levels.
-
-        NOTE: This test creates multiple engines since we can't control
-        the level during GameEngine init. Each init generates level 1.
-        """
-        settings = GameSettings()
-
-        # Create multiple game instances (each starts at level 1)
-        for i in range(3):
-            engine = GameEngine(settings=settings)
-
-            # Validate each game generates correctly
-            assert engine.game_state.level == 1
-            assert len(engine.game_map.walls) > 0
-            assert len(engine.enemies) > 0
-
-    def test_new_game_edge_case_minimum_rooms(self):
-        """Test New Game handles minimum room count edge cases."""
-        settings = GameSettings()
-        engine = GameEngine(settings=settings)
-
-        # Even with BSP, should generate at least spawn room
-        assert len(engine.level_generator.last_generated_rooms) >= 1
-
-        # Should have walkable floor tiles
-        walkable_tiles = 0
-        for x in range(GameConfig.MAP_WIDTH):
-            for y in range(GameConfig.MAP_HEIGHT):
-                if not engine.game_map.is_wall(Position(x, y)):
-                    walkable_tiles += 1
-
-        assert walkable_tiles > 0
-
 
 class TestActualNewGameRenderingSmoke:
     """
@@ -263,77 +172,6 @@ class TestActualNewGameRenderingSmoke:
 
     Merged from test_actual_new_game_smoke.py
     """
-
-    def test_new_game_flow_with_rendering(self):
-        """
-        Simulate the actual New Game flow with rendering and mouse events.
-
-        This catches runtime errors that unit tests miss, like GameConfig.CONSOLE_WIDTH bugs.
-        """
-        from unittest.mock import Mock, patch
-
-        import tcod
-
-        from rsp.input.handler import InputHandler
-        from rsp.ui.menus import MainMenu
-
-        with patch("rsp.systems.audio.SoundManager"):
-            settings = GameSettings()
-
-            # Create main menu
-            menu = MainMenu(settings)
-            menu.selected_option = 0  # "New Game" is first option
-
-            # Simulate pressing Enter to start new game
-            with patch("rsp.systems.save.SaveGameManager.save_exists", return_value=False):
-                key_event = tcod.event.KeyDown(
-                    scancode=tcod.event.Scancode.RETURN,
-                    sym=tcod.event.KeySym.RETURN,
-                    mod=tcod.event.Modifier.NONE,
-                )
-                result = menu.handle_input(key_event)
-                assert result in (
-                    "new_game",
-                    "continue",
-                    "",
-                ), f"Expected game start action, got: {result}"
-
-            # Create game engine
-            engine = GameEngine(settings=settings, load_save=False)
-
-            # Mock context for mouse events
-            mock_context = Mock()
-            mock_sdl_window = Mock()
-            mock_sdl_window.size = (1280, 800)
-            mock_context.sdl_window = mock_sdl_window
-            engine.context = mock_context
-
-            input_handler = InputHandler(engine)
-
-            # Simulate several frames of mouse events
-            for frame in range(10):
-                mock_event = Mock()
-                mock_event.position = Mock()
-                mock_event.position.x = 400
-                mock_event.position.y = 300
-
-                # Should not raise AttributeError for CONSOLE_WIDTH/HEIGHT
-                try:
-                    input_handler.handle_mouse_motion(mock_event)
-                except AttributeError as e:
-                    error_str = str(e)
-                    if "CONSOLE_WIDTH" in error_str or "CONSOLE_HEIGHT" in error_str:
-                        pytest.fail(f"CRITICAL: Mouse handling has config attribute error: {e}")
-                    if "SCREEN_WIDTH" in error_str or "SCREEN_HEIGHT" in error_str:
-                        pytest.fail(f"CRITICAL: Mouse handling missing SCREEN constants: {e}")
-                except Exception:
-                    pass  # Other exceptions are fine in test environment
-
-            # Verify game initialized successfully
-            assert engine.game_state.level == 1
-            assert engine.player is not None
-            assert len(engine.enemies) > 0
-            assert len(engine.game_map.walls) > 0
 
     def test_input_handler_mouse_coordinate_conversion(self):
         """
@@ -401,204 +239,78 @@ class TestActualNewGameRenderingSmoke:
 
 class TestFullRenderingPipeline:
     """
-    Complete rendering pipeline smoke tests with ZERO mocking.
+    Render real frames from a real new game, with no exception swallowing.
 
-    These tests actually render frames to catch bugs that only appear
-    during real rendering, like the game_info_panel.py bug where
-    game.game_state.screen was accessed but doesn't exist.
+    Each test fails on any exception from the renderer and checks that the
+    player glyph was drawn, so a renderer that silently draws nothing also fails.
+    Inventory and help overlays are covered in
+    test_rendering_integration.py::TestGameRendererIntegration.
     """
 
-    def test_render_first_frame_glyphs_mode(self):
-        """
-        Render the actual first frame in glyphs mode.
-
-        This catches rendering errors like:
-        - AttributeError during info panel rendering
-        - Missing attributes on game objects
-        - Coordinate conversion bugs
-        """
-        import tcod
-
-        from rsp.rendering.core import GameRenderer
-
-        # Create real game with glyphs mode
+    @staticmethod
+    def _new_game(graphics_mode="glyphs"):
         settings = GameSettings()
-        settings.graphics_mode = "glyphs"
+        settings.graphics_mode = graphics_mode
         engine = GameEngine(settings=settings)
-
-        # Create real console
         console = tcod.console.Console(GameConfig.SCREEN_WIDTH, GameConfig.SCREEN_HEIGHT)
-
-        # Create real renderer (no mocking!)
         renderer = GameRenderer(settings, context=None)
+        return engine, console, renderer
 
-        # Simulate mouse movement (this triggers info panel updates)
+    @staticmethod
+    def _assert_player_drawn(console):
+        assert (console.ch == ord(GameGlyphs.PLAYER)).any(), "player glyph not drawn"
+
+    def test_render_first_frame_glyphs_mode(self):
+        """Render the first frame in glyphs mode with the mouse over the map."""
+        engine, console, renderer = self._new_game()
         engine.last_mouse_tile_x = 30
         engine.last_mouse_tile_y = 15
 
-        # THIS IS THE CRITICAL TEST: Actually render the frame
-        try:
-            renderer.render_game(console, engine, context=None)
-        except AttributeError as e:
-            pytest.fail(
-                f"RENDERING FAILURE: {e}\n"
-                f"This is a critical bug that prevents the game from running!\n"
-                f"The smoke test should have caught this before commit."
-            )
-        except Exception as e:
-            # Other exceptions might be acceptable (like missing context for graphics mode)
-            # but AttributeError means code is accessing non-existent attributes
-            if "has no attribute" in str(e):
-                pytest.fail(f"CRITICAL: Attribute error during rendering: {e}")
-            # Allow other exceptions for test environment limitations
-        # No critical exception means rendering code is sound
+        renderer.render_game(console, engine, context=None)
+
+        self._assert_player_drawn(console)
 
     def test_render_multiple_frames_with_mouse_movement(self):
-        """
-        Render multiple frames with mouse movement to catch state-dependent bugs.
-        """
-        import tcod
-
-        from rsp.rendering.core import GameRenderer
-
-        settings = GameSettings()
-        settings.graphics_mode = "glyphs"
-        engine = GameEngine(settings=settings)
-        console = tcod.console.Console(GameConfig.SCREEN_WIDTH, GameConfig.SCREEN_HEIGHT)
-        renderer = GameRenderer(settings, context=None)
-
-        # Simulate 10 frames with different mouse positions
-        mouse_positions = [
-            (10, 10),
-            (30, 15),
-            (50, 20),
-            (5, 5),
-            (40, 25),
-            (35, 30),
-            (20, 10),
-            (45, 35),
-            (15, 40),
-            (25, 20),
-        ]
-
-        for frame, (mouse_x, mouse_y) in enumerate(mouse_positions):
+        """Render several frames with the mouse at different tiles (info panel updates)."""
+        engine, console, renderer = self._new_game()
+        for mouse_x, mouse_y in [(10, 10), (50, 20), (5, 5), (35, 30), (15, 40)]:
             engine.last_mouse_tile_x = mouse_x
             engine.last_mouse_tile_y = mouse_y
-
-            try:
-                renderer.render_game(console, engine, context=None)
-            except AttributeError as e:
-                pytest.fail(f"Frame {frame} rendering failed at mouse ({mouse_x},{mouse_y}): {e}")
-            except Exception:
-                pass  # Other exceptions OK in test environment
-
-    def test_render_with_inventory_open(self):
-        """Test rendering with UI screens open (inventory, help, etc.)."""
-        import tcod
-
-        from rsp.rendering.core import GameRenderer
-
-        settings = GameSettings()
-        settings.graphics_mode = "glyphs"
-        engine = GameEngine(settings=settings)
-        console = tcod.console.Console(GameConfig.SCREEN_WIDTH, GameConfig.SCREEN_HEIGHT)
-        renderer = GameRenderer(settings, context=None)
-
-        # Test with inventory open
-        engine.show_inventory = True
-        try:
+            console.clear()
             renderer.render_game(console, engine, context=None)
-        except AttributeError as e:
-            pytest.fail(f"Inventory rendering failed: {e}")
-        except Exception:
-            pass
-
-        # Test with help open
-        engine.show_inventory = False
-        engine.show_help = True
-        try:
-            renderer.render_game(console, engine, context=None)
-        except AttributeError as e:
-            pytest.fail(f"Help screen rendering failed: {e}")
-        except Exception:
-            pass
+            self._assert_player_drawn(console)
 
     def test_render_with_enemies_visible(self):
-        """Test rendering with enemies in view to catch entity rendering bugs."""
-        import tcod
+        """Render with an enemy next to the player and the mouse hovering it."""
+        engine, console, renderer = self._new_game()
+        enemy = engine.enemies[0]
+        enemy.position.x = engine.player.position.x + 2
+        enemy.position.y = engine.player.position.y
+        engine.last_mouse_tile_x = enemy.position.x
+        engine.last_mouse_tile_y = enemy.position.y
 
-        from rsp.rendering.core import GameRenderer
+        renderer.render_game(console, engine, context=None)
 
-        settings = GameSettings()
-        settings.graphics_mode = "glyphs"
-        engine = GameEngine(settings=settings)
-        console = tcod.console.Console(GameConfig.SCREEN_WIDTH, GameConfig.SCREEN_HEIGHT)
-        renderer = GameRenderer(settings, context=None)
-
-        # Ensure at least one enemy is near player for visibility
-        if len(engine.enemies) > 0:
-            enemy = engine.enemies[0]
-            enemy.position.x = engine.player.position.x + 5
-            enemy.position.y = engine.player.position.y + 5
-
-        # Hover mouse over enemy position
-        engine.last_mouse_tile_x = engine.enemies[0].position.x if engine.enemies else 10
-        engine.last_mouse_tile_y = engine.enemies[0].position.y if engine.enemies else 10
-
-        try:
-            renderer.render_game(console, engine, context=None)
-        except AttributeError as e:
-            pytest.fail(f"Enemy rendering/info panel failed: {e}")
-        except Exception:
-            pass
+        self._assert_player_drawn(console)
 
     def test_render_achievement_popup(self):
-        """Test rendering with achievement popup active."""
-        import tcod
-
-        from rsp.rendering.core import GameRenderer
+        """Render with an achievement popup active."""
         from rsp.systems.achievements import AchievementManager
 
-        settings = GameSettings()
-        settings.graphics_mode = "glyphs"
-        engine = GameEngine(settings=settings)
-        console = tcod.console.Console(GameConfig.SCREEN_WIDTH, GameConfig.SCREEN_HEIGHT)
-        renderer = GameRenderer(settings, context=None)
-
-        # Queue an achievement popup
+        engine, console, renderer = self._new_game()
         AchievementManager._pending_popups = ["first_blood"]
         engine.achievement_popup_manager.update()
+        assert engine.achievement_popup_manager.has_active_popup()
 
-        try:
-            renderer.render_game(console, engine, context=None)
-        except AttributeError as e:
-            pytest.fail(f"Achievement popup rendering failed: {e}")
-        except Exception:
-            pass
+        renderer.render_game(console, engine, context=None)
+
+        self._assert_player_drawn(console)
 
     def test_render_graphics_mode_without_context(self):
-        """
-        Test that graphics mode fails gracefully without context.
+        """Graphics mode with no SDL context falls back without raising."""
+        engine, console, renderer = self._new_game(graphics_mode="graphics")
 
-        This shouldn't crash with AttributeError, just skip graphics rendering.
-        """
-        import tcod
-
-        from rsp.rendering.core import GameRenderer
-
-        settings = GameSettings()
-        settings.graphics_mode = "graphics"  # Graphics mode
-        engine = GameEngine(settings=settings)
-        console = tcod.console.Console(GameConfig.SCREEN_WIDTH, GameConfig.SCREEN_HEIGHT)
-        renderer = GameRenderer(settings, context=None)
-
-        # Should not raise AttributeError (context is None, so should fall back)
-        try:
-            renderer.render_game(console, engine, context=None)
-        except AttributeError as e:
-            pytest.fail(f"Graphics mode should fail gracefully without context: {e}")
-        except Exception:
-            pass  # Other exceptions are OK
+        renderer.render_game(console, engine, context=None)
 
 
 if __name__ == "__main__":

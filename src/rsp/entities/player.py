@@ -49,17 +49,15 @@ class Player:
         self.position = Position(x, y)
         self.last_position = Position(x, y)
 
-        # Core stats
-        self.cpu = 100
-        self.max_cpu = 100
+        # Core stats (starting values from game_rules.json "gameplay")
+        self.cpu = GameConfig.DEFAULT_PLAYER_CPU
+        self.max_cpu = GameConfig.DEFAULT_PLAYER_CPU
         self.heat = 0
-        self._max_heat = 100  # Initialize max heat capacity
+        self._max_heat = GameConfig.MAX_HEAT
         self.trace_level = 0.0  # Global trace level (float for fractional increments)
-        self.ram_total = 8
+        self.ram_total = GameConfig.DEFAULT_PLAYER_RAM
 
         # Vision and abilities - load from config for easy balancing
-        from rsp.core.config import GameConfig
-
         self.base_vision_range = GameConfig._get_required("gameplay.player_base_vision_range")
 
         # A10: Vision override from ascension modifiers (None = use base_vision_range)
@@ -209,11 +207,6 @@ class Player:
 
         return False
 
-    def update_effects(self) -> None:
-        """Update temporary effects each turn."""
-        for effect in self.temporary_effects:
-            self.temporary_effects[effect] = max(0, self.temporary_effects[effect] - 1)
-
     def is_invisible(self) -> bool:
         """Check if player is effectively invisible."""
         return self.temporary_effects["traffic_masquerade_turns"] > 0
@@ -287,7 +280,7 @@ class Player:
     @property
     def max_heat(self) -> int:
         """Get maximum heat capacity."""
-        return getattr(self, "_max_heat", 100)  # Default 100 if not set
+        return self._max_heat
 
     @max_heat.setter
     def max_heat(self, value: int) -> None:

@@ -28,6 +28,7 @@ import os
 import random
 import sys
 import time
+from unittest.mock import patch
 
 import pytest
 import tcod.event
@@ -516,22 +517,19 @@ class GamepadChaosAgent:
 
         return stats
 
-    def run_button_mash(self, duration_seconds: float = 2.0) -> dict:
+    def run_button_mash(self, presses: int = 500) -> dict:
         """
         Rapid button mashing test - simulates aggressive menu navigation.
 
-        Mashes buttons as fast as possible for a fixed duration.
+        Mashes random buttons with no delay between presses.
         """
         stats = {
             "total_presses": 0,
-            "duration": duration_seconds,
-            "presses_per_second": 0,
             "crashed": False,
         }
 
-        start_time = time.time()
         try:
-            while time.time() - start_time < duration_seconds:
+            for _ in range(presses):
                 if self.engine.game_over:
                     break
 
@@ -540,8 +538,6 @@ class GamepadChaosAgent:
                 self._send_button(button, True)
                 self._send_button(button, False)
                 stats["total_presses"] += 1
-
-            stats["presses_per_second"] = stats["total_presses"] / duration_seconds
 
         except Exception as e:
             stats["crashed"] = True
@@ -602,6 +598,26 @@ class GamepadChaosAgent:
         return stats
 
 
+class _FakeClock:
+    """Replaces time.time/time.sleep so settling and auto-repeat delays cost no real time."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def time(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+@pytest.fixture(autouse=True)
+def fake_clock():
+    clock = _FakeClock()
+    with patch("time.time", clock.time), patch("time.sleep", clock.sleep):
+        yield clock
+
+
 class TestGamepadChaosAgent:
     """Tests using gamepad chaos/fuzzing agent."""
 
@@ -644,8 +660,9 @@ class TestGamepadChaosAgent:
 
         stats = chaos.run_directional_behavior_test()
 
-        # Should have no wrong-direction moves
+        # Every push must move the right way or be blocked by a wall/enemy
         assert stats["wrong_moves"] == 0, f"Wrong direction moves: {stats['violations']}"
+        assert stats["no_moves"] == 0, f"Stick push did nothing: {stats['violations']}"
 
         # Log results
         print("\n=== Directional Behavior Test ===")
@@ -711,13 +728,12 @@ class TestGamepadChaosAgent:
         agent = GameTestAgent(seed=42)
         chaos = GamepadChaosAgent(agent, seed=42)
 
-        stats = chaos.run_button_mash(duration_seconds=1.0)
+        stats = chaos.run_button_mash(presses=500)
 
         assert not stats["crashed"], f"Button mash crashed: {stats.get('crash_info')}"
 
         print("\n=== Button Mash Results ===")
         print(f"Total presses: {stats['total_presses']}")
-        print(f"Presses/second: {stats['presses_per_second']:.1f}")
 
     def test_mixed_dpad_analog(self):
         """Rapid D-pad/analog switching should not crash."""

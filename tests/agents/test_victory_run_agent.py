@@ -2,310 +2,102 @@
 """
 Victory Run Agent Tests
 
-Tests the VictoryRunAgent which plays through the entire game to reach
-the victory screen. This validates the complete game loop and ensures
-no crashes or game-breaking bugs occur during a full playthrough.
+Plays a full headless run from level 1 to the victory screen:
+- Pathfinds to the real gateway on each level
+- Confirms the gateway through the real dialogue confirm handler
+- Checks level progression 1 -> 2 -> 3 and the victory state
 
-The VictoryRunAgent uses an intelligent strategy to:
-1. Explore level 1, collect items, find gateway
-2. Progress through level 2 with upgrades
-3. Complete level 3 and trigger victory screen
-
-This is a CRITICAL test as it validates end-to-end game flow.
+This is the only playthrough-to-victory test, so it asserts every step.
 """
 
-import pytest
-
+from rsp.input.dialogue import DialogueInputManager
 from tests.test_agent import GameTestAgent
+
+FINAL_LEVEL = 3
 
 
 class VictoryRunAgent(GameTestAgent):
     """
-    Agent that plays optimally through all 3 levels to reach victory screen.
+    Agent that walks to the gateway on every level and confirms it.
 
-    Strategy:
-    - Level 1: Explore carefully, collect items, reach gateway
-    - Level 2: Use collected upgrades, defeat enemies if needed, progress
-    - Level 3: Final push to gateway, trigger victory
-
-    Validates:
-    - Level transitions work correctly
-    - Items/upgrades carry between levels
-    - Enemy scaling per level
-    - Victory screen triggers and displays
-    - No crashes over extended (500-1000 turn) session
+    Enemies are cleared at the start of each level so the run is deterministic and
+    tests level flow, not combat (combat outcomes are covered by BarbarianAgent).
     """
 
-    def __init__(self, seed=None, max_turns=2000):
-        """
-        Initialize victory run agent.
-
-        Args:
-            seed: Random seed for deterministic testing
-            max_turns: Maximum turns before giving up (default 2000)
-        """
+    def __init__(self, seed=None, max_steps_per_level=500):
         super().__init__(seed=seed, level=1)
-        self.max_turns = max_turns
-        self.turns_taken = 0
-        self.levels_completed = 0
-        self.victory_achieved = False
+        self.max_steps_per_level = max_steps_per_level
+        self.dialogue_input = DialogueInputManager(self.engine)
+        self.levels_seen = [self.engine.level]
+        self.gateway_titles = []
 
-    def find_gateway(self):
-        """
-        Find and move to the gateway on current level.
-
-        Returns:
-            True if gateway found and reached, False otherwise
-        """
-        # Gateway is marked on the map - search for it
-        for y in range(self.game_map.height):
-            for x in range(self.game_map.width):
-                # Check if this tile is the gateway
-                # (Check game_map.gateway_pos or similar)
-                if hasattr(self.game_map, "gateway_pos"):
-                    gw_x, gw_y = self.game_map.gateway_pos
-                    if self.move_to(gw_x, gw_y, max_steps=500):
-                        return True
-
-        # Fallback: explore and look for gateway marker
-        return False
-
-    def explore_level(self, max_exploration_turns=300):
-        """
-        Explore current level systematically.
-
-        Args:
-            max_exploration_turns: Max turns to spend exploring
-
-        Returns:
-            True if exploration completed successfully
-        """
-        import random
-
-        turns_spent = 0
-
-        while turns_spent < max_exploration_turns and not self.engine.game_over:
-            # Try to move in a direction
-            directions = [(1, 0), (0, 1), (-1, 0), (0, -1)]
-            random.shuffle(directions)
-
-            moved = False
-            for dx, dy in directions:
-                if self.move_player(dx, dy):
-                    moved = True
-                    break
-
-            if not moved:
-                # Stuck, try waiting
-                self.wait(1)
-
-            turns_spent += 1
-            self.turns_taken += 1
-
-            # Check if we're at gateway
-            if hasattr(self.game_map, "gateway_pos"):
-                gw_x, gw_y = self.game_map.gateway_pos
-                if self.player.x == gw_x and self.player.y == gw_y:
-                    return True
-
-        return False
-
-    def advance_to_gateway(self):
-        """
-        Navigate to gateway and advance to next level.
-
-        Returns:
-            True if successfully advanced
-        """
-        if self.find_gateway():
-            # At gateway - try to advance
-            # (This might require specific input handling)
-            # For now, just being at the gateway should work
-            return True
-        return False
-
-    def play_level(self, level_num):
-        """
-        Play through a single level.
-
-        Args:
-            level_num: Level number (1, 2, or 3)
-
-        Returns:
-            True if level completed successfully
-        """
-        # Explore level
-        if not self.explore_level(max_exploration_turns=500):
+    def reach_gateway(self) -> bool:
+        """Clear enemies, then pathfind onto this level's gateway."""
+        self.engine.enemies.clear()
+        gateway = self.game_map.gateway
+        if gateway is None:
             return False
+        return self.move_to(gateway.x, gateway.y, max_steps=self.max_steps_per_level)
 
-        # Move to gateway
-        if not self.advance_to_gateway():
+    def confirm_gateway(self) -> bool:
+        """Confirm the gateway dialogue the same way the Y key does."""
+        dialogue = self.engine.dialogue_state.get_active()
+        if dialogue is None or "GATEWAY" not in dialogue.title:
             return False
-
+        self.gateway_titles.append(dialogue.title)
+        self.dialogue_input.handle_confirm()
         return True
 
-    def run_to_victory(self):
+    def run_to_victory(self) -> str:
         """
-        Execute full victory run through all 3 levels.
+        Play levels 1-3.
 
         Returns:
-            True if victory achieved, False otherwise
+            "victory", or the step that failed: "no_path", "no_dialogue", "died"
         """
-        for level in range(1, 4):
-            if self.turns_taken > self.max_turns:
-                return False
-
-            if not self.play_level(level):
-                return False
-
-            self.levels_completed += 1
-
-            # Check if victory achieved (level 3 gateway triggers victory)
-            if level == 3:
-                # Check for victory state
-                if hasattr(self.engine, "victory_achieved") and self.engine.victory_achieved:
-                    self.victory_achieved = True
-                    return True
-
-        return self.victory_achieved
+        for _ in range(FINAL_LEVEL):
+            if not self.reach_gateway():
+                return "no_path"
+            if self.player.cpu <= 0:
+                return "died"
+            if not self.confirm_gateway():
+                return "no_dialogue"
+            self.levels_seen.append(self.engine.level)
+            if self.engine.game_state.show_victory_screen:
+                return "victory"
+        return "no_victory"
 
 
 class TestVictoryRunAgent:
-    """Tests for VictoryRunAgent."""
+    """Full playthrough to the victory screen."""
 
-    def test_agent_initialization(self):
-        """VictoryRunAgent initializes correctly."""
-        agent = VictoryRunAgent(seed=42)
-
-        assert agent is not None
-        assert agent.player is not None
-        assert agent.max_turns == 2000
-        assert agent.turns_taken == 0
-        assert agent.levels_completed == 0
-        assert agent.victory_achieved is False
-
-    def test_agent_can_explore(self):
-        """Agent can explore level without crashing."""
-        agent = VictoryRunAgent(seed=42)
-
-        # Explore for a bit
-        agent.explore_level(max_exploration_turns=50)
-
-        # Should have moved
-        assert agent.turns_taken > 0
-        assert not agent.engine.game_over
-
-    def test_agent_survives_extended_play(self):
-        """Agent survives extended gameplay session."""
-        agent = VictoryRunAgent(seed=42)
-
-        # Play for 200 turns
-        agent.explore_level(max_exploration_turns=200)
-
-        # Should still be alive (or died legitimately)
-        assert agent.turns_taken >= 200 or agent.engine.game_over
-
-    @pytest.mark.slow
-    def test_victory_run_completes_without_crash(self):
-        """
-        Complete victory run executes without crashing.
-
-        Note: This test may take several minutes. Marked as 'slow'.
-        """
+    def test_full_run_reaches_victory(self):
+        """Gateways on levels 1, 2 and 3 lead to the victory screen."""
         agent = VictoryRunAgent(seed=12345)
 
-        # Attempt full victory run - outcome (victory/death) depends on RNG
-        _ = agent.run_to_victory()
-        # No exception means agent completed run successfully
+        status = agent.run_to_victory()
 
-    def test_agent_state_remains_consistent(self):
-        """Agent maintains consistent state during play."""
-        agent = VictoryRunAgent(seed=42)
+        assert status == "victory", f"Run stopped with {status} on level {agent.engine.level}"
+        # Level 1 -> 2 -> 3, then the final gateway pushes past 3 into victory
+        assert agent.levels_seen == [1, 2, 3, 4]
+        assert agent.gateway_titles[-1] == "FINAL GATEWAY"
+        assert agent.engine.game_state.show_victory_screen
+        assert agent.engine.game_over
+        assert agent.player.cpu > 0
+        assert agent.engine.dialogue_state.get_active() is None
 
-        # Play for a bit
-        for _ in range(50):
-            if agent.engine.game_over:
-                break
-            agent.explore_level(max_exploration_turns=1)
+    def test_gateway_needs_confirmation(self):
+        """Standing on the gateway only opens the dialogue; the level changes on confirm."""
+        agent = VictoryRunAgent(seed=12345)
 
-        # Verify state consistency
-        assert agent.turns_taken >= 0
-        assert agent.levels_completed >= 0
-        assert 0 <= agent.player.cpu <= agent.player.max_cpu
+        assert agent.reach_gateway()
+        assert agent.engine.level == 1, "Level must not change before confirmation"
+        assert "GATEWAY" in agent.engine.dialogue_state.get_active().title
 
-    def test_agent_tracks_levels_correctly(self):
-        """Agent correctly tracks level progression."""
-        agent = VictoryRunAgent(seed=42)
-
-        initial_level = agent.engine.level
-
-        # Play level 1
-        agent.explore_level(max_exploration_turns=100)
-
-        # Level should still be 1 (or advanced if gateway reached)
-        current_level = agent.engine.level
-        assert current_level >= initial_level
-
-    def test_memory_stable_over_long_session(self):
-        """Memory usage remains stable during extended play."""
-        agent = VictoryRunAgent(seed=42)
-
-        # Play for many turns to check for memory leaks
-        agent.explore_level(max_exploration_turns=500)
-
-        # If we get here without crashing, memory management is working
-        assert agent.turns_taken >= 500 or agent.engine.game_over
-
-
-class TestVictoryRunIntegration:
-    """Integration tests using VictoryRunAgent."""
-
-    def test_full_game_loop_integrity(self):
-        """Full game loop maintains integrity over time."""
-        agent = VictoryRunAgent(seed=42)
-
-        # Run for significant number of turns
-        for _ in range(100):
-            if agent.engine.game_over:
-                break
-
-            # Perform random actions
-            import random
-
-            if random.random() < 0.8:
-                dx, dy = random.choice([(1, 0), (0, 1), (-1, 0), (0, -1)])
-                agent.move_player(dx, dy)
-            else:
-                agent.wait(1)
-
-            agent.turns_taken += 1
-
-        # Game state should be valid
-        state = agent.get_state()
-        assert state["player_hp"] >= 0
-        # Turn count should have advanced (or game ended)
-        assert state["turn"] > 0
-
-    def test_no_crashes_random_play(self):
-        """Random gameplay actions don't crash the game."""
-        agent = VictoryRunAgent(seed=999)
-
-        import random
-
-        # Execute 200 random actions
-        for _ in range(200):
-            if agent.engine.game_over:
-                break
-
-            action = random.choice(["move", "wait"])
-
-            if action == "move":
-                dx, dy = random.choice([(1, 0), (0, 1), (-1, 0), (0, -1)])
-                try:
-                    agent.move_player(dx, dy)
-                except Exception:
-                    # Move might fail, but should not crash
-                    pass
-            else:
-                agent.wait(1)
-        # No exception after 100 turns means game is stable
+        assert agent.confirm_gateway()
+        assert agent.engine.level == 2
+        assert not agent.engine.game_over
+        assert (agent.player.x, agent.player.y) != (
+            agent.game_map.gateway.x,
+            agent.game_map.gateway.y,
+        ), "Player should start the new level away from its gateway"

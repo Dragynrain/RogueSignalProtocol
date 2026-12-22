@@ -22,37 +22,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from rsp.entities.base import EnemyState, Position
-from tests.fixtures.simple_fixtures import create_real_enemy
-
 
 class TestCombatDeath:
     """Test player death from combat."""
-
-    def test_player_death_from_enemy_attack(self, basic_game_engine):
-        """Test player dies when CPU reaches 0 from enemy attack."""
-        engine = basic_game_engine
-
-        # Set player to near-death
-        engine.player.cpu = 5
-        engine.player.x = 20
-        engine.player.y = 20
-
-        # Create strong enemy adjacent
-        bot = create_real_enemy("bot", Position(21, 20))
-        bot.state = EnemyState.HOSTILE
-        engine.enemies = [bot]
-
-        # Enemy attacks player
-        bot.attack_player(engine.player)
-
-        # If damage was enough to kill player
-        if engine.player.cpu <= 0:
-            # Process turn to trigger death detection
-            engine.process_turn()
-            # Death is detected automatically when CPU <= 0
-            # The game may or may not set game_over flag depending on when death is detected
-            assert engine.player.cpu <= 0, "Player CPU should be 0 or less"
 
     def test_player_survives_with_1_cpu(self, basic_game_engine):
         """Test player survives with exactly 1 CPU remaining."""
@@ -69,87 +41,8 @@ class TestCombatDeath:
         assert engine.player.cpu > 0, "Player should survive with positive CPU"
         assert not engine.game_over, "Game should not be over"
 
-    def test_multiple_enemy_attacks_leading_to_death(self, basic_game_engine):
-        """Test player death from multiple enemy attacks in succession."""
-        engine = basic_game_engine
-
-        # Set player to moderate health
-        engine.player.cpu = 30
-        engine.player.x = 20
-        engine.player.y = 20
-
-        # Create multiple enemies adjacent
-        enemies = [
-            create_real_enemy("bot", Position(21, 20)),
-            create_real_enemy("bot", Position(20, 21)),
-            create_real_enemy("bot", Position(19, 20)),
-        ]
-
-        for enemy in enemies:
-            enemy.state = EnemyState.HOSTILE
-
-        engine.enemies = enemies
-
-        # Process multiple turns (enemies attack each turn)
-        for turn in range(10):
-            # Each enemy attacks
-            for enemy in engine.enemies:
-                if enemy.x == engine.player.x and enemy.y == engine.player.y:
-                    continue  # Skip if same position
-                distance = abs(enemy.x - engine.player.x) + abs(enemy.y - engine.player.y)
-                if distance <= 1:  # Adjacent
-                    enemy.attack_player(engine.player)
-
-            # Check if player died (death detected when CPU <= 0)
-            if engine.player.cpu <= 0:
-                assert engine.player.cpu <= 0, "Player CPU should be 0 or less on death"
-                break
-
-        # If player died from attacks, CPU should be depleted
-        # Note: This test is probabilistic - enemies might not deal enough damage
-
-
 class TestOverheatDeath:
     """Test player death from overheating."""
-
-    def test_player_death_from_max_heat(self, basic_game_engine):
-        """Test player takes damage when heat reaches maximum."""
-        engine = basic_game_engine
-
-        # Set player to max heat
-        engine.player.heat = engine.player.max_heat
-        engine.player.cpu = 50  # Has CPU but overheated
-
-        # Process turn (overheat should deal damage)
-        engine.process_turn()
-
-        # Verify overheat damage dealt (or at least heat is at max)
-        # Note: Actual overheat damage implementation varies
-        assert (
-            engine.player.heat >= engine.player.max_heat or engine.player.cpu <= 50
-        ), "Overheat should have effect"
-
-    def test_gradual_overheat_to_death(self, basic_game_engine):
-        """Test player with high heat accumulation."""
-        engine = basic_game_engine
-
-        # Set player to low CPU and near-max heat
-        engine.player.cpu = 20
-        engine.player.heat = engine.player.max_heat - 5
-
-        # Process several turns with high heat
-        max_turns = 20
-        for turn in range(max_turns):
-            # Generate heat
-            engine.player.heat = min(engine.player.max_heat + 10, engine.player.heat + 2)
-
-            # Process turn (apply overheat damage if applicable)
-            engine.process_turn()
-
-            # Check if player died
-            if engine.player.cpu <= 0:
-                assert engine.player.cpu <= 0, "Player CPU depleted"
-                break
 
     def test_cooling_prevents_overheat_death(self, basic_game_engine):
         """Test that using cooling prevents overheat death."""
@@ -159,140 +52,25 @@ class TestOverheatDeath:
         engine.player.heat = engine.player.max_heat - 10
         engine.player.cpu = 20
 
-        # Find cooling node
-        if len(engine.game_map.cooling_nodes) > 0:
-            cooling_node = list(engine.game_map.cooling_nodes)[0]
+        assert len(engine.game_map.cooling_nodes) > 0, "Level should have cooling nodes"
+        cooling_node = list(engine.game_map.cooling_nodes)[0]
 
-            # Move player to cooling node
-            engine.player.x = cooling_node[0]
-            engine.player.y = cooling_node[1]
+        # Move player to cooling node
+        engine.player.x = cooling_node[0]
+        engine.player.y = cooling_node[1]
 
-            initial_heat = engine.player.heat
+        initial_heat = engine.player.heat
 
-            # Process turn (should cool down)
-            engine.maybe_process_turn()
+        # Process turn (should cool down)
+        engine.maybe_process_turn()
 
-            # Verify heat reduced
-            assert engine.player.heat < initial_heat, "Cooling node should reduce heat"
-
-
-class TestGameOverFlow:
-    """Test complete game over workflow."""
-
-    def test_game_over_detection_on_death(self, basic_game_engine):
-        """Test that player death is detected when CPU reaches 0."""
-        engine = basic_game_engine
-
-        # Kill player
-        engine.player.cpu = 0
-
-        # Verify CPU is 0
-        assert engine.player.cpu <= 0, "Player CPU should be 0 or less"
-
-        # Death is handled when processing turns - system detects CPU <= 0
-        # The game_over flag may be set by turn processing or input handling
-
-    def test_death_detection_system_exists(self, basic_game_engine):
-        """Test that death detection system exists."""
-        engine = basic_game_engine
-
-        # Verify player has CPU tracking
-        assert hasattr(engine.player, "cpu"), "Player should track CPU"
-        assert hasattr(engine, "game_over"), "Engine should have game_over flag"
-
-        # Set player to dead state
-        engine.player.cpu = 0
-
-        # Verify the system can detect this state
-        assert engine.player.cpu <= 0, "System should detect CPU depletion"
-
-    def test_death_sound_system_exists(self, basic_game_engine):
-        """Test that sound system exists for death events."""
-        engine = basic_game_engine
-
-        # Verify sound system exists and is callable
-        assert engine.sound_manager is not None, "Sound manager should exist"
-        assert hasattr(engine.sound_manager, "play_sound"), "Should have play_sound method"
-
-    def test_save_system_integration(self, basic_game_engine):
-        """Test that save system is integrated with game engine."""
-        engine = basic_game_engine
-
-        # Verify save system exists
-        assert hasattr(engine, "auto_save"), "Engine should have auto_save"
-        assert hasattr(engine, "game_session"), "Engine should have game_session"
-
-        # System should be able to track game state
-        assert engine.level >= 1, "Game should track level"
-        assert engine.turn >= 0, "Game should track turn"
-
-    def test_game_over_state_exists(self, basic_game_engine):
-        """Test that game over state tracking exists."""
-        engine = basic_game_engine
-
-        # Verify game over flag exists
-        assert hasattr(engine, "game_over"), "Engine should have game_over flag"
-
-        # Set game over
-        engine.game_over = True
-
-        # Verify flag can be set
-        assert engine.game_over, "Game over flag should be settable"
+        # Heat also decays a little every turn on its own (about 2), so require
+        # a drop that only the node can explain
+        assert engine.player.heat <= initial_heat - 10, "Cooling node should reduce heat"
 
 
 class TestDeathEdgeCases:
     """Test edge cases in death detection and handling."""
-
-    def test_negative_cpu_detected(self, basic_game_engine):
-        """Test that negative CPU state is detectable."""
-        engine = basic_game_engine
-
-        # Set CPU to negative
-        engine.player.cpu = -10
-
-        # Verify negative CPU is detected
-        assert engine.player.cpu <= 0, "Negative CPU should be detectable"
-
-    def test_death_detection_after_enemy_turn(self, basic_game_engine):
-        """Test that death state is detectable after enemy attacks."""
-        engine = basic_game_engine
-
-        # Set player near death
-        engine.player.cpu = 1
-        engine.player.x = 20
-        engine.player.y = 20
-
-        # Create enemy adjacent
-        bot = create_real_enemy("bot", Position(21, 20))
-        bot.state = EnemyState.HOSTILE
-        engine.enemies = [bot]
-
-        # Process turn (enemy should attack)
-        engine.process_turn()
-
-        # Death detection - if player died, CPU should be 0 or less
-        if engine.player.cpu <= 0:
-            assert engine.player.cpu <= 0, "Death state should be detectable"
-
-    def test_critical_state_with_multiple_threats(self, basic_game_engine):
-        """Test player in critical state with multiple threat sources."""
-        engine = basic_game_engine
-
-        # Set player to critical state (low CPU, max heat)
-        engine.player.cpu = 5
-        engine.player.heat = engine.player.max_heat
-
-        # Create enemy adjacent
-        bot = create_real_enemy("bot", Position(engine.player.x + 1, engine.player.y))
-        bot.state = EnemyState.HOSTILE
-        engine.enemies = [bot]
-
-        # Process turn (overheat damage + enemy attack)
-        engine.process_turn()
-
-        # Verify system handles multiple threat sources
-        # Player might die or survive depending on exact damage values
-        assert engine.player.cpu >= -100, "CPU should not go extremely negative"
 
     def test_death_during_level_transition_prevented(self, basic_game_engine):
         """Test that player cannot die during level transition."""
@@ -324,118 +102,19 @@ class TestFailureRecovery:
         # Set player to critical CPU
         engine.player.cpu = 2
 
-        # Find CPU recovery node
-        if len(engine.game_map.cpu_recovery_nodes) > 0:
-            cpu_node = list(engine.game_map.cpu_recovery_nodes)[0]
+        assert len(engine.game_map.cpu_recovery_nodes) > 0, "Level should have CPU nodes"
+        cpu_node = list(engine.game_map.cpu_recovery_nodes)[0]
 
-            # Move to CPU node
-            engine.player.x = cpu_node[0]
-            engine.player.y = cpu_node[1]
+        # Move to CPU node
+        engine.player.x = cpu_node[0]
+        engine.player.y = cpu_node[1]
 
-            # Process turn
-            engine.maybe_process_turn()
+        # Process turn
+        engine.maybe_process_turn()
 
-            # Verify CPU recovered
-            assert engine.player.cpu > 2, "CPU should recover from node"
-            assert not engine.game_over, "Player should survive with recovery"
-
-    def test_recovery_from_critical_heat(self, basic_game_engine):
-        """Test player can recover from critically high heat."""
-        engine = basic_game_engine
-
-        # Set player to critical heat
-        engine.player.heat = engine.player.max_heat - 2
-
-        # Find cooling node
-        if len(engine.game_map.cooling_nodes) > 0:
-            cooling_node = list(engine.game_map.cooling_nodes)[0]
-
-            # Move to cooling node
-            engine.player.x = cooling_node[0]
-            engine.player.y = cooling_node[1]
-
-            # Process turn
-            engine.maybe_process_turn()
-
-            # Verify heat reduced
-            assert engine.player.heat < engine.player.max_heat - 2, "Heat should reduce from node"
-
-    def test_player_movement_capability(self, basic_game_engine):
-        """Test player retains movement capability."""
-        engine = basic_game_engine
-
-        # Set player to low CPU
-        engine.player.cpu = 10
-        engine.player.x = 20
-        engine.player.y = 20
-
-        # Create hostile enemy adjacent
-        bot = create_real_enemy("bot", Position(21, 20))
-        bot.state = EnemyState.HOSTILE
-        engine.enemies = [bot]
-
-        initial_x = engine.player.x
-
-        # Move away from enemy (if not blocked by walls)
-        target_pos = Position(initial_x - 1, engine.player.y)
-        if not engine.game_map.is_wall(target_pos):
-            engine.move_player(-1, 0)  # Move west
-
-            # Verify player could move
-            assert engine.player.x <= initial_x, "Player should have moved or stayed"
-
-    def test_code_hack_system_integration(self, basic_game_engine):
-        """Test code hack system is integrated with game engine."""
-        engine = basic_game_engine
-
-        # Verify code hack effects are randomized
-        assert hasattr(engine, "code_hack_effects"), "Engine should have code_hack_effects"
-        assert len(engine.code_hack_effects) > 0, "Should have randomized effects"
-
-        # Set player to critical CPU
-        engine.player.cpu = 5
-        engine.player.max_cpu = 100
-
-        # Verify player inventory system exists
-        assert hasattr(engine.player, "inventory_manager"), "Player should have inventory"
-        assert hasattr(engine.player.inventory_manager, "items"), "Inventory should have items list"
-
-
-class TestDeathStatePersistence:
-    """Test that death state is handled correctly across systems."""
-
-    def test_dead_player_state_detection(self, basic_game_engine):
-        """Test that dead player state is detectable."""
-        engine = basic_game_engine
-
-        # Kill player
-        engine.player.cpu = 0
-
-        # Verify dead state is detectable
-        assert engine.player.cpu <= 0, "Dead player should have CPU <= 0"
-
-        # Game systems should be able to detect this state
-        is_dead = engine.player.cpu <= 0
-        assert is_dead, "System should detect dead state"
-
-    def test_dead_player_state_tracking(self, basic_game_engine):
-        """Test that dead player state is properly tracked."""
-        engine = basic_game_engine
-
-        # Kill player and set game over
-        engine.player.cpu = 0
-        engine.game_over = True
-
-        # Verify game over state
-        assert engine.game_over, "Game over should be set"
-
-        # Verify dead state is trackable
-        is_dead = engine.player.cpu <= 0
-        is_game_over = engine.game_over
-
-        assert is_dead, "Player should be in dead state"
-        assert is_game_over, "Game should be over"
-
+        # Verify CPU recovered
+        assert engine.player.cpu > 2, "CPU should recover from node"
+        assert not engine.game_over, "Player should survive with recovery"
 
 class TestDeathDialogueDismissal:
     """Test that death dialogue dismissal works correctly with both keyboard and mouse."""

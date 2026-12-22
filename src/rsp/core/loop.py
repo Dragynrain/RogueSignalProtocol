@@ -709,63 +709,186 @@ def handle_menu_navigation(
                 if result is not None:
                     return result
 
-        # REMOVED: Old polling-based navigation system (caused double-navigation bug)
-        # NOW: Button repeat checking for D-pad auto-repeat
-        # Check if any held navigation button should repeat
-        if hasattr(current_menu, "gamepad_handler") and current_menu.gamepad_handler:
-            from rsp.input.actions import InputContext
+        # Held D-pad buttons and sticks send no new events, so poll them every frame
+        _poll_menu_gamepad(current_menu, settings)
 
-            # Determine input context based on current menu type
-            input_context = InputContext.MAIN_MENU  # Default
-            if hasattr(current_menu, "__class__"):
-                menu_name = current_menu.__class__.__name__
-                if "Settings" in menu_name:
-                    input_context = InputContext.SETTINGS_MENU
-                elif "Help" in menu_name:
-                    input_context = InputContext.HELP
-                elif "About" in menu_name:
-                    input_context = InputContext.ABOUT_MENU
-                elif "Achievement" in menu_name:
-                    input_context = InputContext.ACHIEVEMENTS_SCREEN
-                elif "Lore" in menu_name or "Fragment" in menu_name:
-                    input_context = InputContext.LORE_VIEWER
 
-            # Check for button repeat
-            repeat_action = current_menu.gamepad_handler.get_button_repeat_action(input_context)
-            if repeat_action:
-                # Execute the repeat action
-                result = current_menu.execute_action(repeat_action)
+def _poll_menu_gamepad(current_menu, settings):
+    """
+    Poll held D-pad buttons and analog sticks once per frame in a menu.
+
+    Returns:
+        The last non-empty result from current_menu.execute_action(), or None
+    """
+    if not (hasattr(current_menu, "gamepad_handler") and current_menu.gamepad_handler):
+        return None
+    if current_menu.gamepad_handler._is_gamepad_disabled():
+        return None
+
+    action = None
+    from rsp.input.actions import InputContext
+
+    # Use the menu's own context so repeats map the same way as the first press.
+    # Fall back to the class name for menus without get_context().
+    input_context = current_menu.get_context() if hasattr(current_menu, "get_context") else None
+    if input_context is None:
+        input_context = InputContext.MAIN_MENU  # Default
+        menu_name = current_menu.__class__.__name__
+        if "Settings" in menu_name:
+            input_context = InputContext.SETTINGS_MENU
+        elif "Help" in menu_name:
+            input_context = InputContext.HELP
+        elif "About" in menu_name:
+            input_context = InputContext.ABOUT_MENU
+        elif "Achievement" in menu_name:
+            input_context = InputContext.ACHIEVEMENTS_SCREEN
+        elif "Lore" in menu_name or "Fragment" in menu_name:
+            input_context = InputContext.LORE_VIEWER
+
+    # Check for button repeat
+    repeat_action = current_menu.gamepad_handler.get_button_repeat_action(input_context)
+    if repeat_action:
+        # Execute the repeat action
+        result = current_menu.execute_action(repeat_action)
+        if result and result != "":
+            action = result
+
+    # Analog stick auto-repeat for menu navigation
+    # Poll analog stick for held movement (time-based auto-repeat)
+    # When swap_sticks=True: use RIGHT stick for menu navigation
+    # When swap_sticks=False: use LEFT stick for menu navigation
+    swap_sticks = getattr(settings, "gamepad_swap_sticks", False)
+    analog = current_menu.gamepad_handler.analog_handler
+    if analog:
+        if swap_sticks:
+            movement = analog.get_right_stick_movement_menu()
+        else:
+            movement = analog.get_left_stick_movement_menu()
+        if movement:
+            dx, dy = movement
+            # Convert movement to navigation action (prioritize vertical, then horizontal)
+            stick_action = None
+            if dy < 0:
+                stick_action = InputAction.NAVIGATE_UP
+            elif dy > 0:
+                stick_action = InputAction.NAVIGATE_DOWN
+            elif dx < 0:
+                stick_action = InputAction.NAVIGATE_LEFT
+            elif dx > 0:
+                stick_action = InputAction.NAVIGATE_RIGHT
+
+            if stick_action:
+                result = current_menu.execute_action(stick_action)
                 if result and result != "":
                     action = result
 
-            # Analog stick auto-repeat for menu navigation
-            # Poll analog stick for held movement (time-based auto-repeat)
-            # When swap_sticks=True: use RIGHT stick for menu navigation
-            # When swap_sticks=False: use LEFT stick for menu navigation
-            swap_sticks = getattr(settings, "gamepad_swap_sticks", False)
-            analog = current_menu.gamepad_handler.analog_handler
-            if analog:
-                if swap_sticks:
-                    movement = analog.get_right_stick_movement_menu()
-                else:
-                    movement = analog.get_left_stick_movement_menu()
-                if movement:
-                    dx, dy = movement
-                    # Convert movement to navigation action (prioritize vertical, then horizontal)
-                    stick_action = None
-                    if dy < 0:
-                        stick_action = InputAction.NAVIGATE_UP
-                    elif dy > 0:
-                        stick_action = InputAction.NAVIGATE_DOWN
-                    elif dx < 0:
-                        stick_action = InputAction.NAVIGATE_LEFT
-                    elif dx > 0:
-                        stick_action = InputAction.NAVIGATE_RIGHT
+    return action
 
-                    if stick_action:
-                        result = current_menu.execute_action(stick_action)
-                        if result and result != "":
-                            action = result
+
+def _poll_gameplay_gamepad(game, input_handler):
+    """
+    Poll held analog sticks once per frame while a game is running.
+
+    A held stick sends no new events, so movement repeat, cursor repeat, help
+    paging and achievements scrolling are driven from here.
+
+    Returns:
+        The movement or cursor action to execute, or None
+    """
+    # Stick values are stored even while the gamepad is disabled, so check here
+    if input_handler.gamepad_handler._is_gamepad_disabled():
+        return None
+
+    action = None
+    analog = input_handler.gamepad_handler.analog_handler
+
+    # Check swap_sticks setting (accessibility feature)
+    swap_sticks = getattr(game.settings, "gamepad_swap_sticks", False)
+
+    # Gameplay movement (not in inventory/look/targeting/achievements/help)
+    # When swap_sticks=True: use RIGHT stick for movement
+    # When swap_sticks=False: use LEFT stick for movement
+    if (
+        not game.show_inventory
+        and not game.look_mode
+        and not game.targeting_mode
+        and not game.show_achievements
+        and not game.show_ascension
+        and not game.show_help
+    ):
+        if swap_sticks:
+            movement = analog.get_right_stick_movement_gameplay(game.turn)
+        else:
+            movement = analog.get_left_stick_movement_gameplay(game.turn)
+        if movement:
+            dx, dy = movement
+            action = input_handler.gamepad_handler._delta_to_movement_action(dx, dy)
+
+    # Achievements/help scrolling
+    # NOTE: Inventory is handled by event system (InventoryInputHandler) to prevent double-triggering
+    # When swap_sticks=True: use RIGHT stick for menu navigation
+    # When swap_sticks=False: use LEFT stick for menu navigation
+    elif game.show_achievements or game.show_ascension or game.show_help:
+        # For all modals: Use analog handler (same data source)
+        if swap_sticks:
+            movement = analog.get_right_stick_movement_menu()
+        else:
+            movement = analog.get_left_stick_movement_menu()
+
+        if movement:
+            dx, dy = movement
+
+            if game.show_achievements:
+                # Achievements: Vertical scrolling (up/down)
+                if dy != 0:
+                    # Get achievements menu from renderer
+                    achievements_menu = None
+                    if input_handler.renderer and hasattr(input_handler.renderer, "ui_renderer"):
+                        ui_renderer = input_handler.renderer.ui_renderer
+                        if hasattr(ui_renderer, "_achievements_menu"):
+                            achievements_menu = ui_renderer._achievements_menu
+                    if achievements_menu:
+                        if dy < 0:  # Up
+                            achievements_menu.scroll_offset = max(
+                                0, achievements_menu.scroll_offset - 1
+                            )
+                        else:  # Down
+                            all_lines = achievements_menu._build_achievement_lines()
+                            max_scroll = max(
+                                0,
+                                len(all_lines) - achievements_menu.max_visible_lines,
+                            )
+                            achievements_menu.scroll_offset = min(
+                                max_scroll,
+                                achievements_menu.scroll_offset + 1,
+                            )
+            elif game.show_help:
+                # Help menu: Horizontal navigation (left/right for pages)
+                if dx != 0:
+                    if input_handler.renderer and hasattr(
+                        input_handler.renderer, "_get_or_create_help_menu"
+                    ):
+                        help_menu = input_handler.renderer._get_or_create_help_menu()
+                        # Both HelpMenu (text) and GraphicalHelpMenu have navigate_left/right
+                        if help_menu:
+                            if dx < 0:  # Left = previous page
+                                help_menu.navigate_left()
+                            else:  # Right = next page
+                                help_menu.navigate_right()
+
+    # Look mode or targeting cursor movement
+    # When swap_sticks=True: use LEFT stick for cursor
+    # When swap_sticks=False: use RIGHT stick for cursor
+    elif game.look_mode or game.targeting_mode:
+        if swap_sticks:
+            movement = analog.get_left_stick_movement()
+        else:
+            movement = analog.get_right_stick_movement()
+        if movement:
+            dx, dy = movement
+            action = input_handler.gamepad_handler._delta_to_movement_action(dx, dy)
+
+    return action
 
 
 def handle_game_input_events(event, game, input_handler):
@@ -1274,112 +1397,7 @@ def main():
                         # ANALOG STICK REPEAT FIX: Poll analog sticks for repeat movement/navigation
                         # even when no new axis events arrived (stick held in one direction)
                         if game is not None and hasattr(input_handler, "gamepad_handler"):
-                            action = None
-                            analog = input_handler.gamepad_handler.analog_handler
-
-                            # Check swap_sticks setting (accessibility feature)
-                            swap_sticks = getattr(game.settings, "gamepad_swap_sticks", False)
-
-                            # Gameplay movement (not in inventory/look/targeting/achievements/help)
-                            # When swap_sticks=True: use RIGHT stick for movement
-                            # When swap_sticks=False: use LEFT stick for movement
-                            if (
-                                not game.show_inventory
-                                and not game.look_mode
-                                and not game.targeting_mode
-                                and not game.show_achievements
-                                and not game.show_ascension
-                                and not game.show_help
-                            ):
-                                if swap_sticks:
-                                    movement = analog.get_right_stick_movement_gameplay(game.turn)
-                                else:
-                                    movement = analog.get_left_stick_movement_gameplay(game.turn)
-                                if movement:
-                                    dx, dy = movement
-                                    action = (
-                                        input_handler.gamepad_handler._delta_to_movement_action(
-                                            dx, dy
-                                        )
-                                    )
-
-                            # Achievements/help scrolling
-                            # NOTE: Inventory is handled by event system (InventoryInputHandler) to prevent double-triggering
-                            # When swap_sticks=True: use RIGHT stick for menu navigation
-                            # When swap_sticks=False: use LEFT stick for menu navigation
-                            elif game.show_achievements or game.show_ascension or game.show_help:
-                                # For all modals: Use analog handler (same data source)
-                                if swap_sticks:
-                                    movement = analog.get_right_stick_movement_menu()
-                                else:
-                                    movement = analog.get_left_stick_movement_menu()
-
-                                if movement:
-                                    dx, dy = movement
-
-                                    if game.show_achievements:
-                                        # Achievements: Vertical scrolling (up/down)
-                                        if dy != 0:
-                                            # Get achievements menu from renderer
-                                            achievements_menu = None
-                                            if input_handler.renderer and hasattr(
-                                                input_handler.renderer, "ui_renderer"
-                                            ):
-                                                ui_renderer = input_handler.renderer.ui_renderer
-                                                if hasattr(ui_renderer, "_achievements_menu"):
-                                                    achievements_menu = (
-                                                        ui_renderer._achievements_menu
-                                                    )
-                                            if achievements_menu:
-                                                if dy < 0:  # Up
-                                                    achievements_menu.scroll_offset = max(
-                                                        0, achievements_menu.scroll_offset - 1
-                                                    )
-                                                else:  # Down
-                                                    all_lines = (
-                                                        achievements_menu._build_achievement_lines()
-                                                    )
-                                                    max_scroll = max(
-                                                        0,
-                                                        len(all_lines)
-                                                        - achievements_menu.max_visible_lines,
-                                                    )
-                                                    achievements_menu.scroll_offset = min(
-                                                        max_scroll,
-                                                        achievements_menu.scroll_offset + 1,
-                                                    )
-                                    elif game.show_help:
-                                        # Help menu: Horizontal navigation (left/right for pages)
-                                        if dx != 0:
-                                            if input_handler.renderer and hasattr(
-                                                input_handler.renderer, "_get_or_create_help_menu"
-                                            ):
-                                                help_menu = (
-                                                    input_handler.renderer._get_or_create_help_menu()
-                                                )
-                                                if help_menu:
-                                                    if dx < 0:  # Left = previous page
-                                                        if hasattr(help_menu, "_previous_page"):
-                                                            help_menu._previous_page()
-                                                    else:  # Right = next page
-                                                        if hasattr(help_menu, "_next_page"):
-                                                            help_menu._next_page()
-
-                            # Look mode or targeting cursor movement
-                            # When swap_sticks=True: use LEFT stick for cursor
-                            # When swap_sticks=False: use RIGHT stick for cursor
-                            elif game.look_mode or game.targeting_mode:
-                                if swap_sticks:
-                                    movement = analog.get_left_stick_movement()
-                                else:
-                                    movement = analog.get_right_stick_movement()
-                                if movement:
-                                    dx, dy = movement
-                                    action = (
-                                        input_handler.gamepad_handler._delta_to_movement_action(
-                                            dx, dy
-                                        )
-                                    )
+                            action = _poll_gameplay_gamepad(game, input_handler)
 
                             # Execute action if found
                             if action:

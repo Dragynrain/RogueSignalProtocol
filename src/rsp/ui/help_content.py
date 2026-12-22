@@ -105,7 +105,7 @@ class HelpContent:
         return {
             "movement": [
                 ("Movement", movement_keys),  # Auto-synced from InputMappings
-                ("Wait/Rest", "Space / . / Numpad5"),
+                ("Wait/Rest", "Space / . / Numpad 5"),
                 ("Exploits", "1-5 (use equipped)"),
                 ("Cycle Exploits", "[ / ] (prev/next)"),
             ],

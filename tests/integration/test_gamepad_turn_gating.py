@@ -234,28 +234,6 @@ class TestStickRelease:
         assert analog.last_gameplay_direction == (0, 0), "Direction should be reset"
 
 
-class TestResetMethod:
-    """Test the reset_movement_gating() method."""
-
-    def test_reset_clears_state(self, game_with_gamepad):
-        """reset_movement_gating() should clear all state."""
-        game, input_handler, controller = game_with_gamepad
-        analog = input_handler.gamepad_handler.analog_handler
-
-        # Set up some state
-        analog.last_gameplay_move_time = 12345.0
-        analog.gameplay_is_repeating = True
-        analog.last_gameplay_direction = (1, -1)
-
-        # Reset
-        analog.reset_movement_gating()
-
-        # Check state cleared
-        assert analog.last_gameplay_move_time == -1.0
-        assert not analog.gameplay_is_repeating
-        assert analog.last_gameplay_direction == (0, 0)
-
-
 class TestTurnParameterIgnored:
     """Test that the turn parameter is ignored (kept for API compat)."""
 

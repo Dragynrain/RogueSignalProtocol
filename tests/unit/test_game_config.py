@@ -355,5 +355,56 @@ class TestGameConfigErrorHandling:
         assert value == "deep_value"
 
 
+class TestUserSettingsRecovery:
+    """user_settings.json is the one config file allowed to fall back to defaults."""
+
+    @pytest.fixture
+    def settings_file(self, tmp_path, monkeypatch):
+        path = tmp_path / "user_settings.json"
+        monkeypatch.setattr(GameSettings, "SETTINGS_FILE", property(lambda self: str(path)))
+        return path
+
+    def _defaults_with_volume_changed(self):
+        data = dict(GameSettings.DEFAULTS)
+        data["master_volume"] = 0.25 if GameSettings.DEFAULTS["master_volume"] != 0.25 else 0.5
+        return data
+
+    @pytest.mark.parametrize(
+        "content", ["", "   \n", "{not valid json"], ids=["empty", "blank", "corrupt"]
+    )
+    def test_unusable_file_is_rewritten_with_defaults(self, settings_file, content):
+        settings_file.write_text(content)
+
+        settings = GameSettings()
+
+        assert settings.master_volume == GameSettings.DEFAULTS["master_volume"]
+        assert settings.graphics_mode == GameSettings.DEFAULTS["graphics_mode"]
+        assert json.loads(settings_file.read_text()) == GameSettings.DEFAULTS
+
+    def test_valid_file_values_are_loaded(self, settings_file):
+        data = self._defaults_with_volume_changed()
+        settings_file.write_text(json.dumps(data))
+
+        assert GameSettings().master_volume == data["master_volume"]
+
+    def test_missing_keys_fall_back_to_defaults(self, settings_file):
+        settings_file.write_text(json.dumps({"master_volume": 0.3}))
+
+        settings = GameSettings()
+
+        assert settings.master_volume == 0.3
+        assert settings.graphics_mode == GameSettings.DEFAULTS["graphics_mode"]
+
+    def test_old_ascii_mode_is_migrated_to_glyph_and_saved(self, settings_file):
+        data = dict(GameSettings.DEFAULTS)
+        data["graphics_mode"] = "ascii"
+        settings_file.write_text(json.dumps(data))
+
+        settings = GameSettings()
+
+        assert settings.graphics_mode == "glyph"
+        assert json.loads(settings_file.read_text())["graphics_mode"] == "glyph"
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

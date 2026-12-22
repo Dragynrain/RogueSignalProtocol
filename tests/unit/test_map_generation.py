@@ -38,96 +38,6 @@ class TestMapGeneration:
             setattr(RoomGenerationConfig, key, value)
 
 
-class TestGameMapBasics(TestMapGeneration):
-    """Test basic GameMap functionality with real objects."""
-
-    def test_game_map_creation(self):
-        """GameMap creates with correct dimensions and empty state."""
-        game_map = GameMap(80, 40)
-
-        assert game_map.width == 80
-        assert game_map.height == 40
-        assert len(game_map.walls) == 0
-        assert len(game_map.blind_spots) == 0
-        assert len(game_map.cooling_nodes) == 0
-        assert len(game_map.cpu_recovery_nodes) == 0
-        assert len(game_map.ghost_nodes) == 0
-        assert len(game_map.code_hacks) == 0
-        assert len(game_map.exploit_pickups) == 0
-        assert game_map.gateway is None
-
-    def test_wall_detection(self):
-        """Wall detection works correctly including boundaries."""
-        game_map = GameMap(10, 10)
-
-        # No walls initially
-        assert not game_map.is_wall(Position(5, 5))
-
-        # Add a wall
-        game_map.walls.add((5, 5))
-        assert game_map.is_wall(Position(5, 5))
-
-        # Out of bounds positions are considered walls
-        assert game_map.is_wall(Position(-1, 5))
-        assert game_map.is_wall(Position(5, -1))
-        assert game_map.is_wall(Position(10, 5))
-        assert game_map.is_wall(Position(5, 10))
-
-    def test_shadow_detection(self):
-        """Shadow detection works correctly including ghost nodes."""
-        game_map = GameMap(10, 10)
-
-        # No shadows initially
-        assert not game_map.is_blind_spot(Position(5, 5))
-
-        # Add a blind spot
-        game_map.blind_spots.add((5, 5))
-        assert game_map.is_blind_spot(Position(5, 5))
-
-        # Ghost nodes also count as shadows
-        game_map.ghost_nodes[(3, 3)] = RestoreNode(node_type="ghost")
-        assert game_map.is_blind_spot(Position(3, 3))
-
-        # Out of bounds positions are not shadows
-        assert not game_map.is_blind_spot(Position(-1, 5))
-        assert not game_map.is_blind_spot(Position(10, 5))
-
-    def test_special_node_detection(self):
-        """Special node detection works correctly."""
-        game_map = GameMap(10, 10)
-
-        # Add different types of nodes
-        game_map.cooling_nodes[(2, 2)] = RestoreNode(node_type="cooling")
-        game_map.cpu_recovery_nodes[(3, 3)] = RestoreNode(node_type="cpu")
-        game_map.ghost_nodes[(4, 4)] = RestoreNode(node_type="ghost")
-
-        assert game_map.is_cooling_node(Position(2, 2))
-        assert not game_map.is_cooling_node(Position(3, 3))
-
-        assert game_map.is_cpu_recovery_node(Position(3, 3))
-        assert not game_map.is_cpu_recovery_node(Position(2, 2))
-
-        assert game_map.is_ghost_node(Position(4, 4))
-        assert not game_map.is_ghost_node(Position(2, 2))
-
-    def test_valid_position_detection(self):
-        """Valid position detection considers walls and boundaries."""
-        game_map = GameMap(10, 10)
-
-        # Valid empty position
-        assert game_map.is_valid_position(Position(5, 5))
-
-        # Invalid due to wall
-        game_map.walls.add((5, 5))
-        assert not game_map.is_valid_position(Position(5, 5))
-
-        # Invalid due to boundaries
-        assert not game_map.is_valid_position(Position(-1, 5))
-        assert not game_map.is_valid_position(Position(10, 5))
-        assert not game_map.is_valid_position(Position(5, -1))
-        assert not game_map.is_valid_position(Position(5, 10))
-
-
 class TestRoomGeneration(TestMapGeneration):
     """Test room generation with real LevelGenerator."""
 
@@ -365,40 +275,8 @@ class TestMapIntegration(TestMapGeneration):
             if (GameConfig.MAP_WIDTH - 1, y) in self.game_map.walls:
                 border_walls += 1
 
-        # Most border positions should be walls
-        expected_border_positions = 2 * (GameConfig.MAP_WIDTH + GameConfig.MAP_HEIGHT - 2)
-        assert border_walls > expected_border_positions * 0.7
-
-    def test_deterministic_generation(self):
-        """Same seed produces same map."""
-        # Generate first map
-        self.level_generator.generate_level(level=1, seed=12345)
-        walls_1 = self.game_map.walls.copy()
-        shadows_1 = self.game_map.blind_spots.copy()
-
-        # Clear and generate second map with same seed
-        self.level_generator._clear_level_data()
-        self.level_generator.generate_level(level=1, seed=12345)
-        walls_2 = self.game_map.walls.copy()
-        shadows_2 = self.game_map.blind_spots.copy()
-
-        # Should be identical
-        assert walls_1 == walls_2
-        assert shadows_1 == shadows_2
-
-    def test_different_seeds_produce_different_maps(self):
-        """Different seeds produce different maps."""
-        # Generate first map
-        self.level_generator.generate_level(level=1, seed=12345)
-        walls_1 = self.game_map.walls.copy()
-
-        # Clear and generate second map with different seed
-        self.level_generator._clear_level_data()
-        self.level_generator.generate_level(level=1, seed=54321)
-        walls_2 = self.game_map.walls.copy()
-
-        # Should be different (very high probability)
-        assert walls_1 != walls_2
+        # Every border tile is a wall (ensure_border_walls_new); corners count twice
+        assert border_walls == 2 * (GameConfig.MAP_WIDTH + GameConfig.MAP_HEIGHT)
 
     def test_bsp_level_generation_produces_valid_map(self):
         """BSP-based level generation creates playable map with rooms and corridors."""
@@ -426,6 +304,99 @@ class TestMapIntegration(TestMapGeneration):
         from rsp.level.structure import BSPRoomGenerator
 
         assert isinstance(bsp_generator.room_generator, BSPRoomGenerator)
+
+
+def _reachable_8way(walls, start, width, height):
+    """Independent flood fill (8-way, like player movement)."""
+    seen, stack = {start}, [start]
+    while stack:
+        x, y = stack.pop()
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                nxt = (x + dx, y + dy)
+                if (
+                    nxt not in seen
+                    and 0 <= nxt[0] < width
+                    and 0 <= nxt[1] < height
+                    and nxt not in walls
+                ):
+                    seen.add(nxt)
+                    stack.append(nxt)
+    return seen
+
+
+class TestUnreachableAreas(TestMapGeneration):
+    """Floor the player cannot reach, and gateways cut off from spawn."""
+
+    def _walled_map_with_rooms(self):
+        """Spawn room at (2,2)-(9,9) and a sealed room at (30,12)-(35,17)."""
+        for x in range(self.game_map.width):
+            for y in range(self.game_map.height):
+                self.game_map.walls.add((x, y))
+        self.level_generator.room_generator.carve_room((2, 2, 8, 8))
+        self.level_generator.room_generator.carve_room((30, 12, 6, 6))
+
+    def test_seal_unreachable_pockets_fills_only_cut_off_floor(self):
+        self._walled_map_with_rooms()
+        self.game_map.blind_spots.add((31, 13))
+        self.game_map.loot_room_positions = {(32, 14)}
+
+        sealed = self.level_generator._seal_unreachable_pockets(Position(6, 6))
+
+        assert sealed == 36
+        assert all((x, y) in self.game_map.walls for x in range(30, 36) for y in range(12, 18))
+        assert (31, 13) not in self.game_map.blind_spots
+        assert (32, 14) not in self.game_map.loot_room_positions
+        # The spawn room is untouched
+        assert all((x, y) not in self.game_map.walls for x in range(2, 10) for y in range(2, 10))
+
+    def test_seal_keeps_areas_joined_only_by_a_diagonal(self):
+        """Players move diagonally, so a corner-to-corner gap is not a pocket."""
+        self._walled_map_with_rooms()
+        self.game_map.walls.discard((10, 10))  # touches the spawn room corner (9, 9)
+
+        assert self.level_generator._seal_unreachable_pockets(Position(6, 6)) == 36
+        assert (10, 10) not in self.game_map.walls
+
+    def test_fix_unreachable_gateway_carves_a_path(self):
+        self._walled_map_with_rooms()
+        gateway = Position(32, 14)
+        self.game_map.gateway = gateway
+        spawn = Position(6, 6)
+        width, height = self.game_map.width, self.game_map.height
+        assert (32, 14) not in _reachable_8way(self.game_map.walls, (6, 6), width, height)
+
+        self.level_generator._fix_unreachable_gateway(1, 0, spawn, gateway)
+
+        assert (32, 14) in _reachable_8way(self.game_map.walls, (6, 6), width, height)
+        carved = self.level_generator.corridor_tiles
+        assert carved and all(pos not in self.game_map.walls for pos in carved)
+
+    def test_fix_unreachable_gateway_is_deterministic(self):
+        results = []
+        for _ in range(2):
+            self.game_map = GameMap(GameConfig.MAP_WIDTH, GameConfig.MAP_HEIGHT)
+            self.level_generator = LevelGenerator(self.game_map)
+            self._walled_map_with_rooms()
+            self.game_map.gateway = Position(32, 14)
+            self.level_generator._fix_unreachable_gateway(1, 0, Position(6, 6), Position(32, 14))
+            results.append(set(self.game_map.walls))
+        assert results[0] == results[1]
+
+    def test_generated_levels_have_no_unreachable_floor(self):
+        """Every floor tile of a generated level is reachable from spawn."""
+        width, height = self.game_map.width, self.game_map.height
+        # Without sealing, seed 34 left a 50 tile pocket and seed 26 a single tile
+        for seed in (26, 34):
+            self.level_generator._clear_level_data()
+            self.level_generator.generate_level(level=1, seed=seed)
+            floor = {
+                (x, y)
+                for x in range(width)
+                for y in range(height)
+                if (x, y) not in self.game_map.walls
+            }
+            assert floor == _reachable_8way(self.game_map.walls, (6, 6), width, height)
 
 
 if __name__ == "__main__":

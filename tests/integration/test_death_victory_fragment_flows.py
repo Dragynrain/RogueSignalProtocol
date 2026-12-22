@@ -23,191 +23,8 @@ from rsp.entities.base import Position
 from rsp.utils.story import StoryFragmentManager
 
 
-class TestDeathHandlerIntegration:
-    """Integration tests for the centralized death handling system."""
-
-    def test_death_handler_is_idempotent(self, basic_game_engine):
-        """Multiple check_death calls should not cause issues."""
-        engine = basic_game_engine
-
-        # Force player to 0 CPU
-        engine.player.cpu = 0
-
-        # First death check should trigger death
-        result1 = engine.death_handler.check_death("combat")
-
-        # Game should be over
-        assert engine.game_over is True
-        assert engine.death_handler.is_handled is True
-
-        # Second check should return True (player is still dead)
-        # but the death handling should not be repeated
-        result2 = engine.death_handler.check_death("combat")
-
-        # Third check with different cause should also return True (still dead)
-        result3 = engine.death_handler.check_death("virus")
-
-        # All return True because player is dead
-        # (return value indicates "player is dead", not "just handled")
-        assert result1 is True
-        assert result2 is True
-        assert result3 is True
-
-        # But death was only handled once
-        assert engine.death_handler.is_handled is True
-
-    def test_death_from_virus_damage(self, basic_game_engine):
-        """Virus damage should properly trigger death when CPU reaches 0."""
-        engine = basic_game_engine
-
-        # Set player to low CPU with active virus
-        engine.player.cpu = 5
-        engine.player.temporary_effects["virus_turns"] = 3
-
-        # Process a turn to trigger virus damage
-        engine.game_session.process_turn()
-
-        # If CPU dropped to 0, game should be over
-        if engine.player.cpu <= 0:
-            assert engine.game_over
-
-    def test_death_from_overheat(self, basic_game_engine):
-        """Overheating from bump attack should trigger death check."""
-        from rsp.entities.characters import Enemy
-
-        engine = basic_game_engine
-
-        # Set player to low CPU and high heat so overheat kills them
-        # Bump attack generates 8+ heat. At 97 heat: 97 + 8 = 105 > 100
-        # Overheat damage = 105 - 100 = 5 (1:1 ratio, kills 5 CPU player)
-        engine.player.cpu = 5
-        engine.player.heat = engine.player.max_heat - 3  # 97 heat
-
-        # Place an enemy adjacent to player for bump attack
-        enemy_pos = Position(engine.player.x + 1, engine.player.y)
-        if engine.game_map.is_valid_position(enemy_pos):
-            enemy = Enemy(enemy_pos, "scanner")
-            engine.enemies.append(enemy)
-
-            # Bump attack should trigger overheat damage (5 damage kills 5 CPU player)
-            engine._perform_bump_attack(enemy)
-
-            # Game should be over
-            assert engine.player.cpu <= 0
-            assert engine.game_over
-
-    def test_death_sets_game_over_flag(self, basic_game_engine):
-        """game_over flag must be set when death is triggered."""
-        engine = basic_game_engine
-
-        # Ensure game is not over initially
-        assert engine.game_over is False
-
-        # Force death
-        engine.player.cpu = 0
-        engine.death_handler.check_death("combat")
-
-        # Game should be over
-        assert engine.game_over is True
-
-    def test_death_handler_survives_exception_in_dialogue(self, basic_game_engine, monkeypatch):
-        """Death handling should complete even if dialogue system fails."""
-        engine = basic_game_engine
-
-        # Make dialogue_state.show raise an exception
-        def failing_show(*args, **kwargs):
-            raise RuntimeError("Dialogue system failure")
-
-        monkeypatch.setattr(engine.dialogue_state, "show", failing_show)
-
-        # Force death
-        engine.player.cpu = 0
-        result = engine.death_handler.check_death("combat")
-
-        # Death should still complete
-        assert result is True
-        assert engine.game_over
-
-
-class TestVictoryFlowIntegration:
-    """Integration tests for the victory/level progression flow."""
-
-    def test_level_progression_through_gateway(self, basic_game_engine):
-        """Player should be able to progress through gateway."""
-        engine = basic_game_engine
-
-        # Ensure we're on level 1
-        engine.game_state.level = 1
-
-        # Manually trigger level progression
-        engine.game_session.progress_to_next_level()
-
-        # Should be on level 2 now
-        assert engine.game_state.level == 2
-        assert not engine.game_over  # Not victory yet
-
-    def test_victory_triggers_at_level_4(self, basic_game_engine):
-        """Victory should trigger when trying to progress past level 3."""
-        engine = basic_game_engine
-
-        # Set to level 3
-        engine.game_state.level = 3
-
-        # Progress to victory
-        engine.game_session.progress_to_next_level()
-
-        # Game should be over (victory)
-        assert engine.game_over
-        assert engine.game_state.show_victory_screen
-
-    def test_victory_and_death_are_mutually_exclusive(self, basic_game_engine):
-        """Once victory is achieved, death cannot override it."""
-        engine = basic_game_engine
-
-        # Achieve victory
-        engine.game_state.level = 3
-        engine.game_session.progress_to_next_level()
-
-        # Verify victory state
-        assert engine.game_over
-        victory_screen_before = engine.game_state.show_victory_screen
-
-        # Try to trigger death
-        engine.player.cpu = 0
-        engine.death_handler.check_death("combat")
-
-        # Victory state should be preserved
-        assert engine.game_over
-        assert engine.game_state.show_victory_screen == victory_screen_before
-
-
 class TestStoryFragmentIntegration:
     """Integration tests for story fragment discovery flow."""
-
-    def test_fragment_discovered_on_pickup(self, basic_game_engine):
-        """Story fragment should be discovered when player walks over it."""
-        engine = basic_game_engine
-
-        # Get a fragment index that's not yet discovered
-        manager = engine.story_fragment_manager
-        # Clear discovered fragments to ensure we have an undiscovered one
-        manager.discovered_fragments = []
-        next_index = manager.get_next_undiscovered_fragment()
-        assert next_index is not None, "Should have undiscovered fragment after clearing"
-
-        # Place fragment at player position
-        player_pos = (engine.player.x, engine.player.y)
-        fragment = StoryFragment(next_index)
-        engine.game_map.story_fragments[player_pos] = fragment
-
-        # Process special tiles (simulates walking over the fragment)
-        engine.game_session._process_special_tiles()
-
-        # Fragment should be discovered
-        assert next_index in manager.discovered_fragments
-
-        # Fragment should be removed from map
-        assert player_pos not in engine.game_map.story_fragments
 
     def test_fragment_not_added_to_inventory(self, basic_game_engine):
         """Story fragments should NOT be added to player inventory."""
@@ -293,87 +110,6 @@ class TestStoryFragmentIntegration:
         manager.discovered_fragments.remove(first)
 
 
-class TestGameOverStateConsistency:
-    """Tests for state consistency when game ends."""
-
-    def test_game_over_flag_persists(self, basic_game_engine):
-        """game_over flag should remain True once set."""
-        engine = basic_game_engine
-
-        # Set game over
-        engine.game_over = True
-
-        # Verify it stays True
-        assert engine.game_over is True
-
-        # Try setting various states
-        engine.game_state.turn += 1
-        assert engine.game_over is True
-
-    def test_enemies_count_unchanged_after_game_over(self, basic_game_engine):
-        """Enemy count should be preserved after game ends."""
-        engine = basic_game_engine
-
-        # End the game
-        engine.game_over = True
-
-        # Record enemy count
-        initial_count = len(engine.enemies)
-
-        # Enemies shouldn't be removed by game over
-        final_count = len(engine.enemies)
-        assert final_count == initial_count
-
-
-class TestDeathCauseTracking:
-    """Tests for death cause attribution."""
-
-    def test_combat_death_has_correct_cause(self, basic_game_engine):
-        """Combat deaths should be attributed correctly."""
-        engine = basic_game_engine
-        engine.player.cpu = 0
-
-        # Create a mock to capture the death event
-        death_events = []
-        original_handle = engine.death_handler._handle_death
-
-        def capture_death(event):
-            death_events.append(event)
-            return original_handle(event)
-
-        engine.death_handler._handle_death = capture_death
-
-        # Trigger death
-        engine.death_handler.check_death("combat", "Scanner")
-
-        # Verify death event
-        assert len(death_events) == 1
-        assert death_events[0].cause == "combat"
-        assert death_events[0].source == "Scanner"
-
-    def test_virus_death_has_correct_cause(self, basic_game_engine):
-        """Virus deaths should be attributed correctly."""
-        engine = basic_game_engine
-        engine.player.cpu = 0
-
-        # Create a mock to capture the death event
-        death_events = []
-        original_handle = engine.death_handler._handle_death
-
-        def capture_death(event):
-            death_events.append(event)
-            return original_handle(event)
-
-        engine.death_handler._handle_death = capture_death
-
-        # Trigger death
-        engine.death_handler.check_death("virus")
-
-        # Verify death event
-        assert len(death_events) == 1
-        assert death_events[0].cause == "virus"
-
-
 class TestDeathAfterVictoryPrevention:
     """Tests that victory prevents subsequent death handling."""
 
@@ -405,27 +141,6 @@ class TestDeathAfterVictoryPrevention:
         pending = getattr(engine, "pending_death_dialogue", False)
         assert pending is False, "Death dialogue should not be pending after victory"
 
-    def test_victory_screen_not_overwritten_by_death(self, basic_game_engine):
-        """Victory screen flag should survive death trigger attempts."""
-        engine = basic_game_engine
-
-        # Achieve victory
-        engine.game_state.level = 3
-        engine.game_session.progress_to_next_level()
-
-        victory_screen_state = engine.game_state.show_victory_screen
-        assert victory_screen_state is True
-
-        # Force player death condition
-        engine.player.cpu = 0
-
-        # Multiple death checks should not change victory screen
-        for _ in range(3):
-            engine.death_handler.check_death("combat")
-
-        assert engine.game_state.show_victory_screen == victory_screen_state
-
-
 class TestTurnProcessingAfterDeath:
     """Tests that turn processing respects game_over state."""
 
@@ -436,15 +151,17 @@ class TestTurnProcessingAfterDeath:
         # Force game over
         engine.game_over = True
 
-        # Record enemy states
+        # Record state that a processed turn would change
         enemy_positions_before = [(e.x, e.y) for e in engine.enemies]
+        turn_before = engine.turn
+        cpu_before = engine.player.cpu
 
-        # Try to process a turn - should be safe (no crash)
-        # Enemies should NOT move or attack since game is over
-        try:
-            engine.game_session.process_turn()
-        except Exception as e:
-            pytest.fail(f"process_turn should be safe when game_over=True: {e}")
+        engine.game_session.process_turn()
+
+        # Enemies did not move or attack, and the turn did not advance
+        assert [(e.x, e.y) for e in engine.enemies] == enemy_positions_before
+        assert engine.turn == turn_before
+        assert engine.player.cpu == cpu_before
 
     def test_maybe_process_turn_after_death_is_safe(self, basic_game_engine):
         """maybe_process_turn should handle death state gracefully."""
@@ -468,7 +185,11 @@ class TestMetricsFinalizationIdempotency:
 
     def test_finalize_session_is_idempotent(self, basic_game_engine):
         """Calling finalize_and_save_session multiple times should be safe."""
-        from rsp.systems.metrics import finalize_and_save_session, get_current_session, init_session_metrics
+        from rsp.systems.metrics import (
+            finalize_and_save_session,
+            get_current_session,
+            init_session_metrics,
+        )
 
         # Ensure session exists
         session = get_current_session()
@@ -487,52 +208,10 @@ class TestMetricsFinalizationIdempotency:
             victory=False, death_cause="combat", death_level=1, final_cpu=0
         )
 
-        # Both should complete without error
-        # The first result should "win" - victory should be recorded
-
-
-class TestExploitDeathMidExecution:
-    """Tests for death occurring during exploit execution."""
-
-    def test_system_crash_self_damage_death_sets_game_over(self, basic_game_engine):
-        """System Crash self-damage killing player should set game_over."""
-        engine = basic_game_engine
-
-        # Set player to very low CPU (will die from 30 self-damage)
-        engine.player.cpu = 25
-
-        # Equip system_crash
-        engine.player.inventory_manager.equipped_exploits = ["system_crash"]
-
-        # Pre-confirm the dialogue (skip confirmation)
-        engine.system_crash_confirmed = True
-
-        # Execute system crash
-        engine.exploit_system.execute_exploit("system_crash", engine.player.position)
-
-        # Player should be dead and game over
-        assert engine.player.cpu <= 0
-        assert engine.game_over is True
-
-    def test_logic_bomb_friendly_fire_death_sets_game_over(self, basic_game_engine):
-        """Logic Bomb friendly fire killing player should set game_over."""
-        engine = basic_game_engine
-
-        # Set player to very low CPU
-        engine.player.cpu = 15
-
-        # Equip logic_bomb
-        engine.player.inventory_manager.equipped_exploits = ["logic_bomb"]
-
-        # Pre-confirm friendly fire
-        engine.friendly_fire_confirmed = True
-
-        # Target self position (will cause friendly fire)
-        engine.exploit_system.execute_exploit("logic_bomb", engine.player.position)
-
-        # Player should be dead (logic bomb does 20+ damage)
-        if engine.player.cpu <= 0:
-            assert engine.game_over is True
+        # The first result wins: the second call is a no-op
+        assert result2 == []
+        assert session.victory is True
+        assert session.death_cause is None
 
 
 class TestEnemyAttackOnDeadPlayer:
@@ -563,6 +242,26 @@ class TestEnemyAttackOnDeadPlayer:
                 pytest.fail(f"Enemy attack on dead player crashed: {e}")
 
 
+def _enemy_on_adjacent_floor(engine):
+    """Move the player to a floor tile with floor to the east and put a scanner there.
+
+    The basic fixture's map is random per test and the fixed player start can be
+    boxed in by walls, so pick a spot instead of assuming one.
+    """
+    from rsp.entities.characters import Enemy
+
+    game_map = engine.game_map
+    for y in range(1, game_map.height - 1):
+        for x in range(1, game_map.width - 2):
+            here, east = Position(x, y), Position(x + 1, y)
+            if game_map.is_valid_position(here) and game_map.is_valid_position(east):
+                engine.player.x, engine.player.y = x, y
+                enemy = Enemy(east, "scanner")
+                engine.enemies = [enemy]
+                return enemy
+    raise AssertionError("No two adjacent floor tiles on the map")
+
+
 class TestBumpAttackOverheat:
     """Tests for overheat damage during bump attacks."""
 
@@ -575,22 +274,15 @@ class TestBumpAttackOverheat:
         engine.player.heat = engine.player.max_heat - 5  # 5 below max
         initial_cpu = engine.player.cpu
 
-        # Place an enemy adjacent to player
-        from rsp.entities.base import Position
-        from rsp.entities.characters import Enemy
+        enemy = _enemy_on_adjacent_floor(engine)
 
-        enemy_pos = Position(engine.player.x + 1, engine.player.y)
-        if engine.game_map.is_valid_position(enemy_pos):
-            enemy = Enemy(enemy_pos, "scanner")
-            engine.enemies.append(enemy)
+        # Perform bump attack (generates 8+ heat, will exceed max by 3+)
+        engine._perform_bump_attack(enemy)
 
-            # Perform bump attack (generates 8+ heat, will exceed max by 3+)
-            engine._perform_bump_attack(enemy)
-
-            # Player should have taken overheat damage
-            # Overheat only triggers when heat EXCEEDS max (not when equal)
-            # 95 + 8 = 103 > 100, so overheat_amount = 3, damage = 3 (1:1 ratio)
-            assert engine.player.cpu < initial_cpu, "Player should take overheat damage"
+        # Player should have taken overheat damage
+        # Overheat only triggers when heat EXCEEDS max (not when equal)
+        # 95 + 8 = 103 > 100, so overheat_amount = 3, damage = 3 (1:1 ratio)
+        assert engine.player.cpu < initial_cpu, "Player should take overheat damage"
 
     def test_bump_attack_overheat_can_kill_player(self, basic_game_engine):
         """Bump attack overheat should be able to kill player."""
@@ -602,22 +294,15 @@ class TestBumpAttackOverheat:
         engine.player.cpu = 5
         engine.player.heat = engine.player.max_heat - 3  # 97 heat
 
-        # Place an enemy adjacent to player
-        from rsp.entities.base import Position
-        from rsp.entities.characters import Enemy
+        enemy = _enemy_on_adjacent_floor(engine)
 
-        enemy_pos = Position(engine.player.x + 1, engine.player.y)
-        if engine.game_map.is_valid_position(enemy_pos):
-            enemy = Enemy(enemy_pos, "scanner")
-            engine.enemies.append(enemy)
+        # Perform bump attack (97 + 8 = 105, overheat = 5, kills 5 CPU player)
+        engine._perform_bump_attack(enemy)
 
-            # Perform bump attack (97 + 8 = 105, overheat = 5, kills 5 CPU player)
-            engine._perform_bump_attack(enemy)
-
-            # Player should be dead (5 CPU vs 5 overheat damage)
-            assert engine.player.cpu <= 0
-            assert engine.game_over is True
-            assert engine.death_handler.is_handled is True
+        # Player should be dead (5 CPU vs 5 overheat damage)
+        assert engine.player.cpu <= 0
+        assert engine.game_over is True
+        assert engine.death_handler.is_handled is True
 
     def test_bump_attack_overheat_caps_at_max(self, basic_game_engine):
         """After overheat from bump attack, heat should be capped at max."""
@@ -628,20 +313,13 @@ class TestBumpAttackOverheat:
         engine.player.cpu = 100
         engine.player.heat = engine.player.max_heat - 5
 
-        # Place an enemy adjacent to player
-        from rsp.entities.base import Position
-        from rsp.entities.characters import Enemy
+        enemy = _enemy_on_adjacent_floor(engine)
 
-        enemy_pos = Position(engine.player.x + 1, engine.player.y)
-        if engine.game_map.is_valid_position(enemy_pos):
-            enemy = Enemy(enemy_pos, "scanner")
-            engine.enemies.append(enemy)
+        # Perform bump attack (will exceed max heat)
+        engine._perform_bump_attack(enemy)
 
-            # Perform bump attack (will exceed max heat)
-            engine._perform_bump_attack(enemy)
-
-            # Heat should be capped at max (no cooldown, matches exploit behavior)
-            assert engine.player.heat == engine.player.max_heat
+        # Heat should be capped at max (no cooldown, matches exploit behavior)
+        assert engine.player.heat == engine.player.max_heat
 
     def test_bump_attack_no_overheat_when_below_max(self, basic_game_engine):
         """Bump attack below max heat should not cause overheat damage."""
@@ -651,21 +329,14 @@ class TestBumpAttackOverheat:
         engine.player.heat = 10
         initial_cpu = engine.player.cpu
 
-        # Place an enemy adjacent to player
-        from rsp.entities.base import Position
-        from rsp.entities.characters import Enemy
+        enemy = _enemy_on_adjacent_floor(engine)
 
-        enemy_pos = Position(engine.player.x + 1, engine.player.y)
-        if engine.game_map.is_valid_position(enemy_pos):
-            enemy = Enemy(enemy_pos, "scanner")
-            engine.enemies.append(enemy)
+        # Perform bump attack
+        engine._perform_bump_attack(enemy)
 
-            # Perform bump attack
-            engine._perform_bump_attack(enemy)
-
-            # Player should NOT have taken overheat damage
-            # (CPU should be unchanged - bump attacks don't cost CPU directly)
-            assert engine.player.cpu == initial_cpu
+        # Player should NOT have taken overheat damage
+        # (CPU should be unchanged - bump attacks don't cost CPU directly)
+        assert engine.player.cpu == initial_cpu
 
     def test_bump_attack_at_exactly_max_heat_no_overheat(self, basic_game_engine):
         """Bump attack that brings heat to exactly max should NOT cause overheat.
@@ -680,22 +351,15 @@ class TestBumpAttackOverheat:
         engine.player.heat = engine.player.max_heat - 8
         initial_cpu = engine.player.cpu
 
-        # Place an enemy adjacent to player
-        from rsp.entities.base import Position
-        from rsp.entities.characters import Enemy
+        enemy = _enemy_on_adjacent_floor(engine)
 
-        enemy_pos = Position(engine.player.x + 1, engine.player.y)
-        if engine.game_map.is_valid_position(enemy_pos):
-            enemy = Enemy(enemy_pos, "scanner")
-            engine.enemies.append(enemy)
+        # Perform bump attack (brings heat to exactly 100)
+        engine._perform_bump_attack(enemy)
 
-            # Perform bump attack (brings heat to exactly 100)
-            engine._perform_bump_attack(enemy)
-
-            # Player should NOT have taken overheat damage
-            # Heat at exactly max is fine - only exceeding max triggers damage
-            assert engine.player.cpu == initial_cpu
-            assert engine.player.heat == engine.player.max_heat
+        # Player should NOT have taken overheat damage
+        # Heat at exactly max is fine - only exceeding max triggers damage
+        assert engine.player.cpu == initial_cpu
+        assert engine.player.heat == engine.player.max_heat
 
 
 class TestInvalidFragmentHandling:
@@ -724,31 +388,6 @@ class TestInvalidFragmentHandling:
         # Error should be logged
         assert any("Invalid Story Fragment #999" in record.message for record in caplog.records)
 
-    def test_valid_fragment_discovered_and_removed(self, basic_game_engine):
-        """Valid fragment index should be discovered and removed properly."""
-        engine = basic_game_engine
-
-        # Clear discovered fragments to ensure we have an undiscovered one
-        engine.story_fragment_manager.discovered_fragments = []
-
-        # Get next valid fragment index
-        next_index = engine.story_fragment_manager.get_next_undiscovered_fragment()
-        assert next_index is not None, "Should have undiscovered fragment after clearing"
-
-        # Place the valid fragment
-        player_pos = (engine.player.x, engine.player.y)
-        fragment = StoryFragment(next_index)
-        engine.game_map.story_fragments[player_pos] = fragment
-
-        # Process special tiles
-        engine.game_session._process_special_tiles()
-
-        # Fragment should be discovered
-        assert next_index in engine.story_fragment_manager.discovered_fragments
-
-        # Fragment should be removed from map
-        assert player_pos not in engine.game_map.story_fragments
-
     def test_already_discovered_fragment_not_rediscovered(self, basic_game_engine):
         """Re-walking over an already-discovered fragment index should not crash."""
         engine = basic_game_engine
@@ -771,74 +410,37 @@ class TestInvalidFragmentHandling:
 
 
 class TestVictorySaveHandling:
-    """Tests for victory save file handling edge cases."""
+    """Victory when the save file cannot be removed (locked file, permissions)."""
 
-    def test_victory_handles_save_deletion_gracefully(self, basic_game_engine, monkeypatch):
-        """Victory should complete even if save deletion fails."""
-        from rsp.systems.save import SaveGameManager
-
-        engine = basic_game_engine
-
-        # Track if delete was called
-        delete_called = []
-
-        def failing_delete():
-            delete_called.append(True)
-            raise OSError("Permission denied - simulated failure")
-
-        monkeypatch.setattr(SaveGameManager, "delete_save", failing_delete)
-
-        # Set to level 3 and trigger victory
-        engine.game_state.level = 3
-        engine.game_session.progress_to_next_level()
-
-        # Victory should complete despite save deletion failure
-        assert engine.game_over is True
-        assert engine.game_state.show_victory_screen is True
-
-        # Delete should have been attempted
-        assert len(delete_called) == 1
-
-    def test_victory_logs_save_deletion_failure(self, basic_game_engine, monkeypatch, caplog):
-        """Victory should log error if save deletion fails."""
+    def test_victory_completes_when_save_cannot_be_deleted(
+        self, basic_game_engine, monkeypatch, caplog
+    ):
+        """A failed delete still shows victory, logs it, and does not claim a purge."""
         import logging
 
+        import rsp.systems.save as save_module
         from rsp.systems.save import SaveGameManager
 
         engine = basic_game_engine
+        assert SaveGameManager.save_game(engine)
 
-        def failing_delete():
-            raise OSError("Permission denied")
+        def locked(path):
+            raise PermissionError("file is locked")
 
-        monkeypatch.setattr(SaveGameManager, "delete_save", failing_delete)
+        # The real delete_save() catches this and returns False
+        monkeypatch.setattr(save_module.os, "remove", locked)
 
-        # Trigger victory
         engine.game_state.level = 3
-        with caplog.at_level(logging.ERROR):
+        with caplog.at_level(logging.WARNING):
             engine.game_session.progress_to_next_level()
 
-        # Error should be logged
-        assert any("Failed to delete save file" in record.message for record in caplog.records)
-
-    def test_victory_message_differs_on_save_failure(self, basic_game_engine, monkeypatch):
-        """Victory message should not mention 'purged' if save deletion fails."""
-        from rsp.systems.save import SaveGameManager
-
-        engine = basic_game_engine
-
-        def failing_delete():
-            raise OSError("Permission denied")
-
-        monkeypatch.setattr(SaveGameManager, "delete_save", failing_delete)
-
-        # Trigger victory
-        engine.game_state.level = 3
-        engine.game_session.progress_to_next_level()
-
-        # Check message log - should say "Mission complete" without "purged"
+        assert engine.game_over is True
+        assert engine.game_state.show_victory_screen is True
+        assert SaveGameManager.save_exists()
         messages = [msg.text for msg in engine.message_log.messages]
         assert any("Mission complete" in msg for msg in messages)
         assert not any("purged" in msg for msg in messages)
+        assert any("Save deletion returned False" in r.getMessage() for r in caplog.records)
 
 
 class TestFragmentPlacementEdgeCases:

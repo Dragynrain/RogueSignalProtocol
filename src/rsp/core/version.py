@@ -10,32 +10,24 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-# Default fallback (should never be used if game_rules.json exists)
-_DEFAULT_VERSION = "0.0.0"
+# The game (and the packaged exe) chdir to the application directory before importing rsp,
+# so game_rules.json is always resolved from the working directory, like every other config file.
+GAME_RULES_PATH = Path("game_rules.json")
 
 
 def _load_version() -> str:
-    """Load version from game_rules.json."""
-    # Try multiple paths to handle both development and packaged scenarios
-    possible_paths = [
-        Path("game_rules.json"),  # Current directory (packaged)
-        Path(__file__).parent / "game_rules.json",  # Same directory as this file
-    ]
-
-    for path in possible_paths:
-        if path.exists():
-            try:
-                with open(path, encoding="utf-8") as f:
-                    rules = json.load(f)
-                version = rules.get("version", _DEFAULT_VERSION)
-                logger.debug("Loaded version %s from %s", version, path)
-                return version
-            except (json.JSONDecodeError, OSError) as e:
-                logger.warning("Failed to load version from %s: %s", path, e)
-                continue
-
-    logger.error("game_rules.json not found - using default version")
-    return _DEFAULT_VERSION
+    """Load version from game_rules.json. Fails fast: there is no fallback version."""
+    if not GAME_RULES_PATH.exists():
+        logger.error("CRITICAL CONFIG ERROR: game_rules.json not found")
+        raise FileNotFoundError("Required file game_rules.json is missing")
+    with open(GAME_RULES_PATH, encoding="utf-8") as f:
+        rules = json.load(f)
+    if "version" not in rules:
+        logger.error("CRITICAL CONFIG ERROR: 'version' missing from game_rules.json")
+        raise KeyError("Required key 'version' missing from game_rules.json")
+    version = rules["version"]
+    logger.debug("Loaded version %s from %s", version, GAME_RULES_PATH)
+    return version
 
 
 # Load version at module import time

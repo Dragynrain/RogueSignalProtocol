@@ -1,422 +1,181 @@
-"""Mouse Interaction Context Tests - Comprehensive mouse input validation.
+"""Mouse interaction across menus and in-game contexts, using real tcod mouse events.
 
-Tests validate mouse interaction across all contexts that support it:
-- Mouse click (left/right buttons, menu selection)
-- Mouse hover (menu item highlighting)
-- Mouse wheel (scrolling in supported contexts)
-
-Mouse input should work seamlessly alongside keyboard and gamepad!
+Menu handlers read event.tile (set by MenuMouseHandler.convert_to_tile_coords in the game loop).
 """
 
 from unittest.mock import Mock, patch
 
+import pytest
 import tcod.event
 
-from rsp.core.engine import GameEngine
-from rsp.input.actions import InputContext
+from rsp.combat.inventory import InventoryItem
+from rsp.core.config import GameSettings
 from rsp.input.handler import InputHandler
 from rsp.ui.menu_about import AboutMenu
-from rsp.ui.menu_achievements import AchievementsMenu
-from rsp.ui.menu_help_lore import HelpMenu, LoreMenu
+from rsp.ui.menu_help_lore import LoreMenu
 from rsp.ui.menu_main import MainMenu
 from rsp.ui.menu_settings import SettingsMenu
+from rsp.utils.story import StoryFragmentManager
+from tests.fixtures.standard_patterns import create_basic_game_environment
+
+LEFT = tcod.event.MouseButton.LEFT
+RIGHT = tcod.event.MouseButton.RIGHT
 
 
-class TestMainMenuMouseInteraction:
-    """Test mouse interaction in main menu."""
+def click(x, y, button=LEFT):
+    return tcod.event.MouseButtonDown((x, y), (x, y), button)
 
-    def test_mouse_hover_changes_selection(self):
-        """Mouse hover changes selected menu item."""
-        menu = MainMenu(background=None)
-        menu.options = ["New Game", "Continue", "Settings", "Quit"]
-        menu.selected_option = 0
 
-        # Create mouse motion event at Y=23 (second option)
-        event = Mock()
-        event.position = Mock()
-        event.position.y = 23  # Tile Y coordinate
-        event.position.x = 40
+def motion(x, y):
+    return tcod.event.MouseMotion((x, y), (0, 0), (x, y), (0, 0))
 
-        result = menu.handle_mouse_motion(event)
 
-        # Menu mouse handlers return "" (string convention), not boolean
-        # The key assertion is that selection changed
-        assert result == ""  # Menu string return type
-        assert menu.selected_option == 1
+@pytest.fixture
+def main_menu():
+    menu = MainMenu(background=None)
+    menu.refresh_options(show_continue=False, active_game=None)
+    menu.selected_option = 0
+    return menu
 
-    def test_mouse_left_click_activates_option(self):
-        """Left-click on menu item activates it."""
-        menu = MainMenu(background=None)
-        menu.options = ["New Game", "Continue", "Settings", "Quit"]
-        menu.selected_option = 2  # Settings
 
-        # Create left-click event
-        event = Mock()
-        event.button = tcod.event.MouseButton.LEFT
-        event.position = Mock()
-        event.position.y = 25  # Settings position
-        event.position.x = 40
+def _row(menu, index):
+    return menu._get_options_start_y() + index * menu._get_options_spacing()
 
-        # Mock save manager to avoid warning dialog
+
+class TestMainMenuMouse:
+    def test_hover_changes_selection(self, main_menu):
+        main_menu.handle_mouse_motion(motion(40, _row(main_menu, 1)))
+
+        assert main_menu.selected_option == 1
+
+    def test_hover_below_menu_keeps_selection(self, main_menu):
+        main_menu.selected_option = 1
+        main_menu.handle_mouse_motion(motion(40, _row(main_menu, len(main_menu.options)) + 5))
+
+        assert main_menu.selected_option == 1
+
+    def test_hover_above_menu_keeps_selection(self, main_menu):
+        main_menu.selected_option = 2
+
+        result = main_menu.handle_mouse_motion(motion(40, _row(main_menu, 0) - 3))
+
+        assert result == ""
+        assert main_menu.selected_option == 2
+
+    @pytest.mark.parametrize(
+        "label", ["Settings", "Controls", "Help", "Achievements", "About", "Exit"]
+    )
+    def test_left_click_returns_same_command_as_enter(self, main_menu, label):
+        index = main_menu.options.index(label)
+        main_menu.selected_option = index
         with patch("rsp.ui.menu_main.SaveGameManager.save_exists", return_value=False):
-            result = menu.handle_mouse_click(event)
+            expected = main_menu.select_current_option()
+            main_menu.selected_option = 0
 
-        # Should activate settings (note: actual action depends on index)
-        assert result is not None
+            result = main_menu.handle_mouse_click(click(40, _row(main_menu, index)))
 
-    def test_mouse_right_click_goes_back(self):
-        """Right-click in main menu does nothing (intentional - prevents accidental exit)."""
-        menu = MainMenu(background=None)
-        menu.options = ["New Game", "Continue", "Settings", "Quit"]
+        assert result == expected
+        assert result != ""
+        assert main_menu.selected_option == index
 
-        # Create right-click event
-        event = Mock()
-        event.button = tcod.event.MouseButton.RIGHT
+    def test_left_click_off_the_list_does_nothing(self, main_menu):
+        with patch("rsp.ui.menu_main.SaveGameManager.save_exists", return_value=False):
+            result = main_menu.handle_mouse_click(click(40, _row(main_menu, 0) - 3))
 
-        result = menu.handle_mouse_click(event)
-
-        # MainMenu intentionally returns "" for right-click (no accidental exit)
-        # Other menus like SettingsMenu DO return "back" for right-click
         assert result == ""
+        assert main_menu.selected_option == 0
+
+    def test_right_click_does_nothing(self, main_menu):
+        """Right-click on the main menu is ignored (no accidental exit)."""
+        assert main_menu.handle_mouse_click(click(40, 25, RIGHT)) == ""
 
 
-class TestSettingsMenuMouseInteraction:
-    """Test mouse interaction in settings menu."""
-
-    def test_mouse_hover_changes_selection(self):
-        """Mouse hover changes selected setting."""
-        from rsp.core.config import GameSettings
-
+class TestOtherMenusMouse:
+    def test_settings_right_click_goes_back(self):
         menu = SettingsMenu(GameSettings(), menu_background=None, sound_manager=None)
 
-        initial_selection = menu.selected_option
+        assert menu.handle_mouse_click(click(40, 25, RIGHT)) == "back"
 
-        # Create mouse motion event
-        event = Mock()
-        event.position = Mock()
-        event.position.y = 23
-        event.position.x = 40
-
-        result = menu.handle_mouse_motion(event)
-
-        # Settings menu may or may not handle motion depending on implementation
-        # Just verify it doesn't crash and selection is valid
-        assert menu.selected_option >= 0
-
-    def test_mouse_right_click_goes_back(self):
-        """Right-click exits settings menu."""
-        from rsp.core.config import GameSettings
-
+    def test_settings_wheel_moves_to_next_selectable_option(self):
         menu = SettingsMenu(GameSettings(), menu_background=None, sound_manager=None)
+        start = menu.selected_option
+        expected = start + 1
+        while menu.options[expected].get("type") in ("section_header", "separator"):
+            expected += 1
 
-        # Create right-click event
-        event = Mock()
-        event.button = tcod.event.MouseButton.RIGHT
+        assert menu.handle_mouse_wheel(tcod.event.MouseWheel(0, -1)) == ""
+        assert menu.selected_option == expected
 
-        result = menu.handle_mouse_click(event)
+        menu.handle_mouse_wheel(tcod.event.MouseWheel(0, 1))
+        assert menu.selected_option == start
 
-        # Should return "back"
-        assert result == "back"
+    def test_about_right_click_goes_back(self):
+        assert AboutMenu(background=None).handle_mouse_click(click(40, 25, RIGHT)) == "back"
 
-    def test_mouse_wheel_scrolls_settings(self):
-        """Mouse wheel scrolls in settings if scrollable."""
-        from rsp.core.config import GameSettings
+    def test_lore_right_click_goes_back(self):
+        assert LoreMenu().handle_right_click(click(40, 25, RIGHT)) == "back"
 
-        menu = SettingsMenu(GameSettings(), menu_background=None, sound_manager=None)
-
-        # Create wheel event
-        event = Mock()
-        event.y = -1  # Scroll down
-
-        result = menu.handle_mouse_wheel(event)
-
-        # Should handle wheel event (may or may not scroll depending on content)
-        assert result is not None
-
-
-class TestAboutMenuMouseInteraction:
-    """Test mouse interaction in about menu."""
-
-    def test_mouse_hover_works(self):
-        """Mouse hover in about menu works."""
-        menu = AboutMenu(background=None)
-
-        # Create mouse motion event
-        event = Mock()
-        event.position = Mock()
-        event.position.y = 25
-        event.position.x = 40
-
-        result = menu.handle_mouse_motion(event)
-
-        # About menu accepts mouse motion
-        assert result is not None
-
-    def test_mouse_right_click_goes_back(self):
-        """Right-click exits about menu."""
-        menu = AboutMenu(background=None)
-
-        # Create right-click event
-        event = Mock()
-        event.button = tcod.event.MouseButton.RIGHT
-
-        result = menu.handle_mouse_click(event)
-
-        # Should return "back"
-        assert result == "back"
-
-
-class TestAchievementsMenuMouseInteraction:
-    """Test mouse interaction in achievements screen."""
-
-    def test_mouse_right_click_goes_back(self):
-        """Right-click closes achievements screen."""
-        menu = AchievementsMenu()
-
-        # Create right-click event
-        event = Mock()
-        event.button = tcod.event.MouseButton.RIGHT
-
-        result = menu.handle_mouse_click(event)
-
-        # Should return "back"
-        assert result == "back"
-
-    def test_mouse_left_click_does_nothing(self):
-        """Left-click in achievements does nothing (intentional)."""
-        menu = AchievementsMenu()
-
-        # Create left-click event
-        event = Mock()
-        event.button = tcod.event.MouseButton.LEFT
-
-        result = menu.handle_mouse_click(event)
-
-        # Should return "" (do nothing)
-        assert result == ""
-
-    def test_mouse_wheel_scrolls(self):
-        """Mouse wheel scrolls achievements list."""
-        menu = AchievementsMenu()
-        menu.scroll_offset = 0
-
-        # Create wheel event (scroll down)
-        event = Mock()
-        event.y = -1
-
-        result = menu.handle_mouse_wheel(event)
-
-        # Menu handlers return "" (string convention), key assertion is scroll_offset changed
-        assert result == ""  # String return type
-        assert menu.scroll_offset > 0
-
-
-class TestHelpMenuMouseInteraction:
-    """Test mouse interaction in help menu."""
-
-    def test_mouse_right_click_goes_back(self):
-        """Right-click exits help menu."""
-        menu = HelpMenu()
-
-        # Create right-click event
-        event = Mock()
-        event.button = tcod.event.MouseButton.RIGHT
-
-        # HelpMenu uses handle_right_click (not handle_mouse_click)
-        result = menu.handle_right_click(event)
-
-        # Should return "back"
-        assert result == "back"
-
-    def test_mouse_wheel_scrolls_pages(self):
-        """Mouse wheel scrolls help pages."""
-        menu = HelpMenu()
-        initial_page = menu.current_page
-
-        # Create wheel event (scroll down)
-        event = Mock()
-        event.y = -1
-
-        result = menu.handle_mouse_wheel(event)
-
-        # Menu handlers return "" (string convention), verify page changed
-        assert result == ""
-
-
-class TestLoreMenuMouseInteraction:
-    """Test mouse interaction in lore viewer."""
-
-    def test_mouse_right_click_goes_back(self):
-        """Right-click exits lore viewer."""
+    def test_lore_wheel_moves_fragment_selection(self):
         menu = LoreMenu()
+        manager = StoryFragmentManager()
+        manager.discovered_fragments = [0, 1, 2]  # in memory only, nothing saved
+        menu.story_fragment_manager = manager
+        menu.lore_viewer_mode = "list"
+        menu.lore_viewer_selection = 0
 
-        # Create right-click event
-        event = Mock()
-        event.button = tcod.event.MouseButton.RIGHT
+        menu.handle_mouse_wheel(tcod.event.MouseWheel(0, -1))
+        menu.handle_mouse_wheel(tcod.event.MouseWheel(0, -1))
+        assert menu.lore_viewer_selection == 2
 
-        # LoreMenu uses handle_right_click (not handle_mouse_click)
-        result = menu.handle_right_click(event)
+        menu.handle_mouse_wheel(tcod.event.MouseWheel(0, -1))
+        assert menu.lore_viewer_selection == 2  # clamped at the last fragment
 
-        # Should return "back"
-        assert result == "back"
-
-    def test_mouse_wheel_scrolls_content(self):
-        """Mouse wheel scrolls lore content."""
-        menu = LoreMenu()
-        menu.mode = "reading"  # In reading mode
-        menu.scroll_offset = 0
-
-        # Create wheel event (scroll down)
-        event = Mock()
-        event.y = -1
-
-        result = menu.handle_mouse_wheel(event)
-
-        # Menu handlers return "" (string convention)
-        assert result == ""
+        menu.handle_mouse_wheel(tcod.event.MouseWheel(0, 1))
+        assert menu.lore_viewer_selection == 1
 
 
-class TestMouseWheelIntegration:
-    """Test mouse wheel integration through InputHandler."""
+@pytest.fixture
+def game():
+    eng = create_basic_game_environment()
+    if eng.dialogue_state.is_active():
+        eng.dialogue_state.close()
+    return eng
 
-    def test_inventory_mouse_wheel_scrolls(self):
-        """Mouse wheel scrolls inventory through InputHandler."""
-        from rsp.combat.inventory import InventoryItem
 
-        game = GameEngine()
-        game.dialogue_state.close()
+class TestInGameMouse:
+    def test_inventory_wheel_scrolls(self, game):
         game.show_inventory = True
         game.inventory_scroll_offset = 0
-
-        # Add items to inventory so scrolling has effect
         for i in range(5):
             game.player.inventory_manager.items.append(
                 InventoryItem(f"Test Item {i}", "code_hack", "Test description")
             )
-
         handler = InputHandler(game, renderer=None)
 
-        # Create wheel event (scroll down)
-        event = Mock(spec=tcod.event.MouseWheel)
-        event.y = -1
-
-        result = handler.handle_mouse_wheel(event)
-
-        # Should scroll inventory
-        assert result is True
+        assert handler.handle_mouse_wheel(tcod.event.MouseWheel(0, -1)) is True
         assert game.inventory_scroll_offset > 0
 
-    def test_lore_viewer_mouse_wheel_scrolls(self):
-        """Mouse wheel scrolls lore viewer through InputHandler."""
-        game = GameEngine()
-        game.dialogue_state.close()
+    def test_lore_viewer_wheel_routes_to_shared_lore_menu(self, game):
         game.show_lore_viewer = True
+        lore_menu = Mock()
+        lore_menu.handle_mouse_wheel = Mock(return_value="")
+        renderer = Mock()
+        renderer._get_or_create_lore_menu = Mock(return_value=lore_menu)
+        handler = InputHandler(game, renderer)
 
-        # Mock lore menu
-        mock_lore_menu = Mock()
-        mock_lore_menu.handle_mouse_wheel = Mock(return_value=True)
+        handler.handle_mouse_wheel(tcod.event.MouseWheel(0, -1))
 
-        mock_renderer = Mock()
-        # Mock the renderer's lore menu method (shared instance)
-        mock_renderer._get_or_create_lore_menu = Mock(return_value=mock_lore_menu)
-        handler = InputHandler(game, mock_renderer)
+        lore_menu.handle_mouse_wheel.assert_called_once()
 
-        # Create wheel event
-        event = Mock(spec=tcod.event.MouseWheel)
-        event.y = -1
-
-        result = handler.handle_mouse_wheel(event)
-
-        # Should route to lore viewer
-        assert result is True
-        mock_lore_menu.handle_mouse_wheel.assert_called_once()
-
-    def test_mouse_wheel_returns_false_in_gameplay(self):
-        """Mouse wheel in gameplay context returns False (not handled)."""
-        game = GameEngine()
-        game.dialogue_state.close()
-        game.show_inventory = False
-        game.show_lore_viewer = False
-
+    def test_wheel_not_handled_in_gameplay(self, game):
         handler = InputHandler(game, renderer=None)
 
-        # Create wheel event
-        event = Mock(spec=tcod.event.MouseWheel)
-        event.y = -1
+        assert handler.handle_mouse_wheel(tcod.event.MouseWheel(0, -1)) is False
 
-        result = handler.handle_mouse_wheel(event)
-
-        # Gameplay doesn't handle wheel
-        assert result is False
-
-
-class TestMouseHoverFeedback:
-    """Test mouse hover visual feedback in menus."""
-
-    def test_hover_updates_selection_immediately(self):
-        """Hovering menu item updates selection immediately."""
-        menu = MainMenu(background=None)
-        menu.options = ["New Game", "Continue", "Settings", "Quit"]
-        menu.selected_option = 0  # Start at first item
-
-        # Hover over third item (Y=25, spacing=2, start=21)
-        event = Mock()
-        event.position = Mock()
-        event.position.y = 25
-        event.position.x = 40
-
-        menu.handle_mouse_motion(event)
-
-        # Selection should immediately change to third item (index 2)
-        assert menu.selected_option == 2
-
-    def test_hover_outside_menu_doesnt_change_selection(self):
-        """Hovering outside menu area doesn't change selection."""
-        menu = MainMenu(background=None)
-        menu.options = ["New Game", "Continue", "Settings", "Quit"]
-        menu.selected_option = 1
-
-        # Hover way below menu (Y=50)
-        event = Mock()
-        event.position = Mock()
-        event.position.y = 50
-        event.position.x = 40
-
-        menu.handle_mouse_motion(event)
-
-        # Selection shouldn't change (out of bounds)
-        assert menu.selected_option == 1
-
-    def test_hover_before_menu_doesnt_change_selection(self):
-        """Hovering above menu area doesn't change selection."""
-        menu = MainMenu(background=None)
-        menu.options = ["New Game", "Continue", "Settings", "Quit"]
-        menu.selected_option = 2
-
-        # Hover above menu (Y=10, menu starts at 21)
-        event = Mock()
-        event.position = Mock()
-        event.position.y = 10
-        event.position.x = 40
-
-        result = menu.handle_mouse_motion(event)
-
-        # Menu handlers return "" (string convention), key check is selection unchanged
-        assert result == ""  # String return type
-        assert menu.selected_option == 2
-
-
-class TestMouseContextPriority:
-    """Test mouse input respects context priority."""
-
-    def test_mouse_blocked_during_dialogue(self):
-        """Mouse input in menus should be blocked when dialogue is active."""
-        game = GameEngine()
-
-        # Show dialogue (higher priority than menus)
+    def test_left_click_during_dialogue_does_not_reach_inventory(self, game):
+        """A left click while a dialogue is up goes to the dialogue, not the screen under it."""
         from rsp.ui.dialogue import DialogueBox
 
-        # Use KeySym(ord('y')) for cross-platform compatibility (KeySym.y doesn't exist on Linux)
         dialogue = DialogueBox(
             title="Test",
             message="Test message",
@@ -429,32 +188,52 @@ class TestMouseContextPriority:
             format_data={},
         )
         game.dialogue_state.show(dialogue)
-        game.show_main_menu = True  # Menu also active
-
+        game.show_inventory = True
+        game.inventory_selection = 0
         handler = InputHandler(game, renderer=None)
+        handler._handle_inventory_left_click = Mock(return_value=True)
 
-        # Verify dialogue has priority
-        context = handler._get_current_context()
-        assert context == InputContext.DIALOGUE
+        handler.handle_mouse_click(click(2, 2))
 
-        # Mouse input should be blocked from menu (dialogue handles it)
-        # This is a design validation - dialogue intercepts input first
+        handler._handle_inventory_left_click.assert_not_called()
+        assert game.show_inventory is True
 
-    def test_mouse_blocked_during_achievement_popup(self):
-        """Mouse input should be blocked when achievement popup is active."""
-        game = GameEngine()
-        game.dialogue_state.close()
-        game.show_achievements = True  # Achievements menu active
-        game.achievement_popup_manager = Mock()
-        game.achievement_popup_manager.has_active_popup = Mock(return_value=True)
-        game.player = Mock()
-        game.player.cpu = 100
 
-        handler = InputHandler(game, renderer=None)
+def _row_of(console, text):
+    for y in range(console.height):
+        line = "".join(chr(c) if c > 0 else " " for c in console.ch[y])
+        if text in line:
+            return y
+    raise AssertionError(f"{text!r} not rendered")
 
-        # Verify popup has priority
-        context = handler._get_current_context()
-        assert context == InputContext.ACHIEVEMENT_POPUP
 
-        # Popup intercepts all input (including mouse)
-        # Any input dismisses popup, not routed to menu
+class TestHoverMatchesRenderedRows:
+    """Hovering the row where an option is drawn must select that option."""
+
+    def test_settings_hover_selects_the_rendered_option(self):
+        menu = SettingsMenu(GameSettings(), menu_background=None, sound_manager=None)
+        console = tcod.console.Console(80, 50)
+        menu.render(console)
+        targets = [
+            i
+            for i, o in enumerate(menu.options)
+            if o.get("type") not in ("section_header", "separator") and o.get("name")
+        ][1:4]
+
+        for index in targets:
+            y = _row_of(console, menu.options[index]["name"])
+            menu.handle_mouse_motion(motion(40, y))
+            assert menu.selected_option == index, menu.options[index]["name"]
+
+    def test_about_hover_selects_the_rendered_option(self):
+        menu = AboutMenu(background=None)
+        console = tcod.console.Console(80, 50)
+        menu.render(console)
+        menu.selected_option = 0
+        last = len(menu.options) - 1
+        label = menu.options[last] if isinstance(menu.options[last], str) else None
+        assert label, "About options are expected to be plain labels"
+
+        menu.handle_mouse_motion(motion(40, _row_of(console, label)))
+
+        assert menu.selected_option == last

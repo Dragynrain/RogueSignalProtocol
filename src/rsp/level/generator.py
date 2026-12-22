@@ -340,8 +340,63 @@ class LevelGenerator:
         # Ensure border walls are intact
         self.placement_generator.ensure_border_walls_new()
 
+        # Wall off floor the player can never reach, so nothing is placed there
+        self._seal_unreachable_pockets(Position(6, 6))
+
         # Store final room list
         self.last_generated_rooms = rooms
+
+    def _seal_unreachable_pockets(self, spawn_pos: Position) -> int:
+        """
+        Turn floor tiles that cannot be reached from spawn into walls.
+
+        Cover clusters and pillars can close off small areas. Items, nodes and
+        enemies placed there could never be reached, so the pockets are filled
+        before anything is placed. Movement is 8-way, matching the player.
+
+        Args:
+            spawn_pos: Player spawn position
+
+        Returns:
+            Number of floor tiles sealed
+        """
+        walls = self.game_map.walls
+        width, height = self.game_map.width, self.game_map.height
+        start = (spawn_pos.x, spawn_pos.y)
+        if not (0 <= start[0] < width and 0 <= start[1] < height) or start in walls:
+            return 0
+
+        reachable = {start}
+        stack = [start]
+        while stack:
+            x, y = stack.pop()
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    nxt = (x + dx, y + dy)
+                    if (
+                        nxt not in reachable
+                        and 0 <= nxt[0] < width
+                        and 0 <= nxt[1] < height
+                        and nxt not in walls
+                    ):
+                        reachable.add(nxt)
+                        stack.append(nxt)
+
+        sealed = [
+            (x, y)
+            for x in range(width)
+            for y in range(height)
+            if (x, y) not in walls and (x, y) not in reachable
+        ]
+        loot_positions = getattr(self.game_map, "loot_room_positions", set())
+        for pos in sealed:
+            walls.add(pos)
+            self.game_map.blind_spots.discard(pos)
+            self.corridor_tiles.discard(pos)
+            loot_positions.discard(pos)
+        if sealed:
+            logging.debug(f"Level Gen: Sealed {len(sealed)} unreachable floor tiles")
+        return len(sealed)
 
     def _validate_gateway_reachability(self, spawn_pos: Position, gateway_pos: Position) -> bool:
         """

@@ -20,6 +20,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
+from rsp.core.config import GameConfig
 from rsp.core.engine import GameEngine
 from rsp.entities.base import EnemyState, Position
 from rsp.entities.characters import Enemy
@@ -140,23 +141,6 @@ class TestSaveLoadBasicCycles:
                 assert isinstance(saved_enemy_state, str)
                 assert saved_enemy_state == "alert"
 
-                # Simulate restoration (string back to enum)
-                restored_enemy = Enemy(Position(10, 10), "scanner")
-                restored_enemy.state = (
-                    EnemyState(saved_enemy_state)
-                    if isinstance(saved_enemy_state, str)
-                    else saved_enemy_state
-                )
-
-                # Verify the restored enemy has proper EnemyState enum
-                assert isinstance(restored_enemy.state, EnemyState)
-                assert restored_enemy.state == EnemyState.ALERT
-
-                # Now save again to test double-save scenario
-                mock_game.enemies = [restored_enemy]
-                save_success = SaveGameManager.save_game(mock_game)
-                assert save_success is True
-
         finally:
             if os.path.exists(temp_path):
                 os.unlink(temp_path)
@@ -230,14 +214,6 @@ class TestCorruptedDataHandling:
         finally:
             if os.path.exists(temp_path):
                 os.unlink(temp_path)
-
-    def test_load_non_existent_file(self):
-        """Loading non-existent save file returns None."""
-        non_existent_path = "/tmp/this_file_does_not_exist_test_12345.json"
-
-        with patch.object(SaveGameManager, "_get_save_file_path", return_value=non_existent_path):
-            loaded_data = SaveGameManager.load_game()
-            assert loaded_data is None, "Should return None for missing file"
 
 
 class TestTemporaryEffects:
@@ -383,12 +359,17 @@ class TestErrorRecovery:
 
         try:
             with patch.object(SaveGameManager, "_get_save_file_path", return_value=temp_path):
-                with patch("builtins.open", side_effect=OSError("No space left on device")):
-                    with patch("logging.error") as mock_log:
-                        save_success = SaveGameManager.save_game(mock_game)
+                with patch(
+                    "builtins.open", side_effect=OSError("No space left on device")
+                ) as m_open:
+                    with patch("rsp.systems.save.time.sleep"):  # skip the real retry delay
+                        with patch("logging.error") as mock_log:
+                            save_success = SaveGameManager.save_game(mock_game)
 
-                        assert save_success is False
-                        assert mock_log.called
+                assert save_success is False
+                assert mock_log.called
+                # OSError is retryable: every attempt opens the temp file once
+                assert m_open.call_count == GameConfig.MAX_SAVE_ATTEMPTS
         finally:
             if os.path.exists(temp_path):
                 os.unlink(temp_path)
@@ -480,18 +461,19 @@ class TestRealGameEngineIntegration:
 
             loaded_scanner = loaded_enemies.get((10, 10))
             assert loaded_scanner is not None
-            assert loaded_scanner.state in (EnemyState.ALERT, "alert")
+            assert loaded_scanner.state is EnemyState.ALERT
             assert loaded_scanner.alert_timer == 3
+            assert loaded_scanner.last_seen_player == Position(15, 15)
 
             loaded_patrol = loaded_enemies.get((20, 20))
             assert loaded_patrol is not None
-            assert loaded_patrol.state in (EnemyState.HOSTILE, "hostile")
+            assert loaded_patrol.state is EnemyState.HOSTILE
             assert loaded_patrol.patrol_index == 1
             assert len(loaded_patrol.patrol_points) == 3
 
             loaded_bot = loaded_enemies.get((5, 5))
             assert loaded_bot is not None
-            assert loaded_bot.state in (EnemyState.UNAWARE, "unaware")
+            assert loaded_bot.state is EnemyState.UNAWARE
             assert loaded_bot.disabled_turns == 2
 
     def test_save_and_load_temporary_effects_integration(self, basic_game_engine):
@@ -645,7 +627,7 @@ class TestRealGameEngineIntegration:
             game.game_session.generate_procedural_level()
 
             # Create an ALERT enemy with a clear target
-            enemy = enemy_builder("scanner", pos=(20, 20))
+            enemy = enemy_builder("hunter", pos=(20, 20))  # scanners are STATIC and never move
             enemy.state = EnemyState.ALERT
             enemy.last_seen_player = Position(25, 20)  # Target to investigate
             enemy.alert_timer = 10  # Long timer
@@ -671,15 +653,171 @@ class TestRealGameEngineIntegration:
             loaded_enemy = loaded_game.enemy_manager.enemies[0]
             assert loaded_enemy.state == EnemyState.ALERT
 
-            # Process a turn to trigger enemy AI
-            loaded_game.process_turn()
+            # Run the same turns on the original and the reloaded game: the enemy must
+            # behave identically, and it must actually move (otherwise nothing is compared).
+            # Same RNG seed for both runs: AI choices are random, so this isolates save/load.
+            import random
 
-            # Enemy should have moved toward last_seen_player (25, 20)
-            # From (20, 20) toward (25, 20) means x should increase
-            assert loaded_enemy.x >= initial_x, (
-                f"ALERT enemy should move toward last_seen position. "
-                f"Started at x={initial_x}, now at x={loaded_enemy.x}"
+            def run(engine, tracked):
+                random.seed(2024)
+                path = []
+                for _ in range(4):
+                    engine.process_turn()
+                    path.append((tracked.x, tracked.y, tracked.state))
+                return path
+
+            original_path = run(game, enemy)
+            loaded_path = run(loaded_game, loaded_enemy)
+
+            assert any(
+                (x, y) != (initial_x, initial_y) for x, y, _ in original_path
+            ), "scenario broken: the ALERT enemy never moved"
+            assert loaded_path == original_path
+
+
+class TestFullStateRoundTrip:
+    """Every persisted field must come back after save -> GameEngine(load_save=True).
+
+    Uses a seeded level so the regenerated map has the same nodes and blind spots.
+    """
+
+    def _seeded(self, game, seed=4242):
+        game.game_state.dungeon_seed = seed
+        game.game_session.generate_procedural_level()
+        return game
+
+    def _floor_tiles(self, game, count):
+        """Walkable tiles away from the player, for placing map items."""
+        tiles = []
+        for x in range(2, game.game_map.width - 2):
+            for y in range(2, game.game_map.height - 2):
+                pos = Position(x, y)
+                if not game.game_map.is_wall(pos) and (x, y) != (game.player.x, game.player.y):
+                    tiles.append((x, y))
+                    if len(tiles) == count:
+                        return tiles
+        raise AssertionError("not enough floor tiles")
+
+    def test_inventory_and_map_state_round_trip(self, basic_game_engine):
+        from rsp.combat.inventory import CodeHack, ExploitItem, StoryFragment
+        from rsp.core.data import GameData
+
+        with patch("rsp.systems.audio.SoundManager"):
+            game = self._seeded(basic_game_engine)
+            frag_tile, explored_a, explored_b, revealed = self._floor_tiles(game, 4)
+
+            # Inventory: a stacked, discovered code hack and an exploit
+            color = next(iter(game.code_hack_effects))
+            effect = game.code_hack_effects[color][0]
+            hack = CodeHack(
+                color_name=color, effect=effect, name="Test Code", description="d", quantity=2
             )
+            hack.discovered = True
+            game.discovered_code_effects = {color: effect}  # discovered status syncs from this
+            game.player.inventory_manager.items = [
+                hack,
+                ExploitItem("threat_scan", GameData.EXPLOITS["threat_scan"]),
+            ]
+
+            # Map state
+            game.game_map.story_fragments = {frag_tile: StoryFragment(3)}
+            game.game_map.explored_tiles = {explored_a, explored_b}
+            game.game_map.last_known_enemy_positions = {77: (Position(*explored_a), 12)}
+            game.game_state.revealed_special_nodes = {revealed: "cooling"}
+            game.game_state.distraction_points = {Position(*explored_b): 4}
+
+            # A20 used blind spot and A13 node capacity (nodes come back with the seed)
+            used_spot = next(iter(game.game_map.blind_spots))
+            game.game_map.blind_spots.discard(used_spot)
+            game.game_map.used_blind_spots = {used_spot}
+            assert game.game_map.cooling_nodes, "seeded level should have a cooling node"
+            node_pos, node = next(iter(game.game_map.cooling_nodes.items()))
+            node.used_capacity = 7
+
+            assert SaveGameManager.save_game(game)
+            loaded = GameEngine(load_save=True)
+
+            items = loaded.player.inventory_manager.items
+            assert [type(i).__name__ for i in items] == ["CodeHack", "ExploitItem"]
+            assert (
+                items[0].color_name,
+                items[0].effect,
+                items[0].quantity,
+                items[0].discovered,
+            ) == (
+                color,
+                effect,
+                2,
+                True,
+            )
+            assert items[1].exploit_key == "threat_scan"
+            assert loaded.discovered_code_effects == {color: effect}
+
+            lmap = loaded.game_map
+            assert {pos: f.fragment_index for pos, f in lmap.story_fragments.items()} == {
+                frag_tile: 3
+            }
+            assert lmap.explored_tiles == {explored_a, explored_b}
+            assert lmap.last_known_enemy_positions == {77: (Position(*explored_a), 12)}
+            assert loaded.game_state.revealed_special_nodes == {revealed: "cooling"}
+            assert loaded.game_state.distraction_points == {Position(*explored_b): 4}
+            assert lmap.used_blind_spots == {used_spot}
+            assert used_spot not in lmap.blind_spots, "used blind spot must stay consumed"
+            assert lmap.cooling_nodes[node_pos].used_capacity == 7
+
+    def test_unknown_exploit_in_save_is_dropped(self, basic_game_engine):
+        from rsp.combat.inventory import ExploitItem
+        from rsp.core.data import GameData
+
+        with patch("rsp.systems.audio.SoundManager"):
+            game = self._seeded(basic_game_engine)
+            game.player.inventory_manager.items = [
+                ExploitItem("threat_scan", GameData.EXPLOITS["threat_scan"])
+            ]
+            assert SaveGameManager.save_game(game)
+
+            path = SaveGameManager._get_save_file_path()
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            data["player"]["inventory_items"][0]["exploit_key"] = "removed_exploit"
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+
+            with patch("logging.warning") as warn:
+                loaded = GameEngine(load_save=True)
+            assert loaded.player.inventory_manager.items == []
+            assert any("removed_exploit" in str(c) for c in warn.call_args_list)
+
+    def test_save_with_player_in_wall_is_refused(self, basic_game_engine):
+        """A save whose player position is a wall on the regenerated map is incompatible."""
+        from rsp.systems.persistence import GameStatePersistence
+
+        with patch("rsp.systems.audio.SoundManager"):
+            game = self._seeded(basic_game_engine)
+            assert SaveGameManager.save_game(game)
+            wall_x, wall_y = next(iter(game.game_map.walls))
+
+            path = SaveGameManager._get_save_file_path()
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            data["player"]["x"], data["player"]["y"] = wall_x, wall_y
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+
+            assert GameStatePersistence(game).load_from_save() is False
+
+    def test_structurally_corrupt_save_returns_false(self, basic_game_engine):
+        """Valid JSON missing required sections must not crash the load."""
+        from rsp.systems.persistence import GameStatePersistence
+
+        path = SaveGameManager._get_save_file_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"level": 1, "dungeon_seed": 5}, f)  # no "player" section
+
+        with patch("logging.error") as err:
+            assert GameStatePersistence(basic_game_engine).load_from_save() is False
+        assert any("Failed to restore game state" in str(c) for c in err.call_args_list)
 
 
 if __name__ == "__main__":

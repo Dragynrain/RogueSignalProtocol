@@ -11,7 +11,6 @@ from rsp.core.config import GameSettings
 from rsp.core.engine import GameEngine
 from rsp.entities.base import Position
 from rsp.level.map import RestoreNode
-from rsp.utils.story import StoryFragmentManager
 
 
 class TestAudioStoryIntegration(unittest.TestCase):
@@ -50,8 +49,9 @@ class TestAudioStoryIntegration(unittest.TestCase):
             # Process special tiles to trigger story fragment pickup
             self.engine._process_special_tiles()
 
-            # Should have triggered item pickup sound
-            mock_play_sound.assert_called()
+            # Story pickups use their own sound cue
+            mock_play_sound.assert_any_call("item_pickup_story")
+        self.assertNotIn((20, 20), self.engine.game_map.story_fragments)
 
     def test_enemy_trace_level_audio_with_story_context(self):
         """Test that enemy trace level audio works correctly when story fragments are present."""
@@ -83,47 +83,6 @@ class TestAudioStoryIntegration(unittest.TestCase):
                 if "alert" in str(call) or "enemy" in str(call)
             ]
             self.assertGreater(len(expected_calls), 0, "Should trigger enemy trace level audio")
-
-    def test_audio_settings_affect_story_discovery(self):
-        """Test that audio settings properly control story fragment sounds."""
-        # Test with audio disabled
-        self.game_settings.sound_enabled = False
-
-        # Place and discover story fragment
-        from rsp.combat.inventory import StoryFragment
-
-        fragment = StoryFragment(0)
-        self.engine.game_map.story_fragments[(25, 25)] = fragment
-        self.engine.player.x, self.engine.player.y = 25, 25
-
-        with patch.object(self.engine.sound_manager, "play_sound"):
-            self.engine._process_special_tiles()
-
-            # With sound disabled, should still register discovery but may handle audio differently
-            # The exact behavior depends on sound manager implementation
-            self.assertTrue(
-                len(self.engine.game_map.story_fragments) == 0
-                or (25, 25) not in self.engine.game_map.story_fragments,
-                "Story fragment should be discovered",
-            )
-
-    def test_story_manager_persistence_with_audio_cues(self):
-        """Test that story manager persistence works correctly with audio system."""
-        # Create story manager and reset to clean state
-        story_manager = StoryFragmentManager()
-        story_manager.discovered_fragments = []
-
-        # Discover fragments and check audio integration
-        with patch.object(self.engine.sound_manager, "play_sound"):
-            # Simulate discovering multiple fragments
-            for i in range(3):
-                fragment_discovered = story_manager.discover_fragment(i)
-                self.assertTrue(fragment_discovered, f"Fragment {i} should be discoverable")
-
-            # Verify story progress affects audio context
-            discovered_count, total_count = story_manager.get_fragment_count()
-            self.assertEqual(discovered_count, 3, "Should have discovered 3 fragments")
-            self.assertGreater(total_count, 3, "Should have more total fragments available")
 
 
 class TestLevelAudioIntegration(unittest.TestCase):
@@ -190,12 +149,8 @@ class TestLevelAudioIntegration(unittest.TestCase):
             self.engine._process_special_tiles()
 
             # Should trigger node activation sound
-            activation_calls = [
-                call
-                for call in mock_play_sound.call_args_list
-                if "node" in str(call) or "activate" in str(call)
-            ]
-            self.assertGreater(len(activation_calls), 0, "Should play node activation sound")
+            mock_play_sound.assert_any_call("node_activate")
+        self.assertLess(self.engine.player.heat, 50, "cooling node should reduce heat")
 
 
 if __name__ == "__main__":

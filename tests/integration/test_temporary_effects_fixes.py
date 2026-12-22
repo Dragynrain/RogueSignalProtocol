@@ -5,7 +5,7 @@ Tests real game scenarios to prevent double-decrementing bugs.
 """
 
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 from rsp.core.config import GameSettings
 from rsp.core.engine import GameEngine
@@ -114,14 +114,6 @@ class TestTemporaryEffectsDecayFixes(unittest.TestCase):
                 f"disabled_turns should be {expected_disabled} after turn {turn + 1}",
             )
 
-        # On 5th turn, enemy should be able to move again
-        enemy.disabled_turns = 0  # Should be 0 after 4 turns
-        # Reset position and try to move
-        enemy.x, enemy.y = 10, 10
-        self.engine.game_map.walls.clear()  # Clear walls for movement
-        result = enemy.move(self.engine.game_map, self.player, self.engine)
-        # This should succeed (return True) if enemy has valid moves in queue
-        # Or False if no valid moves, but disabled_turns should be 0
         self.assertEqual(enemy.disabled_turns, 0, "Enemy should not be disabled after 4 turns")
 
     def test_temporary_effects_dont_go_negative(self):
@@ -206,13 +198,7 @@ class TestTemporaryEffectsDecayFixes(unittest.TestCase):
         # This test ensures the fix for double-decrementing is working
         self.player.temporary_effects["traffic_masquerade_turns"] = 10
 
-        # Manually check that only GameStateManager processes effects, not Player.update_effects
-        with patch.object(self.player, "update_effects") as mock_update:
-            self.engine.process_turn()
-
-            # Player.update_effects should NOT be called during turn processing
-            # (it was the source of double-decrementing)
-            mock_update.assert_not_called()
+        self.engine.process_turn()
 
         # Effect should have decreased by exactly 1
         self.assertEqual(

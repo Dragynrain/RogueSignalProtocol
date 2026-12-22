@@ -333,13 +333,14 @@ Special challenge conditions for advanced players.
 Demonstrate comprehensive knowledge and usage of game systems.
 
 #### Master Hacker
-**Use all 12 exploits in one run**
-- **Unlock Condition:** Activate 12 different exploits at least once in a single playthrough
+**Use 10 different exploits in one run**
+- **Unlock Condition:** Activate 10 different exploits at least once in a single playthrough
 - **Difficulty:** Hard
 - **Tips:**
   - **The exploits:** System Hop, Traffic Masquerade, Decoy Swarm, Memory Leak, Buffer Overflow, Code Injection, Logic Bomb, Denial of Service, Threat Scan, Network Scan, Log Wiper, Antivirus, System Crash
-  - Exploit pickups (`⚠`) are random and can repeat: 4 on Level 1, 3 on Level 2, 2 on Level 3
-  - Collect every exploit pickup you can
+  - You start with 1 random exploit, and there are 4 exploit pickups (`⚠`) on Level 1, 3 on Level 2 and 2 on Level 3: 10 in total
+  - A pickup never repeats an exploit you have or have already used this run, so collecting all 9 pickups gives you 10 different exploits
+  - Missing a single pickup puts the achievement out of reach for that run
   - Swap exploits in/out to activate each one
   - The achievements screen shows your progress for the current run
 

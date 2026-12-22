@@ -372,6 +372,10 @@ class EnemyTypeDefinition:
     name: str
     damage: int
     description: str = ""
+    # Percent of incoming damage removed, and the least damage a hit still does.
+    # 0 percent means no resistance (the default for enemies whose data has no entry).
+    damage_resistance_percent: int = 0
+    damage_resistance_min: int = 0
 
 
 @dataclass

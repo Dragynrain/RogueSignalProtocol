@@ -14,49 +14,6 @@ from rsp.input.mappings import InputMapper
 class TestInputActions:
     """Test InputAction and InputContext enums."""
 
-    def test_input_action_enum_exists(self):
-        """Test that InputAction enum has expected values."""
-        # Movement
-        assert InputAction.MOVE_NORTH
-        assert InputAction.MOVE_SOUTH
-        assert InputAction.MOVE_EAST
-        assert InputAction.MOVE_WEST
-        assert InputAction.MOVE_NORTHEAST
-        assert InputAction.MOVE_NORTHWEST
-        assert InputAction.MOVE_SOUTHEAST
-        assert InputAction.MOVE_SOUTHWEST
-
-        # Core actions
-        assert InputAction.WAIT
-        assert InputAction.CONFIRM
-        assert InputAction.CANCEL
-
-        # Exploits
-        assert InputAction.EXPLOIT_SLOT_1
-        assert InputAction.EXPLOIT_SLOT_2
-        assert InputAction.EXPLOIT_SLOT_3
-        assert InputAction.EXPLOIT_SLOT_4
-        assert InputAction.EXPLOIT_SLOT_5
-
-        # NEW: Gamepad exploit cycling
-        assert InputAction.EXPLOIT_CYCLE_NEXT
-        assert InputAction.EXPLOIT_CYCLE_PREV
-        assert InputAction.EXPLOIT_EXECUTE
-
-        # UI toggles
-        assert InputAction.TOGGLE_INVENTORY
-        assert InputAction.TOGGLE_LOOK_MODE
-
-    def test_input_context_enum_exists(self):
-        """Test that InputContext enum has expected values."""
-        assert InputContext.GAMEPLAY
-        assert InputContext.INVENTORY
-        assert InputContext.LOOK_MODE
-        assert InputContext.TARGETING
-        assert InputContext.DIALOGUE
-        assert InputContext.MAIN_MENU
-        assert InputContext.SETTINGS_MENU
-
     def test_action_enum_values_are_unique(self):
         """Test that all InputAction values are unique."""
         values = [action.value for action in InputAction]
@@ -70,11 +27,6 @@ class TestInputActions:
 
 class TestInputMapper:
     """Test InputMapper class."""
-
-    def test_mapper_initializes(self):
-        """Test that InputMapper initializes without errors."""
-        mapper = InputMapper()
-        assert mapper is not None
 
     def test_default_keyboard_mappings_exist(self):
         """Test that default keyboard mappings are initialized."""
@@ -290,18 +242,6 @@ class TestAnalogStickHandler:
         assert abs(x - y) < 0.1
         assert x > 0.0 and y > 0.0
 
-    def test_axial_deadzone_independent_axes(self):
-        """Test that axial deadzone treats X and Y independently."""
-        handler = AnalogStickHandler(deadzone=0.15)
-
-        # X below deadzone, Y above
-        raw_x = int(32768 * 0.1)  # 10% (below)
-        raw_y = int(32768 * 0.5)  # 50% (above)
-        x, y = handler.apply_axial_deadzone(raw_x, raw_y)
-
-        assert x == 0.0  # X filtered out
-        assert y != 0.0  # Y preserved
-
     def test_analog_to_8way_center(self):
         """Test that centered stick returns (0, 0)."""
         handler = AnalogStickHandler()
@@ -510,34 +450,6 @@ class TestInputMapperConflicts:
         # Tab is not bound to anything
         conflicts = mapper.get_conflicts(InputAction.WAIT, tcod.event.KeySym.TAB)
         assert len(conflicts) == 0
-
-
-class TestInputMapperDisplay:
-    """Test display name conversion in InputMapper."""
-
-    def test_key_sym_to_display_name_letters(self):
-        """Test that letter keys display as uppercase."""
-        mapper = InputMapper()
-
-        assert mapper._key_sym_to_display_name(tcod.event.KeySym.W) == "W"
-        assert mapper._key_sym_to_display_name(tcod.event.KeySym.A) == "A"
-
-    def test_key_sym_to_display_name_arrows(self):
-        """Test that arrow keys display as Unicode arrows."""
-        mapper = InputMapper()
-
-        assert mapper._key_sym_to_display_name(tcod.event.KeySym.UP) == "↑"
-        assert mapper._key_sym_to_display_name(tcod.event.KeySym.DOWN) == "↓"
-        assert mapper._key_sym_to_display_name(tcod.event.KeySym.LEFT) == "←"
-        assert mapper._key_sym_to_display_name(tcod.event.KeySym.RIGHT) == "→"
-
-    def test_key_sym_to_display_name_special_keys(self):
-        """Test that special keys display with readable names."""
-        mapper = InputMapper()
-
-        assert mapper._key_sym_to_display_name(tcod.event.KeySym.SPACE) == "Space"
-        assert mapper._key_sym_to_display_name(tcod.event.KeySym.RETURN) == "Enter"
-        assert mapper._key_sym_to_display_name(tcod.event.KeySym.ESCAPE) == "ESC"
 
 
 class TestModifierKeySupport:

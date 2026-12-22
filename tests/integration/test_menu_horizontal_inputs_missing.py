@@ -269,6 +269,8 @@ class TestComprehensiveMenuInputMapping:
             (InputContext.GRAPHICS_PREVIEW, "Graphics Preview"),
             (InputContext.HELP, "Help/Graphical Help Menu"),
             (InputContext.LORE_VIEWER, "Lore Viewer"),
+            (InputContext.LOOK_MODE, "Look Mode"),
+            (InputContext.TARGETING, "Targeting"),
         ]
 
         failures = []

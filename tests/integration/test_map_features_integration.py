@@ -74,38 +74,26 @@ class TestCoolingNodeIntegration:
         assert engine.player.heat >= 0, "Heat should not go negative"
 
     def test_leaving_cooling_node_stops_cooling(self, basic_game_engine):
-        """Test leaving cooling node stops the cooling effect."""
+        """Heat falls faster on a cooling node than one step off it."""
         engine = basic_game_engine
-
-        # Start on cooling node
         cooling_pos = Position(20, 20)
         engine.game_map.cooling_nodes[(cooling_pos.x, cooling_pos.y)] = RestoreNode(
             node_type="cooling"
         )
+
         engine.player.position = cooling_pos
         engine.player.heat = 50
-
-        # Process turn (cooling active)
         engine.process_turn()
-        heat_after_cooling = engine.player.heat
+        drop_on_node = 50 - engine.player.heat
 
-        # Move off cooling node
         engine.player.position = Position(21, 20)
-        assert not engine.game_map.is_cooling_node(
-            engine.player.position
-        ), "Should not be on cooling node"
-
-        # Add heat manually to test
+        assert not engine.game_map.is_cooling_node(engine.player.position)
         engine.player.heat = 50
-
-        # Process turn (no cooling)
-        initial_heat = engine.player.heat
         engine.process_turn()
+        drop_off_node = 50 - engine.player.heat
 
-        # Heat should not decrease as much (or at all) without cooling node
-        # This depends on whether background cooling exists
-        # The key test is the system works differently off the node
-        assert hasattr(engine.game_map, "is_cooling_node"), "Map should track cooling nodes"
+        assert drop_on_node > 0
+        assert drop_on_node > drop_off_node
 
     def test_cooling_node_with_zero_heat(self, basic_game_engine):
         """Test cooling node with player at zero heat (edge case)."""

@@ -196,22 +196,14 @@ class EntityInspector:
         if not exploit or exploit.damage == 0:
             return None  # Non-damaging exploit
 
-        # Calculate base damage
+        # Use the same calculations as the real attack so the preview cannot drift
         base_damage = exploit.damage
+        total_damage = game.exploit_system._calculate_exploit_damage(base_damage)
+        shadow_bonus = total_damage - base_damage
 
-        # Check for shadow bonus (+10 if attacking from blind spots or while invisible)
-        player_in_shadow = (
-            game.game_map.is_blind_spot(game.player.position) or game.player.is_invisible()
-        )
-        shadow_bonus = 10 if player_in_shadow else 0
-        total_damage = base_damage + shadow_bonus
-
-        # Apply admin resistance if needed
-        final_damage = total_damage
-        resist_text = ""
-        if enemy.type == "admin":
-            final_damage = max(5, total_damage // 2)  # 50% resistance, min 5
-            resist_text = " (-50%)"
+        final_damage = enemy.resisted_damage(total_damage)
+        resist_percent = enemy.type_data.damage_resistance_percent
+        resist_text = f" (-{resist_percent}%)" if resist_percent > 0 else ""
 
         # Calculate result
         remaining_cpu = enemy.cpu - final_damage

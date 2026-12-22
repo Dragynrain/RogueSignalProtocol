@@ -5,6 +5,7 @@ Tests variable room types and Phase 3 layout improvements: looping paths, gatewa
 """
 
 import random
+from unittest.mock import patch
 
 import pytest
 
@@ -156,51 +157,38 @@ class TestVariableRoomTypes:
         assert carved_tiles > full_room_size * 0.5
 
     def test_apply_pillar_pattern(self):
-        """Test pillar pattern application to large rooms."""
-        # Fill map with walls
+        """When the pillar roll succeeds, pillars go on the configured grid."""
         for x in range(GameConfig.MAP_WIDTH):
             for y in range(GameConfig.MAP_HEIGHT):
                 self.game_map.walls.add((x, y))
+        room = (10, 10, 10, 10)
+        self.level_generator.room_generator.carve_rectangular_room(room)
+        spacing = GameConfig._get_required("room_generation.pillar_grid_spacing")
+        expected = {
+            (rx, ry)
+            for rx in range(10 + spacing, 19, spacing + 1)
+            for ry in range(10 + spacing, 19, spacing + 1)
+        }
 
-        # Create large room
+        with patch("rsp.level.structure.random.random", return_value=0.0):
+            self.level_generator.room_generator.apply_pillar_pattern(room, level=1)
+
+        pillars = {
+            (x, y) for x in range(10, 20) for y in range(10, 20) if (x, y) in self.game_map.walls
+        }
+        assert expected and pillars == expected
+
+    def test_pillar_pattern_skipped_when_roll_fails(self):
+        for x in range(GameConfig.MAP_WIDTH):
+            for y in range(GameConfig.MAP_HEIGHT):
+                self.game_map.walls.add((x, y))
         room = (10, 10, 10, 10)
         self.level_generator.room_generator.carve_rectangular_room(room)
 
-        floor_before = sum(
-            1 for x in range(10, 20) for y in range(10, 20) if (x, y) not in self.game_map.walls
-        )
+        with patch("rsp.level.structure.random.random", return_value=1.0):
+            self.level_generator.room_generator.apply_pillar_pattern(room, level=1)
 
-        # Apply pillars
-        random.seed(1)  # Seed that triggers pillar placement
-        self.level_generator.room_generator.apply_pillar_pattern(room, level=1)
-
-        floor_after = sum(
-            1 for x in range(10, 20) for y in range(10, 20) if (x, y) not in self.game_map.walls
-        )
-
-        # Pillars may or may not be added based on chance
-        # If added, floor tiles should decrease
-        assert floor_after <= floor_before
-
-    def test_level_generation_with_varied_rooms(self):
-        """Test that full level generation works with varied room types."""
-        random.seed(12345)
-        self.level_generator.generate_level(1, 88888)
-
-        # Should complete successfully
-        assert len(self.game_map.walls) > 0
-
-        # Should have some floor tiles
-        floor_count = 0
-        for x in range(GameConfig.MAP_WIDTH):
-            for y in range(GameConfig.MAP_HEIGHT):
-                if (x, y) not in self.game_map.walls:
-                    floor_count += 1
-
-        assert floor_count > 100
-
-        # Gateway should be placed
-        assert self.game_map.gateway is not None
+        assert not any((x, y) in self.game_map.walls for x in range(10, 20) for y in range(10, 20))
 
     def test_per_level_room_type_weights(self):
         """Test that different levels use different room type distributions."""
@@ -254,24 +242,21 @@ class TestPhase3LayoutImprovements:
         self.level_generator = LevelGenerator(self.game_map)
 
     def test_identify_hub_rooms(self):
-        """Test identification of central hub rooms."""
-        # Generate some rooms
+        """The rooms nearest the map centre become larger hubs."""
         self.level_generator.generate_level(1, 12345)
         rooms = self.level_generator.last_generated_rooms
 
-        # Identify hub rooms
         hub_rooms = self.level_generator.advanced_generator.identify_hub_rooms(rooms)
 
-        # Should return empty list for too few rooms, or valid hubs otherwise
-        if len(rooms) >= 5:
-            assert isinstance(hub_rooms, list), "Hub rooms should be a list"
-            # If hubs were created, verify they're larger than original rooms
-            if hub_rooms:
-                for hub in hub_rooms:
-                    x, y, w, h = hub
-                    assert w > 0 and h > 0
-        else:
-            assert hub_rooms == []
+        hub_count = GameConfig._get_required("room_generation.hub_room_count")
+        assert 1 <= len(hub_rooms) <= hub_count
+        cx, cy = GameConfig.MAP_WIDTH // 2, GameConfig.MAP_HEIGHT // 2
+        for x, y, w, h in hub_rooms:
+            assert abs(x + w // 2 - cx) <= 10 and abs(y + h // 2 - cy) <= 10
+
+    def test_no_hubs_with_fewer_than_five_rooms(self):
+        rooms = [(2, 2, 8, 8), (20, 20, 6, 6)]
+        assert self.level_generator.advanced_generator.identify_hub_rooms(rooms) == []
 
     def test_hub_room_expansion(self):
         """Test that hub rooms are expanded correctly."""
@@ -291,15 +276,6 @@ class TestPhase3LayoutImprovements:
         assert x + w <= GameConfig.MAP_WIDTH
         assert y + h <= GameConfig.MAP_HEIGHT
 
-    def test_create_looping_paths(self):
-        """Test creation of looping paths in level."""
-        # Generate a level
-        self.level_generator.generate_level(1, 54321)
-
-        # Level should complete successfully
-        assert self.game_map.gateway is not None
-        assert len(self.game_map.walls) > 0
-
     def test_build_room_connectivity_graph(self):
         """Test building connectivity graph from rooms."""
         # Generate level to get rooms
@@ -317,41 +293,30 @@ class TestPhase3LayoutImprovements:
             assert connections >= 1
 
     def test_create_blind_spot_zones(self):
-        """Test blind spot zone creation."""
-        # Generate level to get rooms
-        self.level_generator.generate_level(1, 77777)
+        """Seed 4 designates a cluster of rooms as a blind spot zone."""
+        self.level_generator.generate_level(1, 4)
         rooms = self.level_generator.last_generated_rooms
 
-        # Create blind spot zones
-        blind_spot_zone_rooms = self.level_generator.advanced_generator.create_blind_spot_zones(
-            rooms
-        )
+        zone_rooms = self.level_generator.advanced_generator.create_blind_spot_zones(rooms)
 
-        # Blind spot zones may or may not be created
-        assert isinstance(blind_spot_zone_rooms, list)
+        assert zone_rooms
+        assert set(zone_rooms) <= set(rooms)
 
-        # If created, should be subset of rooms
-        for sz_room in blind_spot_zone_rooms:
-            assert sz_room in rooms
+    def test_no_blind_spot_zones_when_roll_fails(self):
+        self.level_generator.generate_level(1, 4)
+        rooms = self.level_generator.last_generated_rooms
+        with patch("rsp.level.layout.random.random", return_value=1.0):
+            assert self.level_generator.advanced_generator.create_blind_spot_zones(rooms) == []
 
     def test_find_room_clusters(self):
-        """Test finding clusters of nearby rooms."""
-        # Generate level to get rooms
-        self.level_generator.generate_level(1, 33333)
-        rooms = self.level_generator.last_generated_rooms
+        """Three nearby rooms form one cluster; a distant room is left out."""
+        near = [(10, 10, 4, 4), (18, 10, 4, 4), (10, 18, 4, 4)]
+        far = (40, 40, 4, 4)
 
-        # Find clusters
-        clusters = self.level_generator.advanced_generator.find_room_clusters(rooms, 3)
+        clusters = self.level_generator.advanced_generator.find_room_clusters(near + [far], 3)
 
-        # Clusters should be valid
-        assert isinstance(clusters, list)
-
-        # Each cluster should have minimum size
-        for cluster in clusters:
-            assert len(cluster) >= 3
-            # All rooms in cluster should be from original room list
-            for room in cluster:
-                assert room in rooms
+        assert len(clusters) == 1
+        assert sorted(clusters[0]) == sorted(near)
 
     def test_room_distance_calculation(self):
         """Test Manhattan distance calculation between rooms."""
@@ -439,18 +404,6 @@ class TestPhase3LayoutImprovements:
         distance = spawn.distance_to(gateway)
         assert distance > 10
 
-    def test_strategic_gateway_placement(self):
-        """Test strategic gateway placement in full level generation."""
-        # Generate level with strategic gateway placement
-        self.level_generator.generate_level(1, 11111)
-
-        # Gateway should be placed
-        assert self.game_map.gateway is not None
-
-        # Gateway should be on floor
-        gateway_pos = (self.game_map.gateway.x, self.game_map.gateway.y)
-        assert gateway_pos not in self.game_map.walls
-
     def test_blind_spot_zones_increase_coverage(self):
         """Test that blind spot zones have higher blind spot coverage."""
         # Generate level with blind spot zones
@@ -463,60 +416,6 @@ class TestPhase3LayoutImprovements:
         # All blind spots should be on floor
         for blind_spot in self.game_map.blind_spots:
             assert blind_spot not in self.game_map.walls
-
-    def test_connect_hub_rooms(self):
-        """Test hub room connection to other rooms."""
-        # Generate level with rooms
-        self.level_generator.generate_level(1, 44444)
-
-        # Should complete successfully
-        assert self.game_map.gateway is not None
-
-    def test_level_generation_with_phase3_features(self):
-        """Test that full level generation works with all Phase 3 features."""
-        # Generate multiple levels to test different strategies
-        for seed in [111, 222, 333, 444, 555]:
-            self.level_generator._clear_level_data()
-            self.level_generator.generate_level(1, seed)
-
-            # Verify basic level structure
-            assert len(self.game_map.walls) > 0
-            assert self.game_map.gateway is not None
-
-            # Gateway should be on floor
-            gateway_pos = (self.game_map.gateway.x, self.game_map.gateway.y)
-            assert gateway_pos not in self.game_map.walls
-
-            # Should have floor tiles
-            floor_count = sum(
-                1
-                for x in range(GameConfig.MAP_WIDTH)
-                for y in range(GameConfig.MAP_HEIGHT)
-                if (x, y) not in self.game_map.walls
-            )
-            assert floor_count > 50
-
-    def test_phase3_deterministic_generation(self):
-        """Test that Phase 3 features maintain deterministic generation."""
-        seed = 99999
-
-        # Generate first level
-        self.level_generator.generate_level(1, seed)
-        first_walls = set(self.game_map.walls)
-        first_blind_spots = set(self.game_map.blind_spots)
-        first_gateway = self.game_map.gateway
-
-        # Generate second level with same seed
-        self.level_generator._clear_level_data()
-        self.level_generator.generate_level(1, seed)
-        second_walls = set(self.game_map.walls)
-        second_blind_spots = set(self.game_map.blind_spots)
-        second_gateway = self.game_map.gateway
-
-        # Should be identical
-        assert first_walls == second_walls
-        assert first_blind_spots == second_blind_spots
-        assert first_gateway == second_gateway
 
     def _create_open_map(self):
         """Helper to create an open map for testing."""

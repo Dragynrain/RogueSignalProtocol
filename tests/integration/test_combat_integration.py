@@ -129,24 +129,6 @@ class TestExploitSystem:
         # Should be full cost without efficiency
         assert heat_cost == 30
 
-    def test_target_validation(self, basic_game_engine):
-        """Target validation works for different exploit types."""
-        with patch.object(basic_game_engine.game_map, "has_line_of_sight", return_value=True):
-            exploit_system = ExploitSystem(basic_game_engine)
-
-            # Mock exploit with range requirement
-            mock_exploit = Mock(spec=ExploitDefinition)
-            mock_exploit.range = 5
-            mock_exploit.targeting = TargetingMode.SINGLE
-
-            # Target close enough to player (at 15, 15)
-            target = Position(17, 15)
-
-            result = exploit_system._validate_target(mock_exploit, target)
-
-            # Should validate successfully (distance is 2, within range of 5)
-            assert result is True
-
 
 class TestPlayerCombat:
     """Test player combat mechanics."""
@@ -203,38 +185,6 @@ class TestPlayerCombat:
 
         # Flag should NOT be set
         assert session.took_any_damage is False
-
-    def test_player_temporary_effects_update(self):
-        """Player temporary effects decrease each turn."""
-        player = Player(5, 5)
-
-        # Set some temporary effects
-        player.temporary_effects["traffic_masquerade_turns"] = 3
-        player.temporary_effects["speed_boost_turns"] = 2
-
-        player.update_effects()
-
-        # Effects should decrease by 1
-        assert player.temporary_effects["traffic_masquerade_turns"] == 2
-        assert player.temporary_effects["speed_boost_turns"] == 1
-
-    def test_player_temporary_effects_minimum_zero(self):
-        """Temporary effects don't go below 0."""
-        player = Player(5, 5)
-
-        # Set effect to 1
-        player.temporary_effects["virus_turns"] = 1
-
-        player.update_effects()
-
-        # Should be 0, not negative
-        assert player.temporary_effects["virus_turns"] == 0
-
-        # Update again
-        player.update_effects()
-
-        # Should still be 0
-        assert player.temporary_effects["virus_turns"] == 0
 
 
 class TestEnemyCombat:

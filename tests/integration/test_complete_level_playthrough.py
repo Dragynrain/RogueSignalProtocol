@@ -336,6 +336,7 @@ class TestCompleteLevelPlaythrough:
     def test_gateway_confirmation_progresses_to_next_level(self, basic_game_engine):
         """Test that stepping on gateway progresses to next level automatically."""
         engine = basic_game_engine
+        assert len(engine.enemies) > 0
 
         # Move player to gateway (this triggers automatic level progression)
         gateway = engine.game_map.gateway
@@ -361,6 +362,7 @@ class TestCompleteLevelPlaythrough:
         new_gateway = engine.game_map.gateway
         assert new_gateway is not None
         assert new_gateway != gateway, "Gateway position should change"
+        assert len(engine.enemies) > 0, "New level should have its own enemies"
 
         # Verify player position is valid on new level
         assert 0 <= engine.player.x < GameConfig.MAP_WIDTH
@@ -401,92 +403,32 @@ class TestCompleteLevelPlaythrough:
         assert engine.player.max_cpu == pre_max_cpu, "Max CPU not preserved"
         assert engine.player.ram_total == pre_ram_total, "RAM total not preserved"
 
-    def test_complete_playthrough_level_1_to_2(self, basic_game_engine):
-        """Test complete playthrough from level 1 start to level 2 arrival."""
+    def test_story_fragment_collection_on_level_3(self, basic_game_engine, monkeypatch):
+        """Story fragments spawn on level 3 and are collected by walking onto them."""
+        import random
+
         engine = basic_game_engine
-
-        # Verify starting conditions
-        assert engine.level == 1
-
-        # Collect some items
-        if len(engine.game_map.code_hacks) > 0:
-            code_pos = list(engine.game_map.code_hacks.keys())[0]
-            engine.player.x = code_pos[0]
-            engine.player.y = code_pos[1]
-            engine.maybe_process_turn()
-            assert len(engine.player.inventory_manager.items) > 0, "Failed to collect code hack"
-
-        # Engage an enemy (optional, just verify system works)
-        if len(engine.enemies) > 0:
-            enemy = engine.enemies[0]
-            # Just verify enemy exists and has valid state (can be UNAWARE, ALERT, or HOSTILE after player movement)
-            assert enemy.state in [EnemyState.UNAWARE, EnemyState.ALERT, EnemyState.HOSTILE]
-            assert enemy.cpu > 0
-
-        # Reach gateway (automatically progresses to next level)
-        gateway = engine.game_map.gateway
-        engine.player.x = gateway.x - 1
-        engine.player.y = gateway.y
-        engine.move_player(1, 0)
-
-        # Verify gateway dialogue is shown
-        assert engine.dialogue_state.is_active(), "Gateway dialogue not shown"
-        active_dialogue = engine.dialogue_state.get_active()
-        assert active_dialogue is not None, "Should have an active dialogue"
-
-        # Confirm gateway transition (simulates player pressing Y)
         engine.next_level()
+        engine.next_level()
+        assert engine.level == 3
 
-        # Verify level 2 state (progression happens after confirmation)
-        assert engine.level == 2
-        assert not engine.game_over
-        assert engine.game_map is not None
-        assert len(engine.enemies) > 0
-        assert engine.game_map.gateway is not None
+        # Spawning is a 50% roll: force it so the test always has a fragment
+        engine.story_fragment_manager.discovered_fragments = []
+        engine.game_map.story_fragments.clear()
+        with monkeypatch.context() as m:
+            m.setattr(random, "random", lambda: 0.0)
+            engine.game_session.level_coordinator._place_story_fragment()
+        assert len(engine.game_map.story_fragments) == 1, "Fragment should spawn on level 3"
 
-        # Verify player still has valid state
-        assert engine.player.cpu > 0
-        assert 0 <= engine.player.x < GameConfig.MAP_WIDTH
-        assert 0 <= engine.player.y < GameConfig.MAP_HEIGHT
+        fragment_pos, fragment = next(iter(engine.game_map.story_fragments.items()))
+        assert isinstance(fragment, StoryFragment)
+        assert fragment_pos not in engine.game_map.walls
 
-    def test_story_fragment_collection_on_level_3(self, basic_game_engine):
-        """Test story fragment collection on level 3 (50% spawn chance)."""
-        # Run test multiple times to account for 50% spawn rate
-        fragment_found = False
+        engine.player.x, engine.player.y = fragment_pos
+        engine.maybe_process_turn()
 
-        for _ in range(10):  # Try up to 10 times
-            engine = basic_game_engine
-
-            if len(engine.game_map.story_fragments) > 0:
-                fragment_found = True
-
-                # Test collecting the fragment
-                fragment_pos = list(engine.game_map.story_fragments.keys())[0]
-                fragment = engine.game_map.story_fragments[fragment_pos]
-
-                # Verify fragment is valid
-                assert isinstance(fragment, StoryFragment)
-                assert fragment.fragment_index >= 0
-
-                # Move player to fragment
-                engine.player.x = fragment_pos[0]
-                engine.player.y = fragment_pos[1]
-
-                # Process turn to collect
-                engine.maybe_process_turn()
-
-                # Verify fragment was collected
-                assert (
-                    fragment_pos not in engine.game_map.story_fragments
-                ), "Fragment not removed from map"
-
-                break
-
-        # Note: Fragment might not spawn due to 50% chance and randomness
-        # This test just verifies the collection mechanism works when fragments DO spawn
-        if not fragment_found:
-            # This is okay - 50% chance means we might not find one in 10 tries (though unlikely)
-            pass
+        assert fragment_pos not in engine.game_map.story_fragments, "Fragment not removed from map"
+        assert fragment.fragment_index in engine.story_fragment_manager.discovered_fragments
 
     def test_resource_management_throughout_level(self, basic_game_engine):
         """Test CPU, heat, and trace level management during level playthrough."""
@@ -503,81 +445,21 @@ class TestCompleteLevelPlaythrough:
         assert 0 <= initial_heat <= engine.player.max_heat, "Heat out of valid range"
         assert initial_trace >= 0, "Trace level negative"
 
-        # Use an exploit to consume CPU and generate heat
-        if len(engine.player.inventory_manager.equipped_exploits) > 0:
-            # Ensure player has enough CPU
-            engine.player.cpu = 100
+        # CPU recovery node restores CPU
+        assert len(engine.game_map.cpu_recovery_nodes) > 0, "Level should have CPU nodes"
+        engine.player.cpu = 50
+        cpu_node = list(engine.game_map.cpu_recovery_nodes)[0]
+        engine.player.x, engine.player.y = cpu_node
+        engine.maybe_process_turn()
+        assert engine.player.cpu > 50, "CPU node should restore CPU"
 
-            from rsp.combat.combat import ExploitSystem
-
-            exploit_system = ExploitSystem(engine)
-
-            # Try to use exploit (might require targeting)
-            # For this test, we just verify the system exists and doesn't crash
-            assert exploit_system is not None
-
-        # Find and use a CPU recovery node if available
-        if len(engine.game_map.cpu_recovery_nodes) > 0:
-            # Reduce CPU first
-            engine.player.cpu = 50
-            cpu_before = engine.player.cpu
-
-            # Move to CPU node
-            cpu_node = list(engine.game_map.cpu_recovery_nodes)[0]
-            engine.player.x = cpu_node[0]
-            engine.player.y = cpu_node[1]
-
-            # Process turn
-            engine.maybe_process_turn()
-
-            # Verify CPU was restored (or at least didn't decrease significantly)
-            # Note: Turn processing might consume some CPU, so check if total is positive or increased
-            assert engine.player.cpu >= cpu_before - 5, "CPU decreased unexpectedly from CPU node"
-
-        # Find and use a cooling node if available
-        if len(engine.game_map.cooling_nodes) > 0:
-            # Generate heat first
-            engine.player.heat = 40
-
-            # Move to cooling node
-            cooling_node = list(engine.game_map.cooling_nodes)[0]
-            engine.player.x = cooling_node[0]
-            engine.player.y = cooling_node[1]
-
-            # Process turn
-            engine.maybe_process_turn()
-
-            # Verify heat was reduced
-            assert engine.player.heat < 40, "Heat not reduced from cooling node"
-
-    def test_level_completion_with_enemies_remaining(self, basic_game_engine):
-        """Test that player can complete level even with enemies still alive."""
-        engine = basic_game_engine
-
-        # Verify enemies exist
-        assert len(engine.enemies) > 0
-
-        # Go straight to gateway without defeating all enemies
-        gateway = engine.game_map.gateway
-        engine.player.x = gateway.x - 1
-        engine.player.y = gateway.y
-        engine.move_player(1, 0)
-
-        # Verify gateway dialogue shown (player can leave even with enemies alive)
-        assert engine.dialogue_state.is_active()
-        active_dialogue = engine.dialogue_state.get_active()
-        assert active_dialogue is not None, "Should have an active dialogue"
-
-        # Confirm gateway transition (simulates player pressing Y)
-        engine.next_level()
-
-        # Verify progression worked after confirmation
-        assert engine.level == 2
-        assert not engine.game_over
-
-        # Verify new enemies were spawned (not the same enemies)
-        # New level should have its own enemies
-        assert len(engine.enemies) > 0
+        # Cooling node removes heat (more than the small passive decay per turn)
+        assert len(engine.game_map.cooling_nodes) > 0, "Level should have cooling nodes"
+        engine.player.heat = 40
+        cooling_node = list(engine.game_map.cooling_nodes)[0]
+        engine.player.x, engine.player.y = cooling_node
+        engine.maybe_process_turn()
+        assert engine.player.heat <= 30, "Cooling node should reduce heat"
 
     def test_multiple_level_transitions_preserve_progression(self, basic_game_engine):
         """Test that multiple level transitions preserve game progression."""
@@ -644,8 +526,11 @@ class TestLevelEnvironmentGeneration:
 
     def test_all_essential_map_features_generated(self, basic_game_engine):
         """Test that all essential map features are generated on each level."""
+        engine = basic_game_engine
         for level in [1, 2, 3]:
-            engine = basic_game_engine
+            if level > 1:
+                engine.next_level()
+            assert engine.level == level
 
             # Verify walls exist
             assert len(engine.game_map.walls) > 0, f"No walls on level {level}"
@@ -679,8 +564,11 @@ class TestLevelEnvironmentGeneration:
         """Test that blind spot coverage follows network configuration per level."""
         blind_spot_counts = {}
 
+        engine = basic_game_engine
         for level in [1, 2, 3]:
-            engine = basic_game_engine
+            if level > 1:
+                engine.next_level()
+            assert engine.level == level
             blind_spot_counts[level] = len(engine.game_map.blind_spots)
 
             # Verify blind spots exist
@@ -694,8 +582,11 @@ class TestLevelEnvironmentGeneration:
         """Test that enemy density increases or stays same across levels."""
         enemy_counts = {}
 
+        engine = basic_game_engine
         for level in [1, 2, 3]:
-            engine = basic_game_engine
+            if level > 1:
+                engine.next_level()
+            assert engine.level == level
             enemy_counts[level] = len(engine.enemies)
 
         # Later levels should have same or more enemies

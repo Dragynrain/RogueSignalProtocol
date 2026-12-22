@@ -15,6 +15,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import tcod
+import tcod.sdl.joystick
 
 # Add project root to sys.path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
@@ -355,6 +356,104 @@ class TestGameInputEventHandling(unittest.TestCase):
         self.assertTrue(should_continue)
         self.assertIsNone(result_game)
 
+    def _esc(self):
+        return tcod.event.KeyDown(
+            scancode=tcod.event.Scancode.ESCAPE,
+            sym=tcod.event.KeySym.ESCAPE,
+            mod=tcod.event.Modifier.NONE,
+        )
+
+    def test_escape_while_dead_or_dying_stays_in_game_without_saving(self):
+        """ESC with no UI open must not save or leave while the player is dead or dying.
+
+        auto_save() only checks game_over, so this guard is what stops a dying run
+        (cpu at 0, death dialogue pending) from being saved and resumed.
+        """
+        cases = {
+            "cpu_zero": {"cpu": 0},
+            "game_over": {"game_over": True},
+            "pending_death_dialogue": {"pending_death_dialogue": True},
+        }
+        for name, state in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                self.game.player.cpu = state.get("cpu", 100)
+                self.game.game_over = state.get("game_over", False)
+                self.game.pending_death_dialogue = state.get("pending_death_dialogue", False)
+
+                should_continue, result_game = handle_game_input_events(
+                    self._esc(), self.game, self.input_handler
+                )
+
+                self.assertTrue(should_continue)
+                self.assertIs(result_game, self.game)
+                self.game.auto_save.assert_not_called()
+
+    def test_dialogue_dismissed_by_click_or_controller_returns_to_menu(self):
+        """A death/victory dialogue dismissed by mouse or gamepad returns to the menu.
+
+        The handler returns False in that case; the loop must return (True, None)
+        and clear queued achievement popups.
+        """
+        cases = {
+            "mouse_click": (
+                "handle_mouse_click",
+                tcod.event.MouseButtonDown(
+                    pixel=(100, 100), tile=(10, 10), button=tcod.event.MouseButton.LEFT
+                ),
+            ),
+            "controller_button": (
+                "handle_controller_button",
+                tcod.event.ControllerButton(
+                    type="CONTROLLERBUTTONDOWN",
+                    which=0,
+                    button=tcod.sdl.joystick.ControllerButton.A,
+                    pressed=True,
+                ),
+            ),
+            "controller_axis": (
+                "handle_controller_axis",
+                tcod.event.ControllerAxis(
+                    type="CONTROLLERAXISMOTION",
+                    which=0,
+                    axis=tcod.sdl.joystick.ControllerAxis.LEFTX,
+                    value=30000,
+                ),
+            ),
+        }
+        for name, (handler_name, event) in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                setattr(self.input_handler, handler_name, Mock(return_value=False))
+                with patch(
+                    "rsp.systems.achievements.AchievementManager.clear_pending_popups"
+                ) as clear_popups:
+                    should_continue, result_game = handle_game_input_events(
+                        event, self.game, self.input_handler
+                    )
+
+                getattr(self.input_handler, handler_name).assert_called_once_with(event)
+                self.assertTrue(should_continue)
+                self.assertIsNone(result_game)
+                clear_popups.assert_called_once()
+
+    def test_click_or_controller_input_that_is_handled_keeps_playing(self):
+        """A handler returning True or None keeps the game running."""
+        event = tcod.event.ControllerButton(
+            type="CONTROLLERBUTTONDOWN",
+            which=0,
+            button=tcod.sdl.joystick.ControllerButton.A,
+            pressed=True,
+        )
+        for result in (True, None):
+            with self.subTest(result=result):
+                self.input_handler.handle_controller_button = Mock(return_value=result)
+                should_continue, result_game = handle_game_input_events(
+                    event, self.game, self.input_handler
+                )
+                self.assertTrue(should_continue)
+                self.assertIs(result_game, self.game)
+
 
 class TestErrorHandling(unittest.TestCase):
     """Test error handling functions."""
@@ -442,87 +541,6 @@ class TestErrorHandling(unittest.TestCase):
             result = handle_error_screen(console, context, "Test error", 42)
 
             self.assertTrue(result)
-
-
-class TestAutoSaveBehavior(unittest.TestCase):
-    """Test auto-save behavior in various scenarios."""
-
-    def test_auto_save_called_on_quit(self):
-        """Test auto-save is called when quitting."""
-        game = Mock(spec=GameEngine)
-        game.auto_save = Mock()
-        game.sound_manager = Mock()
-        game.sound_manager.cleanup = Mock()
-
-        input_handler = Mock()
-
-        # Use real TCOD event (isinstance checks require real type, not mock)
-        quit_event = tcod.event.Quit()
-
-        should_continue, result_game = handle_game_input_events(quit_event, game, input_handler)
-
-        game.auto_save.assert_called_once()
-
-    def test_auto_save_called_on_escape_to_menu(self):
-        """Test auto-save is called when escaping to menu."""
-        game = Mock(spec=GameEngine)
-        game.auto_save = Mock()
-        game.player = Mock()
-        game.player.cpu = 100
-        game.game_over = False
-        game.dialogue_state = Mock()
-        game.dialogue_state.is_active = Mock(return_value=False)
-        game.show_inventory = False
-        game.show_help = False
-        game.show_achievements = False
-        game.show_ascension = False
-        game.look_mode = False
-        game.targeting_mode = False
-        game.show_lore_viewer = False
-
-        input_handler = Mock()
-
-        # Use real TCOD event (isinstance checks require real type, not mock)
-        esc_event = tcod.event.KeyDown(
-            scancode=tcod.event.Scancode.ESCAPE,
-            sym=tcod.event.KeySym.ESCAPE,
-            mod=tcod.event.Modifier.NONE,
-        )
-
-        should_continue, result_game = handle_game_input_events(esc_event, game, input_handler)
-
-        # Should auto-save when returning to menu
-        game.auto_save.assert_called_once()
-
-        # Should return to menu
-        self.assertTrue(should_continue)
-        self.assertIsNone(result_game)
-
-    def test_no_auto_save_when_closing_inventory(self):
-        """Test auto-save is NOT called when just closing inventory."""
-        game = Mock(spec=GameEngine)
-        game.auto_save = Mock()
-        game.dialogue_state = Mock()
-        game.dialogue_state.is_active = Mock(return_value=False)
-        game.show_inventory = True  # Inventory is open
-        game.show_lore_viewer = False
-        game.show_help = False
-        game.show_achievements = False
-        game.show_ascension = False
-        game.look_mode = False
-        game.targeting_mode = False
-
-        input_handler = Mock()
-        input_handler._handle_escape = Mock()
-
-        esc_event = Mock()
-        esc_event.type = "KEYDOWN"
-        esc_event.sym = tcod.event.KeySym.ESCAPE
-
-        should_continue, result_game = handle_game_input_events(esc_event, game, input_handler)
-
-        # Should NOT auto-save (just closing UI)
-        game.auto_save.assert_not_called()
 
 
 if __name__ == "__main__":

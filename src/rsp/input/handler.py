@@ -637,6 +637,16 @@ class InputHandler:
 
     def _handle_right_click(self, event: tcod.event.MouseButtonDown) -> bool:
         """Handle right mouse click - universal cancel/close for in-game modals."""
+        # Overlays first (same order as left click): never close a screen hidden under them
+        if (
+            hasattr(self.game, "achievement_popup_manager")
+            and self.game.achievement_popup_manager.has_active_popup()
+        ):
+            self.game.achievement_popup_manager.dismiss_active_popup()
+            return True
+        if self.game.dialogue_state.is_active():
+            return True
+
         # Priority order: Handle most specific states first
         if self.game.targeting_mode:
             self.game.targeting_mode = False

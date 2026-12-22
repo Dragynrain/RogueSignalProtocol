@@ -247,31 +247,6 @@ class TestTransparencyHandling:
 class TestCoordinateCorrectness:
     """Test that coordinate systems are used correctly."""
 
-    def test_render_uses_correct_indexing(self):
-        """Renderer uses correct [y, x] indexing for TCOD arrays."""
-        console = tcod.console.Console(width=80, height=50)
-
-        # This test verifies no transposition bugs occur
-        console.rgba["bg"][:, :, 3] = 0
-
-        dialogue = create_gateway_dialogue()
-        UnifiedRenderer.render(console, dialogue)
-
-        # If indexing is wrong, transparency would be set at transposed coordinates
-        # Check a specific position: if we center a 60x12 box on 80x50,
-        # it should be at (10, 19) with size (60, 12)
-        # Center would be around (40, 25)
-
-        # Check that opaque region exists near expected center
-        center_opaque = console.rgba["bg"][25, 40, 3] == 255
-        assert center_opaque, "Dialogue should be opaque at center"
-
-        # If coordinates were transposed, opaque region would be at wrong location
-        # Check that (40, 25) [transposed] is NOT the only opaque location
-        transposed_opaque = console.rgba["bg"][40, 25, 3] == 255
-        # Both should be opaque since box is 60x12 (wide), but this is a sanity check
-        # that we're not accidentally transposing
-
     def test_coordinate_helpers_integration(self):
         """CoordinateHelpers are used correctly in rendering."""
         console = tcod.console.Console(width=80, height=50)

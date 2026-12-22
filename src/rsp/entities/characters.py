@@ -392,23 +392,19 @@ class Enemy:
 
         return damage
 
+    def resisted_damage(self, damage: int) -> int:
+        """Damage after this enemy's resistance (game_content.json damage_resistance_*)."""
+        resist_percent = self.type_data.damage_resistance_percent
+        if resist_percent <= 0:
+            return damage
+        # Floor division intentional - always rounds down in favor of the resisting enemy
+        return max(self.type_data.damage_resistance_min, damage * (100 - resist_percent) // 100)
+
     def take_damage(self, damage: int) -> bool:
         """Take damage and return True if destroyed."""
-        # Admin avatar has damage resistance
         original_damage = damage
-        if self.type == "admin":
-            resist_percent = (
-                self.type_data.damage_resistance_percent
-                if hasattr(self.type_data, "damage_resistance_percent")
-                else 50
-            )
-            resist_min = (
-                self.type_data.damage_resistance_min
-                if hasattr(self.type_data, "damage_resistance_min")
-                else 5
-            )
-            # Floor division intentional - always rounds down in favor of admin survival
-            damage = max(resist_min, damage * (100 - resist_percent) // 100)
+        damage = self.resisted_damage(damage)
+        if damage != original_damage:
             logging.debug(
                 f"Enemy {self.type_data.name}@({self.x},{self.y}): damage reduced by resistance: {original_damage} -> {damage}"
             )

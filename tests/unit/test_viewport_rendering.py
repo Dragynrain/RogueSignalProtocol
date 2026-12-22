@@ -5,7 +5,7 @@ These tests ensure that items are only rendered when within the viewport bounds,
 preventing rendering bugs when switching between glyph mode (55x44) and graphics mode (~27x21).
 """
 
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 import pytest
 
@@ -130,57 +130,6 @@ class TestViewportRenderingBounds:
         # Shift camera - now (100, 100) might be in viewport
         camera_offset = Position(60, 60)  # Viewport shows tiles (60-114, 60-103)
         assert mock_renderer._is_in_viewport(100, 100, camera_offset) is True
-
-    def test_items_outside_viewport_not_rendered(self, mock_renderer, mock_game):
-        """
-        Integration test: Ensure items far outside viewport are not rendered.
-
-        This is the test that would have caught the original bug where items
-        were checked against GAME_AREA_WIDTH (53) instead of viewport width (27).
-        """
-        # Mock the rendering components
-        mock_renderer.context = Mock()
-        mock_renderer.context.sdl_renderer = Mock()
-        mock_renderer.tile_manager = Mock()
-
-        # Track which positions were attempted to be rendered
-        rendered_positions = []
-
-        def mock_get_tile(tile_name):
-            texture = Mock()
-            return texture
-
-        def mock_copy(texture, dest):
-            # Extract position from dest rect (x, y, width, height)
-            rendered_positions.append((dest[0], dest[1]))
-
-        mock_renderer.tile_manager.get_tile = mock_get_tile
-        mock_renderer.context.sdl_renderer.copy = mock_copy
-        mock_renderer._get_tile_rect = Mock(side_effect=lambda x, y: (x, y, 32, 32))
-        mock_renderer._calculate_camera_offset = Mock(return_value=Position(0, 0))
-
-        # Render the sprites layer
-        with patch.object(mock_renderer, "_should_use_graphics", return_value=True):
-            with patch.object(mock_renderer, "_get_graphics_mode", return_value="graphics"):
-                # We need to mock the full rendering to avoid errors, but we'll just check
-                # that _is_in_viewport is called correctly
-                camera_offset = Position(0, 0)
-
-                # Test permanent upgrades
-                for (
-                    world_x,
-                    world_y,
-                ), upgrade_key in mock_game.game_map.permanent_upgrades.items():
-                    is_in_viewport = mock_renderer._is_in_viewport(world_x, world_y, camera_offset)
-
-                    if world_x >= 55 or world_y >= 44:
-                        assert (
-                            is_in_viewport is False
-                        ), f"Position ({world_x}, {world_y}) should be outside viewport (55x44)"
-                    else:
-                        assert (
-                            is_in_viewport is True
-                        ), f"Position ({world_x}, {world_y}) should be inside viewport (55x44)"
 
     def test_glyph_mode_uses_full_viewport(self, mock_renderer):
         """Test that glyph mode uses full game area (55x44)."""

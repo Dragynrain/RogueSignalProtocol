@@ -11,6 +11,7 @@ Tests mouse and keyboard interactions with menus:
 
 from unittest.mock import Mock, patch
 
+import pytest
 import tcod
 
 from rsp.core.config import GameConfig, GameSettings
@@ -278,29 +279,22 @@ class TestMenuMouseInteractions:
 
             assert result == "back"
 
-    def test_menu_renders_without_crash(self):
-        """Menus render without crashing."""
+    @pytest.mark.parametrize("graphics_mode", ["glyph", "graphics"])
+    def test_volume_slider_visual_indicators(self, graphics_mode):
+        """The master volume row shows both arrows and the current percent."""
         with patch("rsp.systems.audio.SoundManager"):
-            console = tcod.console.Console(width=80, height=50)
-
-            # Test main menu
-            menu = MainMenu()
-            menu.render(console)  # Should not crash
-
-            # Test settings menu
+            console = tcod.console.Console(width=80, height=50, order="F")
             settings = GameSettings()
-            settings_menu = SettingsMenu(settings)
-            settings_menu.render(console)  # Should not crash
-
-    def test_volume_slider_visual_indicators(self):
-        """Volume sliders show directional indicators."""
-        with patch("rsp.systems.audio.SoundManager"):
-            console = tcod.console.Console(width=80, height=50)
-            settings = GameSettings()
+            settings.graphics_mode = graphics_mode
+            settings.set_volume_percent("master", 35)
             menu = SettingsMenu(settings)
 
-            # Smoke test - rendering completes without exception
             menu.render(console)
+
+            rows = ["".join(chr(c) for c in console.ch[:, y]) for y in range(console.height)]
+            slider_rows = [r for r in rows if "35%" in r]
+            assert slider_rows, "master volume percent not drawn"
+            assert "\u25c0" in slider_rows[0] and "\u25b6" in slider_rows[0]
 
 
 class TestMenuKeyboardInteractions:
@@ -360,24 +354,25 @@ class TestMenuKeyboardInteractions:
 class TestMenuEdgeCases:
     """Test edge cases and error handling."""
 
-    def test_menu_handles_invalid_mouse_coordinates(self):
-        """Menu doesn't crash with out-of-bounds mouse coordinates."""
+    @pytest.mark.parametrize("selected_key", ["master", "graphics_mode"])
+    @pytest.mark.parametrize("tile", [(0, 0), (79, 0), (40, 1), (0, 49), (79, 49), (-10, 200)])
+    def test_click_outside_options_changes_nothing(self, tile, selected_key):
+        """A click above, below or off the option list must not activate any option."""
         with patch("rsp.systems.audio.SoundManager"):
             settings = GameSettings()
+            settings.set_volume_percent("master", 50)
             menu = SettingsMenu(settings)
+            menu.selected_option = next(
+                i for i, opt in enumerate(menu.options) if opt.get("key") == selected_key
+            )
+            before = (settings.get_volume_percent("master"), settings.graphics_mode)
 
-            # Create event with invalid coordinates
-            event = Mock()
-            event.position = Mock()
-            event.position.x = -10
-            event.position.y = 200
-            event.tile = Mock()
-            event.tile.x = -10
-            event.tile.y = 200
-
-            # Should not crash
+            event = tcod.event.MouseButtonDown((0, 0), tile, tcod.event.MouseButton.LEFT)
             menu.handle_mouse_motion(event)
-            menu.handle_mouse_click(event)
+            result = menu.handle_mouse_click(event)
+
+            assert result == ""
+            assert (settings.get_volume_percent("master"), settings.graphics_mode) == before
 
     def test_menu_handles_missing_event_attributes(self):
         """Menu handles events with missing attributes gracefully."""

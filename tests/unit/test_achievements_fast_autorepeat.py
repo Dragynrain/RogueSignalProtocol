@@ -71,14 +71,3 @@ class TestAchievementsFastAutoRepeat:
             lore_rate == GameConfig.BUTTON_REPEAT_RATE
         ), f"Lore viewer should have normal repeat rate ({GameConfig.BUTTON_REPEAT_RATE}s), got {lore_rate}s"
 
-    def test_initial_delay_unchanged(self):
-        """Initial delay before repeat starts should match config."""
-        mapper = InputMapper()
-        handler = GamepadInputHandler(mapper)
-
-        # Initial delay should be the same across all contexts
-        initial_delay = handler.get_initial_delay(InputContext.ACHIEVEMENTS_SCREEN)
-
-        assert (
-            initial_delay == GameConfig.BUTTON_REPEAT_INITIAL_DELAY
-        ), f"Initial delay should be {GameConfig.BUTTON_REPEAT_INITIAL_DELAY}s, got {initial_delay}s"

@@ -79,14 +79,22 @@ class TestSetDpiAwareness:
     """Tests for set_dpi_awareness() function."""
 
     def test_dpi_awareness_noop_on_linux(self, mock_linux_platform):
-        """set_dpi_awareness() does nothing on Linux (no crash)."""
-        # Should not raise any exception
-        game_platform.set_dpi_awareness()
+        """set_dpi_awareness() never touches the Windows API on Linux."""
+        with patch.object(game_platform.ctypes, "windll", create=True) as mock_windll:
+            game_platform.set_dpi_awareness()
+
+        assert mock_windll.mock_calls == []
+        mock_windll.shcore.SetProcessDpiAwareness.assert_not_called()
+        mock_windll.user32.SetProcessDPIAware.assert_not_called()
 
     def test_dpi_awareness_noop_on_macos(self, mock_macos_platform):
-        """set_dpi_awareness() does nothing on macOS (no crash)."""
-        # Should not raise any exception
-        game_platform.set_dpi_awareness()
+        """set_dpi_awareness() never touches the Windows API on macOS."""
+        with patch.object(game_platform.ctypes, "windll", create=True) as mock_windll:
+            game_platform.set_dpi_awareness()
+
+        assert mock_windll.mock_calls == []
+        mock_windll.shcore.SetProcessDpiAwareness.assert_not_called()
+        mock_windll.user32.SetProcessDPIAware.assert_not_called()
 
     @pytest.mark.windows_only
     def test_dpi_awareness_calls_windows_api(self, mock_windows_platform):

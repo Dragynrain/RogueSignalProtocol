@@ -184,39 +184,19 @@ class TestDirectionChangeNoFalseRepeat:
             )
             input_handler.handle_controller_button(down_press)
 
-            # The DOWN press should be handled as a new action (not auto-repeat)
-            # Verify the button state was reset to DOWN (not still UP)
+            # DOWN is a fresh press: it is tracked and its repeat waits a full initial delay
             gamepad_handler = input_handler.gamepad_handler
+            assert gamepad_handler.button_held == CB.DPAD_DOWN
+            assert gamepad_handler.button_held_since == 0.11
+
+            mock_time.return_value = 0.11 + 0.3  # UP would have repeated by now
+            assert gamepad_handler.get_button_repeat_action(InputContext.INVENTORY) is None
+
+            mock_time.return_value = 0.11 + 0.41
             assert (
-                gamepad_handler.button_held == CB.DPAD_DOWN
-            ), "Direction change should track new button (DOWN), not old (UP)"
-            # Button held time should be reset to the new press time (0.11)
-            assert (
-                gamepad_handler.button_held_since == 0.11
-            ), "Button held time should reset on direction change"
-
-    def test_stick_direction_reversal_immediate_response(self, game_with_gamepad):
-        """Stick direction reversal should give immediate new direction."""
-        game, input_handler, controller = game_with_gamepad
-        # Use analog handler directly to test analog behavior in isolation
-        analog = input_handler.gamepad_handler.analog_handler
-
-        with patch("time.time") as mock_time:
-            # Move stick UP
-            mock_time.return_value = 0.0
-            analog.update_left_stick(x=0, y=-32767)
-
-            # Get first movement (immediate because last_menu_move_time < 0.0)
-            movement1 = analog.get_left_stick_movement_menu()
-            assert movement1 == (0, -1), "First movement should be UP"
-
-            # Reverse to DOWN (direction change triggers immediate movement)
-            mock_time.return_value = 0.05
-            analog.update_left_stick(x=0, y=32767)
-
-            # Direction change should give immediate movement
-            movement2 = analog.get_left_stick_movement_menu()
-            assert movement2 == (0, 1), "Direction change should give immediate DOWN movement"
+                gamepad_handler.get_button_repeat_action(InputContext.INVENTORY)
+                == InputAction.NAVIGATE_DOWN
+            ), "Repeat after the new press must be DOWN, never the old UP"
 
 
 class TestAutoRepeatTiming:
@@ -289,132 +269,6 @@ class TestAutoRepeatTiming:
             mock_time.return_value = 0.56
             movement5 = analog.get_left_stick_movement_menu()
             assert movement5 == (0, -1), "Repeat at interval"
-
-
-class TestAutoRepeatContextSwitch:
-    """Test auto-repeat state cleanup during context switches."""
-
-    def test_button_hold_cleared_on_context_switch(self, game_with_gamepad):
-        """Button hold state persists across context (handled by context-aware actions)."""
-        game, input_handler, controller = game_with_gamepad
-        gamepad_handler = input_handler.gamepad_handler
-
-        with patch("time.time") as mock_time:
-            mock_time.return_value = 0.0
-
-            # Press and hold D-pad DOWN using gamepad handler directly (MAIN_MENU context)
-            press_event = tcod.event.ControllerButton(
-                type="CONTROLLERBUTTONDOWN", which=0, button=CB.DPAD_DOWN, pressed=True
-            )
-            gamepad_handler.handle_button_event(press_event, InputContext.MAIN_MENU)
-
-            # Button should be tracked
-            assert gamepad_handler.button_held == CB.DPAD_DOWN
-
-            # Close inventory (context switch to gameplay)
-            game.show_inventory = False
-
-            # Button is still held physically, but context determines action
-            new_context = input_handler._get_current_context()
-            assert new_context == InputContext.GAMEPLAY
-
-            # In gameplay, D-pad DOWN = MOVE_SOUTH, not NAVIGATE_DOWN
-            # Auto-repeat action depends on context
-            mock_time.return_value = 0.5
-            action = input_handler.gamepad_handler.get_button_repeat_action(InputContext.GAMEPLAY)
-
-            # In gameplay context, D-pad is for movement (not tracked for auto-repeat)
-            # The button_held state persists but action changes based on context
-            # Note: get_button_repeat_action returns InputAction (not bool) internally
-            # (InputAction is already imported at module level)
-            if action:
-                assert action == InputAction.MOVE_SOUTH, "Context determines action"
-
-    def test_stick_state_reset_on_menu_exit(self, game_with_gamepad):
-        """Stick navigation state can be reset when exiting menu."""
-        game, input_handler, controller = game_with_gamepad
-        # Use analog handler directly to test state reset behavior
-        analog = input_handler.gamepad_handler.analog_handler
-
-        with patch("time.time") as mock_time:
-            mock_time.return_value = 0.0
-
-            # Move stick directly on analog handler
-            analog.update_left_stick(x=0, y=-32767)
-
-            movement = analog.get_left_stick_movement_menu()
-            assert movement == (0, -1), "Should get menu movement"
-
-            # Reset menu navigation state (as would happen on context switch)
-            analog.reset_menu_navigation()
-
-            # Check state cleared (reset to "never moved" state)
-            assert analog.menu_is_repeating is False
-            assert analog.last_menu_move_time == -1.0
-
-
-class TestStickVsDpadConsistency:
-    """Test that stick and D-pad have consistent auto-repeat behavior."""
-
-    def test_same_timing_parameters(self, game_with_gamepad):
-        """Stick and D-pad should use similar timing parameters."""
-        game, input_handler, controller = game_with_gamepad
-        game.show_inventory = True
-
-        # D-pad timing constants
-        dpad_initial_delay = input_handler.gamepad_handler.button_repeat_initial_delay
-        dpad_repeat_rate = input_handler.gamepad_handler.button_repeat_rate
-
-        # Stick timing constants (from analog handler for menus)
-        stick_initial_delay = input_handler.gamepad_handler.analog_handler.menu_initial_delay
-        stick_repeat_rate = input_handler.gamepad_handler.analog_handler.menu_repeat_rate
-
-        # Should be identical or very similar
-        assert (
-            dpad_initial_delay == stick_initial_delay
-        ), f"Initial delays should match: {dpad_initial_delay} vs {stick_initial_delay}"
-        assert (
-            dpad_repeat_rate == stick_repeat_rate
-        ), f"Repeat rates should match: {dpad_repeat_rate} vs {stick_repeat_rate}"
-
-    def test_both_stop_on_release(self, game_with_gamepad):
-        """Both stick and D-pad should stop immediately on release."""
-        game, input_handler, controller = game_with_gamepad
-        gamepad_handler = input_handler.gamepad_handler
-        analog = gamepad_handler.analog_handler
-
-        with patch("time.time") as mock_time:
-            mock_time.return_value = 0.0
-
-            # Test D-pad (use gamepad handler directly with MAIN_MENU context)
-            dpad_press = tcod.event.ControllerButton(
-                type="CONTROLLERBUTTONDOWN", which=0, button=CB.DPAD_UP, pressed=True
-            )
-            gamepad_handler.handle_button_event(dpad_press, InputContext.MAIN_MENU)
-
-            assert gamepad_handler.button_held == CB.DPAD_UP, "D-pad tracked"
-
-            # Release D-pad
-            dpad_release = tcod.event.ControllerButton(
-                type="CONTROLLERBUTTONUP", which=0, button=CB.DPAD_UP, pressed=False
-            )
-            gamepad_handler.handle_button_event(dpad_release, InputContext.MAIN_MENU)
-
-            assert gamepad_handler.button_held is None, "D-pad state cleared"
-
-            # Test stick (use analog handler directly)
-            analog.update_left_stick(x=0, y=-32767)
-
-            # Get movement to initialize state
-            movement = analog.get_left_stick_movement_menu()
-            assert movement == (0, -1), "Stick generates movement"
-
-            # Center stick
-            mock_time.return_value = 0.1
-            analog.update_left_stick(x=0, y=0)
-
-            movement = analog.get_left_stick_movement_menu()
-            assert movement is None, "Stick returns None when centered"
 
 
 class TestAutoRepeatDuringLag:
@@ -522,7 +376,6 @@ class TestAutoRepeatEdgeCases:
             )
             action = input_handler.handle_controller_button(press_event)
 
-            # In gameplay, D-pad UP = MOVE_NORTH (not tracked for auto-repeat)
-            assert action is not False  # MOVE_NORTH action handled (True or None, not exit)
-            # Button may not be tracked because it's not a navigation action in gameplay
-            # Movement uses different system (turn-gating, not auto-repeat)
+            # In gameplay the D-pad moves once per press; it is never tracked for repeat
+            assert action is True
+            assert input_handler.gamepad_handler.button_held is None

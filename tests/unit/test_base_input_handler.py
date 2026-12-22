@@ -12,6 +12,12 @@ import tcod.event
 
 from rsp.input.actions import InputAction, InputContext
 from rsp.input.base import BaseInputHandler
+from rsp.input.device_tracker import (
+    InputDeviceType,
+    get_last_device,
+    reset_to_default,
+    set_last_device,
+)
 from rsp.input.gamepad import GamepadInputHandler
 from rsp.input.mappings import InputMapper
 
@@ -131,8 +137,20 @@ def test_initialization_loads_custom_bindings(mock_game, mock_renderer):
     mock_game.settings.custom_gamepad_bindings = {0: InputAction.CONFIRM}
 
     with patch.object(InputMapper, "load_custom_bindings") as mock_load:
-        handler = ConcreteInputHandler(mock_game, mock_renderer)
-        mock_load.assert_called_once()
+        ConcreteInputHandler(mock_game, mock_renderer)
+        mock_load.assert_called_once_with(
+            mock_game.settings.custom_keyboard_bindings, mock_game.settings.custom_gamepad_bindings
+        )
+
+
+def test_shared_mapper_is_used_and_bindings_not_reloaded(mock_game, mock_renderer):
+    """A handler given a shared mapper uses it as-is (the owner already loaded the bindings)"""
+    shared = InputMapper()
+    handler = ConcreteInputHandler.__new__(ConcreteInputHandler)
+    with patch.object(InputMapper, "load_custom_bindings") as mock_load:
+        BaseInputHandler.__init__(handler, mock_game, mock_renderer, input_mapper=shared)
+        mock_load.assert_not_called()
+    assert handler.input_mapper is shared
 
 
 def test_gamepad_handler_gets_game_ref(mock_game, mock_renderer):
@@ -497,78 +515,75 @@ def test_handle_input_none_event(handler):
 
 
 # ============================================================================
-# Test Return Types (str vs bool)
+# Test Device Tracking (drives dynamic help text)
 # ============================================================================
 
 
-def test_menu_handler_returns_str(handler):
-    """Menu-like handlers should return str"""
-    event = tcod.event.KeyDown(
-        scancode=tcod.event.Scancode.ESCAPE,
-        sym=tcod.event.KeySym.ESCAPE,
-        mod=tcod.event.Modifier.NONE,
-    )
-    handler.input_mapper.get_action_for_key = Mock(return_value=InputAction.CANCEL)
-
-    result = handler.handle_input(event)
-
-    assert isinstance(result, str)
-    assert result == "cancelled"
+@pytest.fixture
+def restore_device_tracker():
+    """The tracker is module-global; put it back to the default after each test"""
+    yield
+    reset_to_default()
 
 
-def test_gameplay_handler_returns_bool(gameplay_handler):
-    """Gameplay-like handlers should return bool"""
-    event = tcod.event.KeyDown(
-        scancode=tcod.event.Scancode.W, sym=tcod.event.KeySym.W, mod=tcod.event.Modifier.NONE
-    )
-    gameplay_handler.input_mapper.get_action_for_key = Mock(return_value=InputAction.MOVE_NORTH)
-
-    result = gameplay_handler.handle_input(event)
-
-    assert isinstance(result, bool)
-    assert result is True
-
-
-# ============================================================================
-# Test Context Switching
-# ============================================================================
-
-
-def test_get_context_called_for_gamepad_events(handler):
-    """get_context() should be called for gamepad events"""
+def _device_events():
     import tcod.sdl.joystick
 
-    handler.get_context = Mock(return_value=InputContext.MAIN_MENU)
-    handler.gamepad_handler.handle_button_event = Mock(return_value=None)
+    return [
+        pytest.param(
+            tcod.event.KeyDown(scancode=0, sym=tcod.event.KeySym.W, mod=tcod.event.Modifier.NONE),
+            InputDeviceType.KEYBOARD,
+            id="key",
+        ),
+        pytest.param(
+            tcod.event.ControllerButton(
+                type="CONTROLLERBUTTONDOWN",
+                which=0,
+                button=tcod.sdl.joystick.ControllerButton.A,
+                pressed=True,
+            ),
+            InputDeviceType.GAMEPAD,
+            id="button",
+        ),
+        pytest.param(
+            tcod.event.ControllerAxis(
+                type="CONTROLLERAXISMOTION",
+                which=0,
+                axis=tcod.sdl.joystick.ControllerAxis.LEFTX,
+                value=0,
+            ),
+            InputDeviceType.GAMEPAD,
+            id="axis",
+        ),
+        pytest.param(
+            tcod.event.MouseButtonDown(
+                pixel=(1, 1), tile=(1, 1), button=tcod.event.MouseButton.LEFT
+            ),
+            InputDeviceType.KEYBOARD,
+            id="click",
+        ),
+        pytest.param(tcod.event.MouseWheel(x=0, y=1), InputDeviceType.KEYBOARD, id="wheel"),
+    ]
 
-    event = tcod.event.ControllerButton(
-        type="CONTROLLERBUTTONDOWN",
-        which=0,
-        button=tcod.sdl.joystick.ControllerButton.A,
-        pressed=True,
+
+@pytest.mark.parametrize("event,expected", _device_events())
+def test_handle_input_records_last_device(handler, restore_device_tracker, event, expected):
+    """Each meaningful input switches the tracker that picks keyboard or gamepad hints"""
+    opposite = (
+        InputDeviceType.GAMEPAD
+        if expected == InputDeviceType.KEYBOARD
+        else InputDeviceType.KEYBOARD
     )
-
+    set_last_device(opposite)
     handler.handle_input(event)
-
-    # get_context() should be called to pass to gamepad handler
-    handler.get_context.assert_called_once()
+    assert get_last_device() == expected
 
 
-def test_get_context_called_for_axis_events(handler):
-    """get_context() should be called for axis events"""
-    import tcod.sdl.joystick
-
-    handler.get_context = Mock(return_value=InputContext.MAIN_MENU)
-    handler.gamepad_handler.handle_axis_event = Mock(return_value=None)
-
-    event = tcod.event.ControllerAxis(
-        type="CONTROLLERAXISMOTION", which=0, axis=tcod.sdl.joystick.ControllerAxis.LEFTX, value=0
-    )
-
-    handler.handle_input(event)
-
-    # get_context() should be called to pass to gamepad handler
-    handler.get_context.assert_called_once()
+def test_mouse_motion_does_not_change_last_device(handler, restore_device_tracker):
+    """Moving the mouse must not flip gamepad hints back to keyboard"""
+    set_last_device(InputDeviceType.GAMEPAD)
+    handler.handle_input(tcod.event.MouseMotion(position=(5, 5)))
+    assert get_last_device() == InputDeviceType.GAMEPAD
 
 
 # ============================================================================

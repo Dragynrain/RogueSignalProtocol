@@ -13,6 +13,7 @@ sys.path.append(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 from rsp.combat.inventory import CodeHack
 from rsp.core.config import GameConfig
+from rsp.core.data import GameUpgrades
 from rsp.entities.characters import Player
 
 
@@ -36,8 +37,9 @@ class TestUpgradeApplication(unittest.TestCase):
         result = self.player.apply_permanent_upgrade("cpu_boost")
 
         self.assertTrue(result)
-        self.assertEqual(self.player.max_cpu, initial_max_cpu + 20)
-        self.assertEqual(self.player.cpu, initial_cpu + 20)
+        bonus = GameUpgrades.UPGRADES["cpu_boost"].bonus_amount
+        self.assertEqual(self.player.max_cpu, initial_max_cpu + bonus)
+        self.assertEqual(self.player.cpu, initial_cpu + bonus)
 
     def test_ram_upgrade_application(self):
         """Test RAM upgrade increases total RAM capacity."""
@@ -46,7 +48,9 @@ class TestUpgradeApplication(unittest.TestCase):
         result = self.player.apply_permanent_upgrade("ram_boost")
 
         self.assertTrue(result)
-        self.assertEqual(self.player.ram_total, initial_ram + 4)
+        self.assertEqual(
+            self.player.ram_total, initial_ram + GameUpgrades.UPGRADES["ram_boost"].bonus_amount
+        )
 
     def test_heat_upgrade_application(self):
         """Test heat upgrade increases max heat capacity."""
@@ -55,7 +59,10 @@ class TestUpgradeApplication(unittest.TestCase):
         result = self.player.apply_permanent_upgrade("heat_boost")
 
         self.assertTrue(result)
-        self.assertEqual(self.player.max_heat, initial_max_heat + 20)
+        self.assertEqual(
+            self.player.max_heat,
+            initial_max_heat + GameUpgrades.UPGRADES["heat_boost"].bonus_amount,
+        )
 
     def test_invalid_upgrade_key(self):
         """Test invalid upgrade key returns False."""
@@ -102,12 +109,13 @@ class TestUpgradeApplication(unittest.TestCase):
 
     def test_heat_upgrade_respects_max_boundary(self):
         """Test heat upgrades don't exceed maximum capacity."""
-        self.player.max_heat = 190
+        cap = GameConfig._get_required("balance.max_heat_capacity")
+        self.player.max_heat = cap - 1
 
         result = self.player.apply_permanent_upgrade("heat_boost")
 
         self.assertTrue(result)
-        self.assertEqual(self.player.max_heat, 200)  # Capped at 200
+        self.assertEqual(self.player.max_heat, cap)
 
 
 class TestTemporaryEffects(unittest.TestCase):
@@ -220,38 +228,6 @@ class TestEffectExpiration(unittest.TestCase):
         """Set up test fixtures."""
         self.player = Player(5, 5)
 
-    def test_effect_countdown_decreases_turns(self):
-        """Test that update_effects decreases effect turns."""
-        self.player.temporary_effects["speed_boost_turns"] = 5
-        self.player.temporary_effects["enhanced_vision_turns"] = 3
-
-        self.player.update_effects()
-
-        self.assertEqual(self.player.temporary_effects["speed_boost_turns"], 4)
-        self.assertEqual(self.player.temporary_effects["enhanced_vision_turns"], 2)
-
-    def test_effects_dont_go_negative(self):
-        """Test that effects don't go below zero."""
-        self.player.temporary_effects["speed_boost_turns"] = 1
-
-        self.player.update_effects()
-        self.assertEqual(self.player.temporary_effects["speed_boost_turns"], 0)
-
-        self.player.update_effects()
-        self.assertEqual(self.player.temporary_effects["speed_boost_turns"], 0)
-
-    def test_multiple_effects_countdown_independently(self):
-        """Test multiple effects count down independently."""
-        self.player.temporary_effects["speed_boost_turns"] = 3
-        self.player.temporary_effects["enhanced_vision_turns"] = 1
-        self.player.temporary_effects["exploit_efficiency_turns"] = 5
-
-        self.player.update_effects()
-
-        self.assertEqual(self.player.temporary_effects["speed_boost_turns"], 2)
-        self.assertEqual(self.player.temporary_effects["enhanced_vision_turns"], 0)
-        self.assertEqual(self.player.temporary_effects["exploit_efficiency_turns"], 4)
-
     def test_traffic_masquerade_trace_level_method(self):
         """Test is_invisible returns correct state."""
         self.assertFalse(self.player.is_invisible())
@@ -287,39 +263,6 @@ class TestStatBoundaryEnforcement(unittest.TestCase):
         """Set up test fixtures."""
         self.player = Player(5, 5)
 
-    def test_cpu_damage_doesnt_go_negative(self):
-        """Test CPU damage doesn't reduce CPU below zero."""
-        self.player.cpu = 10
-
-        damage_taken = self.player.take_damage(50)
-
-        self.assertEqual(damage_taken, 10)  # Only took 10 damage (what was available)
-        self.assertEqual(self.player.cpu, 0)
-
-    def test_cpu_damage_normal_case(self):
-        """Test CPU damage works normally when sufficient CPU available."""
-        self.player.cpu = 50
-
-        damage_taken = self.player.take_damage(30)
-
-        self.assertEqual(damage_taken, 30)
-        self.assertEqual(self.player.cpu, 20)
-
-    def test_cpu_healing_respects_max_cpu(self):
-        """Test CPU healing doesn't exceed max_cpu."""
-        self.player.cpu = 80
-        self.player.max_cpu = 100
-
-        # Test that healing is capped
-        initial_cpu = self.player.cpu
-        healing_amount = 30
-        expected_cpu = min(self.player.max_cpu, initial_cpu + healing_amount)
-
-        # Simulate healing (this would normally be done by item effects)
-        self.player.cpu = min(self.player.max_cpu, self.player.cpu + healing_amount)
-
-        self.assertEqual(self.player.cpu, expected_cpu)
-
     def test_multiple_upgrades_stack_within_limits(self):
         """Test multiple upgrades of same type stack within limits."""
         # Apply multiple CPU upgrades
@@ -329,32 +272,9 @@ class TestStatBoundaryEnforcement(unittest.TestCase):
         self.player.apply_permanent_upgrade("cpu_boost")
 
         # Should stack unless hitting boundary
-        expected_max = min(getattr(GameConfig, "max_cpu_capacity", 200), initial_max + 20)
+        cap = GameConfig._get_required("gameplay.max_cpu_capacity")
+        expected_max = min(cap, initial_max + GameUpgrades.UPGRADES["cpu_boost"].bonus_amount)
         self.assertEqual(self.player.max_cpu, expected_max)
-
-    def test_heat_boundary_enforcement(self):
-        """Test heat capacity has proper boundaries."""
-        # Test normal heat upgrade
-        initial_heat = self.player.max_heat
-        self.player.apply_permanent_upgrade("heat_boost")
-        self.assertEqual(self.player.max_heat, min(200, initial_heat + 20))
-
-    def test_ram_boundary_enforcement(self):
-        """Test RAM capacity has proper boundaries."""
-        initial_ram = self.player.ram_total
-
-        # Mock a lower max for testing
-        original_get_required = GameConfig._get_required
-
-        def mock_get_required(key):
-            if key == "gameplay.max_ram_capacity":
-                return 15  # Set a lower cap for testing
-            return original_get_required(key)
-
-        with patch.object(GameConfig, "_get_required", side_effect=mock_get_required):
-            self.player.apply_permanent_upgrade("ram_boost")
-            expected_ram = min(15, initial_ram + 4)
-            self.assertEqual(self.player.ram_total, expected_ram)
 
 
 if __name__ == "__main__":

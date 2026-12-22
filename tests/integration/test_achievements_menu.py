@@ -9,6 +9,7 @@ import pytest
 import tcod
 
 from rsp.core.config import GameConfig
+from rsp.input.actions import InputAction
 from rsp.systems.achievements import ALL_ACHIEVEMENTS, AchievementManager
 from rsp.ui.menu_achievements import AchievementsMenu
 from rsp.ui.screen_utils import ScreenRenderingUtils
@@ -98,7 +99,7 @@ class TestAchievementsMenuScrolling:
         action = menu.handle_input(event)
 
         assert action == ""  # Should return empty string (no action)
-        assert menu.scroll_offset >= original_offset  # May not increase if at end
+        assert menu.scroll_offset == original_offset + menu.ARROW_SCROLL_SPEED
 
     def test_scroll_up_decreases_offset(self):
         """Test scrolling up decreases offset by ARROW_SCROLL_SPEED."""
@@ -153,16 +154,14 @@ class TestAchievementsMenuScrolling:
     def test_mouse_wheel_scrolling(self):
         """Test mouse wheel scrolls the menu."""
         menu = AchievementsMenu()
+        menu.render(tcod.console.Console(80, 50))  # render sets the list length used for clamping
         original_offset = menu.scroll_offset
 
-        # Create fake mouse wheel event (scroll down)
-        event = type("Event", (), {"y": -1})()
-
-        result = menu.handle_mouse_wheel(event)
+        result = menu.handle_mouse_wheel(tcod.event.MouseWheel(0, -1))
 
         # Menu handlers return strings, not booleans (empty string = handled, no action)
         assert result == ""
-        assert menu.scroll_offset >= original_offset  # Should increase (if not at max)
+        assert menu.scroll_offset == original_offset + menu.WHEEL_SCROLL_SPEED
 
 
 class TestAchievementsMenuInput:
@@ -374,3 +373,115 @@ class TestAchievementsMenuEdgeCases:
         action = menu.handle_mouse_click(event)
 
         assert action == ""
+
+
+class TestAchievementsMenuActions:
+    """Test AchievementsMenu class directly for detailed behavior."""
+
+    def test_scroll_down_increases_offset(self):
+        """scroll_down increases scroll offset."""
+        menu = AchievementsMenu()
+        initial_offset = menu.scroll_offset
+
+        menu.scroll_down()
+
+        assert menu.scroll_offset == initial_offset + menu.ARROW_SCROLL_SPEED
+
+    def test_scroll_up_decreases_offset(self):
+        """scroll_up decreases scroll offset."""
+        menu = AchievementsMenu()
+        menu.scroll_offset = 5  # Set to non-zero
+
+        menu.scroll_up()
+
+        # Should decrease by ARROW_SCROLL_SPEED (3 by default)
+        assert menu.scroll_offset == 2
+
+    def test_scroll_up_at_zero_stays_zero(self):
+        """scroll_up at offset 0 stays at 0."""
+        menu = AchievementsMenu()
+        menu.scroll_offset = 0
+
+        menu.scroll_up()
+
+        # Should stay at 0 (clamped)
+        assert menu.scroll_offset == 0
+
+    def test_navigate_down_action_scrolls(self):
+        """NAVIGATE_DOWN action scrolls down."""
+        menu = AchievementsMenu()
+        initial_offset = menu.scroll_offset
+
+        result = menu.execute_action(InputAction.NAVIGATE_DOWN)
+
+        # Should scroll down and return "" (stay in menu)
+        assert result == ""
+        assert menu.scroll_offset == initial_offset + menu.ARROW_SCROLL_SPEED
+
+    def test_navigate_up_action_scrolls(self):
+        """NAVIGATE_UP action scrolls up."""
+        menu = AchievementsMenu()
+        menu.scroll_offset = 5
+
+        result = menu.execute_action(InputAction.NAVIGATE_UP)
+
+        # Should scroll up by ARROW_SCROLL_SPEED (3 by default) and return "" (stay in menu)
+        assert result == ""
+        assert menu.scroll_offset == 2
+
+    def test_cancel_action_returns_back(self):
+        """CANCEL action returns 'back' command."""
+        menu = AchievementsMenu()
+
+        result = menu.execute_action(InputAction.CANCEL)
+
+        # Should return 'back' to exit menu
+        assert result == "back"
+
+    def test_keyboard_pagedown_scrolls_fast(self):
+        """PageDown action scrolls down by PAGE_SCROLL_SPEED lines."""
+        menu = AchievementsMenu()
+        menu.scroll_offset = 0
+
+        # Execute PAGE_DOWN action directly (keyboard PageDown not mapped)
+        result = menu.execute_action(InputAction.NAVIGATE_PAGE_DOWN)
+
+        # Should scroll by PAGE_SCROLL_SPEED (30 lines, less than visible for context)
+        assert menu.scroll_offset > 0
+        assert result == ""  # Stay in menu
+
+    def test_keyboard_pageup_scrolls_fast(self):
+        """PageUp action scrolls up by PAGE_SCROLL_SPEED lines."""
+        menu = AchievementsMenu()
+        menu.scroll_offset = 50  # Start scrolled down
+
+        # Execute PAGE_UP action directly (keyboard PageUp not mapped)
+        result = menu.execute_action(InputAction.NAVIGATE_PAGE_UP)
+
+        # Should scroll up by PAGE_SCROLL_SPEED (30 lines, preserves some context)
+        assert menu.scroll_offset == 20  # 50 - 30 = 20
+        assert result == ""  # Stay in menu
+
+    def test_mouse_wheel_down_scrolls(self):
+        """Mouse wheel down scrolls list down."""
+        menu = AchievementsMenu()
+        menu.scroll_offset = 0
+
+        # Create mock wheel event (negative y = scroll down)
+        result = menu.handle_mouse_wheel(tcod.event.MouseWheel(0, -1))
+
+        # Should scroll down
+        assert menu.scroll_offset > 0
+        assert result == ""  # Returns empty string
+
+    def test_mouse_wheel_up_scrolls(self):
+        """Mouse wheel up scrolls list up."""
+        menu = AchievementsMenu()
+        menu.scroll_offset = 10
+
+        # Create mock wheel event (positive y = scroll up)
+        result = menu.handle_mouse_wheel(tcod.event.MouseWheel(0, 1))
+
+        # Should scroll up
+        assert menu.scroll_offset < 10
+        assert result == ""  # Returns empty string

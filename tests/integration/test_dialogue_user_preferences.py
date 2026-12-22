@@ -153,17 +153,6 @@ class TestOverclockDialoguePreferences:
 class TestDialoguePreferencePersistence:
     """Test dialogue preferences save/load correctly."""
 
-    def test_disabled_dialogues_persist_after_settings_save(self):
-        """Disabled dialogue preferences persist in settings."""
-        settings = GameSettings()
-        settings.dialogue_preferences = {}
-
-        state = DialogueState(settings)
-        state.disable_dialogue("show_overclock_warning")
-
-        # Verify saved
-        assert settings.dialogue_preferences["show_overclock_warning"] is False
-
     def test_multiple_disabled_dialogues_persist(self):
         """Can disable multiple dialogue types independently."""
         settings = GameSettings()

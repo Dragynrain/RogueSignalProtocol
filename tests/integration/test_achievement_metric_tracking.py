@@ -67,11 +67,9 @@ class TestExploitTracking:
         agent.engine.exploit_system.use_exploit("threat_scan")
         agent.engine.exploit_system.use_exploit("threat_scan")
 
-        # Set should still only have one entry
-        assert "threat_scan" in session.unique_exploits_used_this_run
-        # Count entries in the set (there should be exactly 1)
-        count = sum(1 for x in session.unique_exploits_used_this_run if x == "threat_scan")
-        assert count == 1
+        # Both uses are counted, but the unique set (for master_hacker) holds one entry
+        assert session.exploits_used["threat_scan"] == 2
+        assert session.unique_exploits_used_this_run == {"threat_scan"}
 
 
 class TestCodeHackTracking:

@@ -19,6 +19,15 @@ import pytest
 from rsp.core.config import GameSettings
 
 
+def _step(menu, entity_key, before, after):
+    """Signed variant step from before to after, wrapping around the variant list."""
+    variants = menu.variants[entity_key]
+    n = len(variants)
+    assert n > 1, "need at least two variants to see cycling"
+    step = (variants.index(after) - variants.index(before)) % n
+    return -1 if step == n - 1 else step
+
+
 class TestGraphicsPreviewGamepadInput:
     """Test gamepad input for Graphics Preview menu."""
 
@@ -94,7 +103,9 @@ class TestGraphicsPreviewGamepadInput:
         new_variant = menu.selected_variants[entity_key]
 
         # Variant should change (cycle right)
-        assert new_variant != initial_variant, "Left stick horizontal should cycle variants"
+        assert (
+            _step(menu, entity_key, initial_variant, new_variant) == 1
+        ), "stick right moves one variant forward"
 
     def test_left_stick_horizontal_left_cycles_variant_backward(self, graphics_preview_menu):
         """
@@ -125,7 +136,9 @@ class TestGraphicsPreviewGamepadInput:
         new_variant = menu.selected_variants[entity_key]
 
         # Variant should change (cycle left)
-        assert new_variant != initial_variant, "Left stick horizontal should cycle variants"
+        assert (
+            _step(menu, entity_key, initial_variant, new_variant) == -1
+        ), "stick left moves one variant back"
 
     # --------------------------------------------------------------------------
     # D-pad Variant Cycling Tests
@@ -155,7 +168,9 @@ class TestGraphicsPreviewGamepadInput:
         new_variant = menu.selected_variants[entity_key]
 
         # D-pad should work for variant cycling
-        assert new_variant != initial_variant, "D-pad RIGHT should cycle variant forward"
+        assert (
+            _step(menu, entity_key, initial_variant, new_variant) == 1
+        ), "D-pad RIGHT moves one variant forward"
 
     # NOTE: test_dpad_release_clears_held_state removed - covered by test_gamepad_auto_repeat.py
 
@@ -254,12 +269,6 @@ class TestGraphicsPreviewGamepadInput:
         menu.handle_input(dpad_event)
         variant_after_dpad = menu.selected_variants[entity_key]
 
-        # At least ONE of them should have changed the variant
-        assert (
-            variant_after_stick != initial_variant or variant_after_dpad != variant_after_stick
-        ), "Either stick or D-pad should cycle variants"
-
-        # Both should work
-        assert (
-            variant_after_stick != initial_variant
-        ), "Left stick horizontal should work for variant cycling!"
+        # Each input moves exactly one variant forward
+        assert _step(menu, entity_key, initial_variant, variant_after_stick) == 1
+        assert _step(menu, entity_key, variant_after_stick, variant_after_dpad) == 1

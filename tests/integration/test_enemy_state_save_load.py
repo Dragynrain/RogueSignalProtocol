@@ -285,3 +285,51 @@ class TestEnemyStateFullRoundtrip:
         restored = basic_game_engine.enemies[0]
         assert restored.original_movement_type == EnemyMovement.STATIC
         assert restored.type == "virus"
+
+
+class TestBlindedTurnsRoundtrip:
+    """blinded_turns (Memory Leak) survives save/load; old saves default to 0."""
+
+    def test_blinded_turns_serialized(self):
+        from rsp.core.data import GameData
+        from rsp.systems.save import SaveGameManager
+
+        duration = GameData.EXPLOITS["memory_leak"].effect_duration
+        enemy = Enemy(Position(5, 5), "scanner")
+        enemy.apply_blind(duration)
+
+        serialized = SaveGameManager._serialize_enemies([enemy])
+
+        assert serialized[0]["blinded_turns"] == duration
+
+    def test_blinded_turns_restored(self, basic_game_engine):
+        from rsp.systems.persistence import GameStatePersistence
+        from rsp.systems.save import SaveGameManager
+
+        enemy = Enemy(Position(5, 5), "scanner")
+        enemy.blinded_turns = 5
+        serialized = SaveGameManager._serialize_enemies([enemy])
+
+        GameStatePersistence(basic_game_engine)._restore_enemies(serialized)
+
+        assert basic_game_engine.enemies[0].blinded_turns == 5
+
+    def test_blinded_turns_defaults_to_zero_for_old_saves(self, basic_game_engine):
+        from rsp.systems.persistence import GameStatePersistence
+
+        enemy_data = {
+            "id": "old_enemy",
+            "type": "scanner",
+            "x": 5,
+            "y": 5,
+            "cpu": 20,
+            "state": EnemyState.UNAWARE.value,
+            "move_cooldown": 0,
+            "disabled_turns": 0,
+            "alert_timer": 0,
+            "patrol_index": 0,
+        }
+
+        GameStatePersistence(basic_game_engine)._restore_enemies([enemy_data])
+
+        assert basic_game_engine.enemies[0].blinded_turns == 0

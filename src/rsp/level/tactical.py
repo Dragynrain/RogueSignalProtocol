@@ -707,28 +707,37 @@ class TacticalGenerator:
         """
         Narrow a corridor at the given position by adding walls on sides.
 
-        Creates a bottleneck effect by reducing corridor width.
+        Creates a bottleneck by walling the corridor's outer lanes at this spot. The
+        corridor runs along the axis with the longer stretch of corridor tiles. A side
+        tile is walled only when there is wall behind it, so the tile itself stays open
+        and openings off the corridor (doorways, side corridors) are kept.
 
         Args:
             position: Position (x, y) to narrow
         """
         x, y = position
 
-        has_horizontal_flow = (x - 1, y) in self.corridor_tiles or (x + 1, y) in self.corridor_tiles
-        has_vertical_flow = (x, y - 1) in self.corridor_tiles or (x, y + 1) in self.corridor_tiles
+        def run_length(dx: int, dy: int) -> int:
+            length = 0
+            while (x + dx * (length + 1), y + dy * (length + 1)) in self.corridor_tiles:
+                length += 1
+            return length
 
-        if has_horizontal_flow and not has_vertical_flow:
-            if (x, y + 1) not in self.game_map.walls and (x, y + 1) in self.corridor_tiles:
-                self.game_map.walls.add((x, y + 1))
-                self.corridor_tiles.discard((x, y + 1))
-            if (x, y - 1) not in self.game_map.walls and (x, y - 1) in self.corridor_tiles:
-                self.game_map.walls.add((x, y - 1))
-                self.corridor_tiles.discard((x, y - 1))
+        horizontal = run_length(-1, 0) + run_length(1, 0)
+        vertical = run_length(0, -1) + run_length(0, 1)
 
-        elif has_vertical_flow and not has_horizontal_flow:
-            if (x + 1, y) not in self.game_map.walls and (x + 1, y) in self.corridor_tiles:
-                self.game_map.walls.add((x + 1, y))
-                self.corridor_tiles.discard((x + 1, y))
-            if (x - 1, y) not in self.game_map.walls and (x - 1, y) in self.corridor_tiles:
-                self.game_map.walls.add((x - 1, y))
-                self.corridor_tiles.discard((x - 1, y))
+        if horizontal > vertical:
+            sides = [((x, y - 1), (x, y - 2)), ((x, y + 1), (x, y + 2))]
+        elif vertical > horizontal:
+            sides = [((x - 1, y), (x - 2, y)), ((x + 1, y), (x + 2, y))]
+        else:
+            return  # Junction or isolated tile: no clear direction to narrow
+
+        for side, behind in sides:
+            if (
+                side in self.corridor_tiles
+                and side not in self.game_map.walls
+                and behind in self.game_map.walls
+            ):
+                self.game_map.walls.add(side)
+                self.corridor_tiles.discard(side)

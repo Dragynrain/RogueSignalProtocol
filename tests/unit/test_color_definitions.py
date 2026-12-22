@@ -49,6 +49,7 @@ def find_color_references():
         "get_ui_color": r'ColorManager\.get_ui_color\(["\'](\w+)["\']\)',
         "get_tint_color": r'ColorManager\.get_tint_color\(["\'](\w+)["\']\)',
         "get_terrain_variant_color": r'ColorManager\.get_terrain_variant_color\(["\'](\w+)["\']\)',
+        "get_targeting_color": r'ColorManager\.get_targeting_color\(["\'](\w+)["\']\)',
     }
 
     method_to_category = {
@@ -58,17 +59,11 @@ def find_color_references():
         "get_ui_color": "ui",
         "get_tint_color": "graphics_tint",
         "get_terrain_variant_color": "terrain_variants",
+        "get_targeting_color": "targeting",
     }
 
-    for py_file in Path(".").rglob("*.py"):
-        # Skip virtual environments and test files
-        if "venv" in str(py_file) or ".venv" in str(py_file):
-            continue
-
-        try:
-            content = py_file.read_text(encoding="utf-8")
-        except Exception:
-            continue
+    for py_file in Path("src").rglob("*.py"):
+        content = py_file.read_text(encoding="utf-8")
 
         # Remove comments to avoid false positives
         content_no_comments = re.sub(r"#.*$", "", content, flags=re.MULTILINE)
@@ -103,6 +98,9 @@ def test_all_referenced_colors_are_defined():
     """
     defined = load_defined_colors()
     referenced = find_color_references()
+    # Guard against the scan silently finding nothing (renamed API, wrong folder)
+    assert sum(len(keys) for keys in referenced.values()) >= 20, referenced
+    assert {"enemies", "terrain_variants", "targeting"} <= set(referenced)
 
     missing_colors = []
 

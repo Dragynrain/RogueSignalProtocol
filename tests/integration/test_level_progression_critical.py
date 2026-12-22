@@ -18,6 +18,9 @@ from rsp.core.config import GameConfig, GameSettings
 from rsp.core.engine import GameEngine
 from rsp.entities.base import EnemyState, Position
 
+# Centre of the fixed spawn room (2, 2, 8, 8) where every new level places the player
+SPAWN_CENTER = (6, 6)
+
 
 class TestLevelProgressionCritical:
     """Test critical level progression functionality."""
@@ -29,40 +32,41 @@ class TestLevelProgressionCritical:
         assert basic_game_engine.level == 1
         assert not basic_game_engine.game_over
 
-        # Store initial game state
-        initial_turn = basic_game_engine.turn
-        initial_player_stats = {
-            "cpu": basic_game_engine.player.cpu,
-            "trace level": basic_game_engine.player.trace_level,
-            "x": basic_game_engine.player.x,
-            "y": basic_game_engine.player.y,
-        }
+        engine = basic_game_engine
 
-        # Trigger level progression
-        basic_game_engine.next_level()
+        # Snapshot level 1 so we can prove level 2 is a new level, not the old one
+        initial_turn = engine.turn
+        initial_cpu = engine.player.cpu
+        old_walls = set(engine.game_map.walls)
+        old_gateway = (engine.game_map.gateway.x, engine.game_map.gateway.y)
+        # Keep the old enemy objects alive so their ids cannot be reused
+        old_enemies = list(engine.enemies)
+        old_enemy_ids = {id(e) for e in old_enemies}
+        old_player_pos = (engine.player.x, engine.player.y)
+        assert old_player_pos != SPAWN_CENTER, "fixture must not start at the spawn point"
 
-        # Verify level progression
-        assert basic_game_engine.level == 2
-        assert not basic_game_engine.game_over  # Should not end game yet
+        engine.next_level()
 
-        # Verify map was regenerated
-        assert basic_game_engine.game_map is not None
-        assert basic_game_engine.game_map.width > 0
-        assert basic_game_engine.game_map.height > 0
+        assert engine.level == 2
+        assert not engine.game_over
 
-        # Verify player stats preserved (except position which changes)
-        assert basic_game_engine.player.cpu == initial_player_stats["cpu"]
-        assert basic_game_engine.player.trace_level == initial_player_stats["trace level"]
+        # New map: different walls and a moved gateway
+        assert set(engine.game_map.walls) != old_walls, "level 2 reused the level 1 walls"
+        new_gateway = (engine.game_map.gateway.x, engine.game_map.gateway.y)
+        assert new_gateway != old_gateway, "level 2 reused the level 1 gateway"
 
-        # Verify player position is valid (may or may not change between levels)
-        assert 0 <= basic_game_engine.player.x < GameConfig.MAP_WIDTH
-        assert 0 <= basic_game_engine.player.y < GameConfig.MAP_HEIGHT
+        # Player placed at the spawn room centre, on a floor tile
+        assert (engine.player.x, engine.player.y) == SPAWN_CENTER
+        assert SPAWN_CENTER not in engine.game_map.walls
 
-        # Verify turn counter continues
-        assert basic_game_engine.turn >= initial_turn
+        # Fresh enemies, scaled to the level 2 network config
+        assert {id(e) for e in engine.enemies}.isdisjoint(old_enemy_ids)
+        assert len(engine.enemies) == GameConfig.NETWORK_CONFIGS()[2]["enemies"]
 
-        # Verify new enemies were spawned
-        assert len(basic_game_engine.enemies) > 0
+        # CPU carries over; trace resets for the new network; turns keep counting
+        assert engine.player.cpu == initial_cpu
+        assert engine.player.trace_level == 0
+        assert engine.turn >= initial_turn
 
         # Verify level 2 music was triggered
         basic_game_engine.sound_manager.play_music.assert_called()
@@ -75,27 +79,25 @@ class TestLevelProgressionCritical:
 
     def test_level_2_to_3_progression_with_increased_difficulty(self, basic_game_engine):
         """Test level 2 to 3 progression with difficulty scaling."""
-        # Start at level 2 for this test
-        basic_game_engine.next_level()  # Go to level 2
-        assert basic_game_engine.level == 2
+        configs = GameConfig.NETWORK_CONFIGS()
+        # The difficulty curve this test relies on: each level has more enemies
+        assert configs[1]["enemies"] < configs[2]["enemies"] < configs[3]["enemies"]
 
-        # Get level 2 network config for comparison
-        level_2_config = basic_game_engine.game_state.get_current_network_config()
-
-        # Progress to level 3
+        # Count the enemies actually placed on each level, not the config values
+        placed = {1: len(basic_game_engine.enemies)}
         basic_game_engine.next_level()
-
-        # Verify progression
+        assert basic_game_engine.level == 2
+        placed[2] = len(basic_game_engine.enemies)
+        basic_game_engine.next_level()
         assert basic_game_engine.level == 3
         assert not basic_game_engine.game_over
+        placed[3] = len(basic_game_engine.enemies)
 
-        # Get level 3 network config
-        level_3_config = basic_game_engine.game_state.get_current_network_config()
-
-        # Verify difficulty scaling
-        assert (
-            level_3_config["enemies"] >= level_2_config["enemies"]
-        ), "Level 3 should have same or more enemies"
+        for level in (1, 2, 3):
+            assert placed[level] == configs[level]["enemies"], (
+                f"level {level}: placed {placed[level]} enemies, "
+                f"config says {configs[level]['enemies']}"
+            )
 
         # Verify level 3 music
         basic_game_engine.sound_manager.play_music.assert_called()
@@ -180,29 +182,6 @@ class TestLevelProgressionCritical:
         # Restore original method
         basic_game_engine.level_generator.generate_level = original_generate
 
-    def test_network_configuration_scaling_across_levels(self, basic_game_engine):
-        """Test that network configuration scales appropriately across levels."""
-
-        # Test each level's configuration
-        level_configs = {}
-
-        for level in [1, 2, 3]:
-            basic_game_engine.level = level
-            config = basic_game_engine.game_state.get_current_network_config()
-            level_configs[level] = config
-
-            # Verify config has required keys
-            assert "enemies" in config
-            assert "background_trace" in config
-            assert isinstance(config["enemies"], (int, float))
-            assert isinstance(config["background_trace"], (int, float))
-
-        # Verify progression - later levels should have same or higher difficulty
-        assert level_configs[2]["enemies"] >= level_configs[1]["enemies"]
-        assert level_configs[3]["enemies"] >= level_configs[2]["enemies"]
-        assert level_configs[2]["background_trace"] >= level_configs[1]["background_trace"]
-        assert level_configs[3]["background_trace"] >= level_configs[2]["background_trace"]
-
     def test_save_system_integration_during_level_progression(self, basic_game_engine):
         """Test save system works correctly during level progression."""
 
@@ -266,38 +245,6 @@ class TestLevelProgressionCritical:
                 GameConfig.MAP_HEIGHT - 1,
             ) in basic_game_engine.game_map.walls  # Bottom-right corner
 
-    def test_complete_level_progression_workflow_1_to_victory(self, basic_game_engine):
-        """Test complete workflow from level 1 to victory."""
-
-        # Track progression
-        progression_log = []
-
-        # Progress through all levels
-        for expected_level in [2, 3, 4]:  # 4 means victory
-            initial_level = basic_game_engine.level
-            progression_log.append(f"Starting level {initial_level}")
-
-            basic_game_engine.next_level()
-
-            progression_log.append(f"Progressed to level {basic_game_engine.level}")
-
-            if expected_level <= 3:
-                # Still in game
-                assert basic_game_engine.level == expected_level
-                assert not basic_game_engine.game_over
-                assert len(basic_game_engine.enemies) > 0  # Should have enemies
-            else:
-                # Victory condition
-                assert basic_game_engine.level == 4
-                assert basic_game_engine.game_over
-
-        # Verify complete progression occurred
-        assert len(progression_log) == 6  # 3 pairs of start/progress messages
-
-        # Verify final victory state
-        assert basic_game_engine.game_over
-        assert basic_game_engine.level == 4
-
 
 class TestLevelGenerationCritical:
     """Test critical level generation functionality."""
@@ -327,16 +274,12 @@ class TestLevelGenerationCritical:
         engine2.level = 1
         engine2.next_level()
 
-        # Compare map dimensions (should be identical)
-        assert engine1.game_map.width == engine2.game_map.width
-        assert engine1.game_map.height == engine2.game_map.height
-
-        # Compare some map features (allowing for minor variations in procedural elements)
-        wall_count_1 = len(engine1.game_map.walls)
-        wall_count_2 = len(engine2.game_map.walls)
-
-        # Wall counts should be very similar (allowing for minor procedural variation)
-        assert abs(wall_count_1 - wall_count_2) <= 5
+        # Same dungeon seed must give the same level 2, exactly
+        assert len(engine1.game_map.walls) > 0
+        assert engine1.game_map.walls == engine2.game_map.walls
+        assert sorted((e.x, e.y) for e in engine1.enemies) == sorted(
+            (e.x, e.y) for e in engine2.enemies
+        )
 
     def test_player_spawning_in_valid_location(self, basic_game_engine):
         """Test that player spawns in a valid location on new levels."""

@@ -18,7 +18,6 @@ These tests verify state management integrates correctly with:
 """
 
 import copy
-from unittest.mock import Mock
 
 import pytest
 
@@ -39,86 +38,24 @@ class TestGameSessionLifecycle:
         assert engine.player.cpu > 0, "Player should have CPU"
         assert len(engine.enemies) > 0, "Enemies should be spawned"
 
-    def test_game_state_consistency_after_player_action(self, basic_game_engine):
-        """Test game state remains consistent after player actions."""
-        engine = basic_game_engine
-
-        # Record initial state
-        initial_state = {
-            "level": engine.level,
-            "turn": engine.turn,
-            "player_cpu": engine.player.cpu,
-            "enemy_count": len(engine.enemies),
-        }
-
-        # Perform player movement
-        engine.move_player(1, 0)
-
-        # Verify state consistency
-        assert engine.level == initial_state["level"], "Level should not change from movement"
-        assert engine.turn >= initial_state["turn"], "Turn should advance or stay same"
-        assert engine.player.cpu > 0, "Player should still have CPU"
-        assert isinstance(engine.enemies, list), "Enemies should be a list"
-
-    def test_multiple_consecutive_turns_maintain_state(self, basic_game_engine):
-        """Test state remains consistent across multiple consecutive turns."""
-        engine = basic_game_engine
-
-        # Process 20 consecutive turns
-        for turn_num in range(20):
-            engine.process_turn()
-
-            # Verify state validity after each turn
-            assert engine.turn > 0, "Turn should be positive"
-            assert engine.level >= 1, "Level should be at least 1"
-            assert engine.player.cpu >= 0, "CPU should be non-negative"
-            assert engine.player.heat >= 0, "Heat should be non-negative"
-            assert engine.player.trace_level >= 0, "Trace should be non-negative"
-
-            # If game over, break
-            if engine.game_over:
-                assert engine.player.cpu <= 0, "Game over should mean CPU depleted"
-                break
-
 
 class TestAutoSaveTriggers:
     """Test auto-save triggers and timing."""
 
-    def test_auto_save_method_exists(self, basic_game_engine):
-        """Test that auto-save method exists and is callable."""
-        engine = basic_game_engine
-
-        # Verify auto-save exists
-        assert hasattr(engine, "auto_save"), "Engine should have auto_save method"
-        assert callable(engine.auto_save), "auto_save should be callable"
-
     def test_auto_save_after_level_progression(self, basic_game_engine):
-        """Test auto-save is triggered after level progression."""
+        """Progressing a level writes a save holding the new level."""
+        import json
+
+        from rsp.systems.save import SaveGameManager
+
         engine = basic_game_engine
+        SaveGameManager.delete_save()  # the data dir is shared by tests in this worker
 
-        # Mock the auto-save method
-        engine.auto_save = Mock()
-
-        # Progress to next level
         engine.next_level()
 
-        # Verify auto-save was called
-        engine.auto_save.assert_called()
-
-    def test_game_state_persists_in_session_manager(self, basic_game_engine):
-        """Test game state is tracked by session manager."""
-        engine = basic_game_engine
-
-        # Verify session manager exists
-        assert hasattr(engine, "game_session"), "Engine should have game_session"
-
-        # Modify game state
-        engine.player.cpu = 75
-        engine.level = 2
-
-        # Verify session can access current state
-        assert hasattr(engine, "player"), "Session should track player"
-        assert hasattr(engine, "level"), "Session should track level"
+        assert SaveGameManager.save_exists()
+        with open(SaveGameManager._get_save_file_path(), encoding="utf-8") as f:
+            assert json.load(f)["level"] == 2
 
 
 class TestStateConsistency:
@@ -160,19 +97,6 @@ class TestStateConsistency:
         assert engine.level == initial_level + 1, "Level should increment"
         assert engine.game_map is not None, "New map should exist"
 
-    def test_enemy_state_consistent_with_game_engine(self, basic_game_engine):
-        """Test enemy state remains consistent with game engine."""
-        engine = basic_game_engine
-
-        # Verify enemies tracked
-        assert hasattr(engine, "enemies"), "Engine should track enemies"
-        initial_enemy_count = len(engine.enemies)
-
-        # Process turn (enemies act)
-        engine.process_turn()
-
-        # Verify enemies list is valid
-        assert isinstance(engine.enemies, list), "Enemies should remain a valid list"
         # Enemy count might decrease if player defeats enemies
 
     def test_trace_level_consistent_across_systems(self, basic_game_engine):
@@ -250,69 +174,37 @@ class TestMenuStateTransitions:
         # Verify look mode inactive
         assert not engine.look_mode, "Look mode should be inactive"
 
-    def test_dialogue_state_system(self, basic_game_engine):
-        """Test dialogue system state management."""
-        engine = basic_game_engine
-
-        # Verify dialogue system exists
-        assert hasattr(engine, "dialogue_state"), "Engine should have dialogue_state"
-
-        # Verify dialogue state methods exist
-        assert hasattr(engine.dialogue_state, "is_active"), "Should have is_active method"
-        assert hasattr(engine.dialogue_state, "get_active"), "Should have get_active method"
-        assert hasattr(engine.dialogue_state, "close"), "Should have close method"
-
-        # Dialogue system is functional
-        # Note: May have initial dialogue active (tutorial, gateway, etc)
-        initial_state = engine.dialogue_state.is_active()
-        assert isinstance(initial_state, bool), "is_active should return boolean"
-
 
 class TestStateRecoveryAndErrors:
     """Test state recovery from error conditions."""
 
-    def test_invalid_player_position_handled_gracefully(self, basic_game_engine):
-        """Test that invalid player position is handled gracefully."""
+    def test_excessive_heat_deals_overheat_damage_and_caps_heat(self, basic_game_engine):
+        """Heat over max costs 1 CPU per point over, and heat is capped at max."""
         engine = basic_game_engine
+        player = engine.player
+        player.cpu = player.max_cpu
+        player.heat = 0
 
-        # Try to set invalid position
-        invalid_x = -10
-        invalid_y = -10
+        did_overheat = player.apply_overheat_damage(
+            player.max_heat + 10, engine.sound_manager, engine.message_log, engine.death_handler
+        )
 
-        # System should either reject or clamp position
-        # Either the game handles invalid position gracefully or rejects it
-        # Both are acceptable behaviors - we just verify no unhandled crash
-        engine.player.x = invalid_x
-        engine.player.y = invalid_y
-        try:
-            engine.process_turn()
-        except (ValueError, IndexError):
-            pass  # Rejection is acceptable
+        assert did_overheat is True
+        assert player.cpu == player.max_cpu - 10
+        assert player.heat == player.max_heat
 
-    def test_negative_cpu_state_detectable(self, basic_game_engine):
-        """Test that negative CPU state is detectable."""
+    def test_heat_within_limit_deals_no_damage(self, basic_game_engine):
         engine = basic_game_engine
+        player = engine.player
+        player.cpu = player.max_cpu
 
-        # Set negative CPU
-        engine.player.cpu = -10
+        did_overheat = player.apply_overheat_damage(
+            player.max_heat, engine.sound_manager, engine.message_log, engine.death_handler
+        )
 
-        # Verify negative CPU is detectable
-        assert engine.player.cpu < 0, "Negative CPU should be detectable"
-        assert engine.player.cpu <= 0, "System should recognize depleted state"
-
-    def test_excessive_heat_handled_correctly(self, basic_game_engine):
-        """Test that heat exceeding maximum is handled correctly."""
-        engine = basic_game_engine
-
-        # Set heat way above maximum
-        engine.player.heat = engine.player.max_heat + 50
-
-        # Process turn
-        engine.process_turn()
-
-        # Heat should be capped or damage applied
-        # System should handle gracefully without crashing
-        assert engine.player.cpu >= 0 or engine.game_over, "Excessive heat should be handled"
+        assert did_overheat is False
+        assert player.cpu == player.max_cpu
+        assert player.heat == player.max_heat
 
     def test_state_consistency_after_enemy_defeat(self, basic_game_engine):
         """Test state remains consistent after defeating all enemies."""

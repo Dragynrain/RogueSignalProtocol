@@ -137,9 +137,14 @@ class PathfindingHelper:
         for goal in goals:
             pathfinder.add_root((goal.y, goal.x))  # TCOD uses (y, x)
 
-        # Return the distance map
-        # pathfinder.distance is a 2D array with distances from roots
-        return pathfinder.distance
+        # The distance array is only filled in once the pathfinder is resolved;
+        # before that every cell holds the dtype maximum ("unreachable").
+        pathfinder.resolve()
+        distance = pathfinder.distance
+        unreachable = distance == np.iinfo(distance.dtype).max
+        dijkstra = distance.astype(float)
+        dijkstra[unreachable] = np.inf
+        return dijkstra
 
     @staticmethod
     def get_flee_move(

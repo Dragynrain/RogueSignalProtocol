@@ -10,8 +10,8 @@ Test primitives before building complexity. Do not add trace management until mo
 
 - `GameTestAgent(seed=None, level=1, ascension_level=0)` - headless `GameEngine(headless=True, load_save=False)`, intro dialogue dismissed
 - Properties: `player`, `game_map`, `enemies`, `message_log`, `turn`, `engine`
-- Actions: `move_player(dx, dy) -> bool` (True for moves and bump attacks), `move_to(x, y, max_steps=100) -> bool`, `wait(turns=1)`
-- Queries: `get_state()`, `get_enemy_at(x, y)`, `is_visible(x, y)`, `is_explored(x, y)`, `get_messages()`, `get_exploit_targets(name)`, `get_position_by_offset(dx, dy)`
+- Actions: `move_player(dx, dy) -> bool` (True for moves and bump attacks), `step_toward(x, y) -> bool` (one pathfinding step, True if it moved or bump-attacked), `move_to(x, y, max_steps=100) -> bool` (True only if the player ends on (x, y)), `wait(turns=1)`
+- Queries: `get_state()`, `get_enemy_at(x, y)`, `is_visible(x, y)`, `is_explored(x, y)`, `get_messages()`, `get_position_by_offset(dx, dy)`
 - Setup and checks: `spawn_enemy(enemy_type, x, y)`, `clear_messages()`, `assert_no_errors()`, `assert_alive()`, `print_state()`
 
 Enemy types come from `game_content.json` `enemies`: `scanner`, `patrol`, `bot`, `firewall`, `hunter`, `virus`, `inhibitor`, `admin`.
@@ -38,7 +38,7 @@ Helpers such as `count_adjacent_enemies()`, `find_nearest_enemy()`, `find_neares
 ## Common mistakes
 
 - **Duplicate condition checks.** Check retreat or victory conditions in one place (the caller), not in both the action function and the main loop.
-- **Ignoring return values.** Use `moved = self.move_to(x, y, max_steps=1)` instead of re-computing movement from positions.
+- **Ignoring return values.** Use `moved = self.step_toward(x, y)` instead of re-computing movement from positions.
 - **Asserting "survived".** `player.cpu > 0` is also true after a timeout. Assert on the returned status.
 
 ## Debug checklist
@@ -77,7 +77,7 @@ class MinimalCombatAgent(GameTestAgent):
             target = self.nearest_enemy()
             if max(abs(target[0] - self.player.x), abs(target[1] - self.player.y)) == 1:
                 self.combat_turns += 1
-            self.move_to(*target, max_steps=1)
+            self.step_toward(*target)
         return {"status": "timeout"}
 ```
 

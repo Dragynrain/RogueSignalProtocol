@@ -85,20 +85,6 @@ class TestBasicMenuNavigation:
 class TestMenuStackBehavior:
     """Test menu stack management (nested menus)."""
 
-    def test_only_one_menu_open_at_time(self, basic_game_engine):
-        """Test that menus are mutually exclusive."""
-        engine = basic_game_engine
-
-        # Set multiple menus to open
-        engine.show_inventory = True
-        engine.show_help = True
-        engine.show_lore_viewer = True
-
-        # All three menu flags should be True (we set them above)
-        assert engine.show_inventory is True
-        assert engine.show_help is True
-        assert engine.show_lore_viewer is True
-
     def test_escape_closes_active_menu(self, basic_game_engine):
         """Test Escape closes whichever menu is currently active."""
         engine = basic_game_engine
@@ -121,37 +107,6 @@ class TestMenuStackBehavior:
         # Another Escape doesn't crash (no menus open) - verify no menus reopened
         handler.handle_keydown(key_esc)
         assert not engine.show_inventory
-
-
-class TestMenuGameStateIsolation:
-    """Test that menus don't interfere with game state."""
-
-    def test_menu_state_flags_independent(self, basic_game_engine):
-        """Test menu state flags are independent of gameplay."""
-        engine = basic_game_engine
-
-        # Set menu flags
-        engine.show_inventory = True
-        engine.show_help = False
-        engine.show_lore_viewer = True
-
-        # Game state should remain intact
-        assert engine.player is not None
-        assert engine.game_map is not None
-        assert engine.turn >= 0
-
-    def test_game_turn_not_advanced_by_menu_flag(self, basic_game_engine):
-        """Test setting menu flags doesn't advance game turn."""
-        engine = basic_game_engine
-
-        initial_turn = engine.turn
-
-        # Set menu flags
-        engine.show_inventory = True
-        engine.show_help = True
-
-        # Turn should not have advanced
-        assert engine.turn == initial_turn
 
 
 class TestMenuEscapeHandling:
@@ -181,6 +136,7 @@ class TestMenuEscapeHandling:
     def test_multiple_escapes_close_all_menus(self, basic_game_engine):
         """Test multiple Escape presses close all menus."""
         engine = basic_game_engine
+        engine.dialogue_state.close()  # the intro dialogue would swallow every key
         handler = InputHandler(engine, None)
 
         # Open inventory
@@ -188,6 +144,7 @@ class TestMenuEscapeHandling:
             scancode=0, sym=tcod.event.KeySym.I, mod=tcod.event.Modifier.NONE, repeat=False
         )
         handler.handle_keydown(key_i)
+        assert engine.show_inventory, "I should open the inventory"
 
         # Press Escape multiple times
         key_esc = tcod.event.KeyDown(

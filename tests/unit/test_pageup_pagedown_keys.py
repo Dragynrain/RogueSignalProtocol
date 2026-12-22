@@ -59,16 +59,6 @@ class TestPageUpDownKeyboardMappings:
 
         assert action == InputAction.MOVE_SOUTHWEST, "End should map to MOVE_SOUTHWEST"
 
-    def test_laptop_diagonal_cluster_complete(self):
-        """All four laptop diagonal keys form a complete movement cluster."""
-        mapper = InputMapper()
-
-        # Verify the complete laptop diagonal cluster
-        assert mapper.get_action_for_key(tcod.event.KeySym.HOME) == InputAction.MOVE_NORTHWEST
-        assert mapper.get_action_for_key(tcod.event.KeySym.PAGEUP) == InputAction.MOVE_NORTHEAST
-        assert mapper.get_action_for_key(tcod.event.KeySym.END) == InputAction.MOVE_SOUTHWEST
-        assert mapper.get_action_for_key(tcod.event.KeySym.PAGEDOWN) == InputAction.MOVE_SOUTHEAST
-
     def test_context_does_not_change_keyboard_mapping(self):
         """Keyboard mappings are global - context doesn't change PageUp/PageDown behavior.
 

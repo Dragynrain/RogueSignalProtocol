@@ -82,9 +82,9 @@ class TestDeathHandlerExceptionResilience:
         )
         engine.dialogue_state.show(dialogue)
 
-        # Mock close to fail
-        original_close = engine.dialogue_state.close
-        engine.dialogue_state.close = Mock(side_effect=Exception("Dialogue close failure"))
+        # The death handler closes dialogues with close_and_clear_queue(); make it fail
+        failing_close = Mock(side_effect=RuntimeError("Dialogue close failure"))
+        engine.dialogue_state.close_and_clear_queue = failing_close
 
         # Kill player
         engine.player.cpu = 0
@@ -92,35 +92,12 @@ class TestDeathHandlerExceptionResilience:
         # Trigger death check
         result = engine.death_handler.check_death("overheat")
 
-        # Death should still be handled
+        # The failing close was really reached, and death still completed
+        assert failing_close.called, "Death should try to close the active dialogue"
         assert result is True, "check_death should return True"
         assert engine.game_over is True, "game_over should be set"
         assert engine.death_handler.is_handled is True, "Death should be marked as handled"
-
-        # Restore
-        engine.dialogue_state.close = original_close
-
-    def test_death_handler_idempotent_after_exception(self, basic_game_engine):
-        """Test that repeated check_death calls after exception still return True."""
-        engine = basic_game_engine
-
-        # Mock sound to fail
-        engine.sound_manager.play_sound = Mock(side_effect=Exception("Sound failure"))
-
-        # Kill player
-        engine.player.cpu = 0
-
-        # First call
-        result1 = engine.death_handler.check_death("combat")
-
-        # Second call - should still return True without reprocessing
-        result2 = engine.death_handler.check_death("virus")
-        result3 = engine.death_handler.check_death("overheat")
-
-        assert result1 is True
-        assert result2 is True
-        assert result3 is True
-        assert engine.death_handler.is_handled is True
+        assert engine.pending_death_dialogue is True, "Death dialogue should still be queued"
 
     def test_death_event_captured_before_exceptions(self, basic_game_engine):
         """Test that death event is captured even if later steps fail."""
@@ -149,50 +126,6 @@ class TestDeathHandlerExceptionResilience:
         assert event.final_trace == 75.0
         assert event.level == 2
         assert event.turn == 100
-
-
-class TestDeathCauseTracking:
-    """Test that death causes are correctly tracked at their source."""
-
-    def test_virus_death_cause_tracked(self, basic_game_engine):
-        """Test virus death is tracked with correct cause."""
-        engine = basic_game_engine
-
-        # Set virus effect
-        engine.player.temporary_effects["virus_turns"] = 5
-        engine.player.cpu = 1  # Just enough to die from virus damage
-
-        # Kill via virus damage simulation
-        engine.player.cpu = 0
-
-        engine.death_handler.check_death("virus")
-
-        event = engine.death_handler.death_event
-        assert event.cause == "virus"
-
-    def test_overheat_death_cause_tracked(self, basic_game_engine):
-        """Test overheat death is tracked with correct cause."""
-        engine = basic_game_engine
-
-        engine.player.cpu = 0
-
-        engine.death_handler.check_death("overheat", source="Buffer Overflow")
-
-        event = engine.death_handler.death_event
-        assert event.cause == "overheat"
-        assert event.source == "Buffer Overflow"
-
-    def test_self_damage_death_cause_tracked(self, basic_game_engine):
-        """Test self-damage death is tracked with correct cause."""
-        engine = basic_game_engine
-
-        engine.player.cpu = 0
-
-        engine.death_handler.check_death("self_damage", source="System Crash")
-
-        event = engine.death_handler.death_event
-        assert event.cause == "self_damage"
-        assert event.source == "System Crash"
 
 
 class TestVictoryFlow:
@@ -231,27 +164,6 @@ class TestVictoryFlow:
 
         # Save should be deleted
         assert not SaveGameManager.save_exists(), "Save should be deleted on victory"
-
-    def test_victory_tracks_newly_unlocked_ascension(self, basic_game_engine):
-        """Test that victory sets the newly_unlocked_ascension flag."""
-        engine = basic_game_engine
-
-        # Set current ascension to 0 (default)
-        engine.ascension_level = 0
-
-        # Set up for victory
-        engine.level = 3
-        engine.game_over = False
-
-        # Trigger victory
-        engine.game_session.level_coordinator.progress_to_next_level()
-
-        # Victory should set flag indicating game was won
-        assert engine.game_over is True, "game_over should be set on victory"
-        assert engine.game_state.show_victory_screen is True, "Victory screen should show"
-        # The newly_unlocked_ascension value depends on settings state,
-        # but the victory flow should complete successfully
-        assert engine.level == 4, "Level should be 4 after victory"
 
     def test_level_progression_before_three_does_not_trigger_victory(self, basic_game_engine):
         """Test that completing levels 1 or 2 does not trigger victory."""
@@ -320,30 +232,7 @@ class TestFragmentPickupFlow:
             len(engine.story_fragment_manager.discovered_fragments) > initial_discovered
         ), "Fragment should be added to discovered list"
         assert next_index in engine.story_fragment_manager.discovered_fragments
-
-    def test_fragment_removed_from_map_after_pickup(self, basic_game_engine):
-        """Test that fragment is removed from map after pickup."""
-        engine = basic_game_engine
-
-        from rsp.combat.inventory import StoryFragment
-
-        # Clear discovered fragments to ensure we have an undiscovered one
-        engine.story_fragment_manager.discovered_fragments = []
-
-        next_index = engine.story_fragment_manager.get_next_undiscovered_fragment()
-        assert next_index is not None, "Should have undiscovered fragment after clearing"
-
-        player_pos = (engine.player.x, engine.player.y)
-        fragment = StoryFragment(next_index)
-        engine.game_map.story_fragments[player_pos] = fragment
-
-        # Process pickup
-        engine.game_session.turn_manager._process_special_tiles()
-
-        # Fragment should be removed from map
-        assert (
-            player_pos not in engine.game_map.story_fragments
-        ), "Fragment should be removed from map after pickup"
+        assert player_pos not in engine.game_map.story_fragments, "Fragment should be removed from map"
 
     def test_fragment_discovery_persists_to_progress_file(self, basic_game_engine):
         """Test that discovered fragments are saved to progress file."""
@@ -421,6 +310,10 @@ class TestSaveDeleteOnDeath:
         """Test that auto_save is blocked after game_over is set."""
         engine = basic_game_engine
 
+        # The saves folder is shared per worker: start from a known empty state
+        SaveGameManager.delete_save()
+        assert not SaveGameManager.save_exists()
+
         # Kill player
         engine.player.cpu = 0
         engine.death_handler.check_death("combat")
@@ -447,6 +340,48 @@ class TestDeathDialogueQueuing:
         engine.death_handler.check_death("combat")
 
         assert engine.pending_death_dialogue is True, "Death should queue pending dialogue"
+
+    def test_pending_death_dialogue_shown_on_next_render(self, basic_game_engine):
+        """The next render frame turns the pending flag into the PURGED dialogue."""
+        import tcod.console
+
+        from rsp.rendering.core import GameRenderer
+
+        engine = basic_game_engine
+        engine.dialogue_state.close_and_clear_queue()
+        engine.player.cpu = 0
+        engine.death_handler.check_death("combat", "Scanner")
+        assert not engine.dialogue_state.is_active()
+
+        renderer = GameRenderer(settings=engine.settings)
+        renderer._render_dialogue_and_popups(tcod.console.Console(80, 50), engine)
+
+        assert engine.pending_death_dialogue is False
+        assert engine.dialogue_state.is_active()
+        assert "PURGED" in engine.dialogue_state.get_active().title
+
+    def test_keypress_after_death_returns_to_menu(self, basic_game_engine):
+        """While the death dialogue is pending, keys wait; once it is gone, any key exits."""
+        import tcod.event
+
+        engine = basic_game_engine
+        engine.dialogue_state.close_and_clear_queue()
+        engine.player.cpu = 0
+        engine.death_handler.check_death("combat")
+
+        key = tcod.event.KeyDown(
+            scancode=tcod.event.Scancode.D, sym=tcod.event.KeySym.D, mod=tcod.event.Modifier.NONE
+        )
+        pos = (engine.player.x, engine.player.y)
+
+        # Dialogue not shown yet: keep playing (True) but do not act on the key
+        assert engine.input_handler.handle_keydown(key) is True
+        assert (engine.player.x, engine.player.y) == pos
+
+        # Dialogue dismissed: any key leaves the game (False = back to main menu)
+        engine.pending_death_dialogue = False
+        assert engine.input_handler.handle_keydown(key) is False
+        assert (engine.player.x, engine.player.y) == pos
 
     def test_death_with_active_dialogue_forces_close(self, basic_game_engine):
         """Test that death attempts to close any active dialogue."""

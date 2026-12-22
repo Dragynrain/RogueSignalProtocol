@@ -10,7 +10,6 @@ import pytest
 
 from rsp.systems.achievements import (
     ALL_ACHIEVEMENTS,
-    TOTAL_EXPLOITS,
     AchievementChecker,
     AchievementManager,
 )
@@ -42,69 +41,9 @@ def sample_lifetime():
 # ============================================================================
 
 
-def test_first_blood_achievement(clean_achievement_state, sample_session):
-    """Test first_blood achievement unlocks on first kill."""
-    sample_session.enemies_killed["virus"] = 1
-
-    unlocked = AchievementChecker.check_session_achievements(sample_session, set())
-    assert "first_blood" in unlocked
-
-
-def test_massacre_achievement(clean_achievement_state, sample_session):
-    """Test massacre achievement unlocks with 20+ kills."""
-    sample_session.enemies_killed["virus"] = 15
-    sample_session.enemies_killed["scanner"] = 5
-    sample_session.enemies_killed["admin"] = 2
-
-    unlocked = AchievementChecker.check_session_achievements(sample_session, set())
-    assert "massacre" in unlocked
-
-
-def test_overkill_achievement(clean_achievement_state, sample_session):
-    """Test overkill achievement unlocks with 100+ damage hit."""
-    sample_session.max_single_hit_damage = 150
-
-    unlocked = AchievementChecker.check_session_achievements(sample_session, set())
-    assert "overkill" in unlocked
-
-
-def test_crowd_control_achievement(clean_achievement_state, sample_session):
-    """Test crowd_control achievement unlocks with 5+ AOE hits."""
-    sample_session.aoe_multi_kills = Counter({5: 1, 3: 2})  # Hit 5 enemies once
-
-    unlocked = AchievementChecker.check_session_achievements(sample_session, set())
-    assert "crowd_control" in unlocked
-
-
-def test_efficient_killer_achievement(clean_achievement_state, sample_session):
-    """Test efficient_killer achievement with 1.5+ kills/turn average."""
-    sample_session.enemies_killed["virus"] = 10
-    sample_session.turns_with_kills = 5  # 10 kills / 5 turns = 2.0 avg (above 1.5)
-
-    unlocked = AchievementChecker.check_session_achievements(sample_session, set())
-    assert "efficient_killer" in unlocked
-
-
-def test_efficient_killer_not_unlocked_low_average(clean_achievement_state, sample_session):
-    """Test efficient_killer doesn't unlock with low kill average."""
-    sample_session.enemies_killed["virus"] = 5
-    sample_session.turns_with_kills = 10  # 0.5 avg (below 1.5 threshold)
-
-    unlocked = AchievementChecker.check_session_achievements(sample_session, set())
-    assert "efficient_killer" not in unlocked
-
-
 # ============================================================================
 # Stealth Achievements
 # ============================================================================
-
-
-def test_silent_assassin_achievement(clean_achievement_state, sample_session):
-    """Test silent_assassin achievement with 10+ stealth streak."""
-    sample_session.max_stealth_streak = 12
-
-    unlocked = AchievementChecker.check_session_achievements(sample_session, set())
-    assert "silent_assassin" in unlocked
 
 
 def test_ghost_protocol_achievement(clean_achievement_state, sample_session):
@@ -147,15 +86,6 @@ def test_invisible_victory_achievement(clean_achievement_state, sample_session):
 # ============================================================================
 
 
-def test_speedrunner_achievement(clean_achievement_state, sample_session):
-    """Test speedrunner achievement (win in <100 turns)."""
-    sample_session.victory = True
-    sample_session.turns_taken = 85
-
-    unlocked = AchievementChecker.check_session_achievements(sample_session, set())
-    assert "speedrunner" in unlocked
-
-
 def test_speedrunner_not_unlocked_defeat(clean_achievement_state, sample_session):
     """Test speedrunner doesn't unlock on defeat."""
     sample_session.victory = False
@@ -163,15 +93,6 @@ def test_speedrunner_not_unlocked_defeat(clean_achievement_state, sample_session
 
     unlocked = AchievementChecker.check_session_achievements(sample_session, set())
     assert "speedrunner" not in unlocked
-
-
-def test_heat_master_achievement(clean_achievement_state, sample_session):
-    """Test heat_master achievement (win with <50 heat)."""
-    sample_session.victory = True
-    sample_session.highest_heat_reached = 45
-
-    unlocked = AchievementChecker.check_session_achievements(sample_session, set())
-    assert "heat_master" in unlocked
 
 
 def test_resource_efficient_achievement(clean_achievement_state, sample_session):
@@ -262,82 +183,9 @@ def test_pacifist_unlocked_if_any_level_had_low_kills(clean_achievement_state, s
 # ============================================================================
 
 
-def test_master_hacker_achievement(clean_achievement_state, sample_session):
-    """Test master_hacker achievement (use all 12 exploits)."""
-    # Create 12 unique exploits
-    sample_session.unique_exploits_used_this_run = {f"exploit_{i}" for i in range(TOTAL_EXPLOITS)}
-
-    unlocked = AchievementChecker.check_session_achievements(sample_session, set())
-    assert "master_hacker" in unlocked
-
-
-def test_code_collector_achievement(clean_achievement_state, sample_session):
-    """Test code_collector achievement (use all 6 code hack colors)."""
-    # Code hacks are tracked by name (color), not by effect type
-    sample_session.unique_code_hacks_used_this_run = {
-        "Crimson Code",
-        "Azure Code",
-        "Emerald Code",
-        "Golden Code",
-        "Violet Code",
-        "Silver Code",
-    }
-
-    unlocked = AchievementChecker.check_session_achievements(sample_session, set())
-    assert "code_collector" in unlocked
-
-
-def test_enemy_database_achievement(clean_achievement_state, sample_session):
-    """Test enemy_database achievement (encounter all enemy types)."""
-    sample_session.unique_enemies_encountered = {"virus", "scanner", "firewall", "admin", "hunter"}
-
-    unlocked = AchievementChecker.check_session_achievements(sample_session, set())
-    assert "enemy_database" in unlocked
-
-
-def test_explorer_achievement(clean_achievement_state, sample_session):
-    """Test explorer achievement (discover 3+ special nodes)."""
-    sample_session.special_nodes_discovered = {"upgrade", "story", "gateway"}
-
-    unlocked = AchievementChecker.check_session_achievements(sample_session, set())
-    assert "explorer" in unlocked
-
-
-def test_survivor_achievement(clean_achievement_state, sample_session):
-    """Test survivor achievement (survive 500+ turns)."""
-    sample_session.turns_taken = 550
-
-    unlocked = AchievementChecker.check_session_achievements(sample_session, set())
-    assert "survivor" in unlocked
-
-
 # ============================================================================
 # Lifetime Achievements
 # ============================================================================
-
-
-def test_veteran_achievement(clean_achievement_state, sample_lifetime):
-    """Test veteran achievement (10 games played)."""
-    sample_lifetime.total_games = 12
-
-    unlocked = AchievementChecker.check_lifetime_achievements(sample_lifetime, set())
-    assert "veteran" in unlocked
-
-
-def test_persistent_achievement(clean_achievement_state, sample_lifetime):
-    """Test persistent achievement (5 victories)."""
-    sample_lifetime.total_victories = 7
-
-    unlocked = AchievementChecker.check_lifetime_achievements(sample_lifetime, set())
-    assert "persistent" in unlocked
-
-
-def test_legendary_achievement(clean_achievement_state, sample_lifetime):
-    """Test legendary achievement (20 victories)."""
-    sample_lifetime.total_victories = 25
-
-    unlocked = AchievementChecker.check_lifetime_achievements(sample_lifetime, set())
-    assert "legendary" in unlocked
 
 
 # ============================================================================
@@ -463,3 +311,146 @@ def test_achievement_info_retrieval(clean_achievement_state):
     assert first_blood.name == "First Blood"
     assert first_blood.icon == "[BLOOD]"
     assert first_blood.category == "combat"
+
+
+# ============================================================================
+# Threshold boundaries: each numeric achievement must NOT unlock one step short of
+# its threshold and MUST unlock exactly at it. Thresholds are written out here on
+# purpose (not read from the module constants) so lowering a constant fails a test.
+# ============================================================================
+
+
+def _set_kills(s, n):
+    s.enemies_killed = Counter({"bot": n})
+
+
+def _set_unique(attr):
+    def setter(s, n):
+        setattr(s, attr, {f"item_{i}" for i in range(n)})
+
+    return setter
+
+
+def _set_attr(attr):
+    def setter(s, n):
+        setattr(s, attr, n)
+
+    return setter
+
+
+def _set_aoe(s, n):
+    s.aoe_multi_kills = Counter({n: 1})
+
+
+def _set_efficient_turns(s, n):
+    # 2 kills per turn keeps the average above 1.5, so only the turn count matters
+    s.turns_with_kills = n
+    s.enemies_killed = Counter({"bot": 2 * n})
+
+
+def _victory_with(attr):
+    def setter(s, n):
+        s.victory = True
+        setattr(s, attr, n)
+
+    return setter
+
+
+# (achievement_id, setter, value that unlocks, value one step short)
+SESSION_AT_LEAST = [
+    ("first_blood", _set_kills, 1, 0),
+    ("kill_streak_5", _set_kills, 5, 4),
+    ("kill_streak_10", _set_kills, 10, 9),
+    ("massacre", _set_kills, 20, 19),
+    ("overkill", _set_attr("max_single_hit_damage"), 50, 49),
+    ("crowd_control", _set_aoe, 5, 4),
+    ("efficient_killer", _set_efficient_turns, 5, 4),
+    ("silent_assassin", _set_attr("max_stealth_streak"), 10, 9),
+    ("blind_spot_master", _set_attr("ambushes_from_blind_spots"), 5, 4),
+    ("heat_spike", _set_attr("highest_heat_reached"), 50, 49),
+    ("master_hacker", _set_unique("unique_exploits_used_this_run"), 10, 9),
+    ("code_collector", _set_unique("unique_code_hacks_used_this_run"), 6, 5),
+    ("enemy_database", _set_unique("unique_enemies_encountered"), 5, 4),
+    ("explorer", _set_unique("special_nodes_discovered"), 3, 2),
+    ("survivor", _set_attr("turns_taken"), 500, 499),
+    ("shadow_dancer", _set_attr("turns_in_blind_spots"), 100, 99),
+    ("sensor_sweep", _victory_with("ascension_level"), 5, 4),
+    ("firewall_breaker", _victory_with("ascension_level"), 10, 9),
+    ("silent_running", _victory_with("ascension_level"), 15, 14),
+    ("ascension_master", _victory_with("ascension_level"), 20, 19),
+]
+
+# Achievements that require staying UNDER a limit on a victory: (id, setter, unlocks, fails)
+SESSION_AT_MOST = [
+    ("speedrunner", _victory_with("turns_taken"), 99, 100),
+    ("heat_master", _victory_with("highest_heat_reached"), 49, 50),
+    ("cold_blooded", _victory_with("highest_heat_reached"), 25, 26),
+    ("close_call", _victory_with("final_cpu"), 5, 6),
+    ("no_trace", _victory_with("highest_trace_reached"), 49, 50),
+]
+
+LIFETIME_AT_LEAST = [
+    ("rookie", "total_games", 3, 2),
+    ("veteran", "total_games", 10, 9),
+    ("persistent", "total_victories", 5, 4),
+    ("legendary", "total_victories", 20, 19),
+]
+
+
+def _new_session():
+    return SessionMetrics(session_id="boundary", timestamp_start=1000.0)
+
+
+@pytest.mark.parametrize(
+    "achievement_id,setter,unlock_value,short_value",
+    SESSION_AT_LEAST + SESSION_AT_MOST,
+    ids=[c[0] for c in SESSION_AT_LEAST + SESSION_AT_MOST],
+)
+def test_session_achievement_threshold_boundary(
+    clean_achievement_state, achievement_id, setter, unlock_value, short_value
+):
+    unlocked_session = _new_session()
+    setter(unlocked_session, unlock_value)
+    assert achievement_id in AchievementChecker.check_session_achievements(unlocked_session, set())
+
+    short_session = _new_session()
+    setter(short_session, short_value)
+    assert achievement_id not in AchievementChecker.check_session_achievements(short_session, set())
+
+
+@pytest.mark.parametrize(
+    "achievement_id,attr,unlock_value,short_value",
+    LIFETIME_AT_LEAST,
+    ids=[c[0] for c in LIFETIME_AT_LEAST],
+)
+def test_lifetime_achievement_threshold_boundary(
+    clean_achievement_state, achievement_id, attr, unlock_value, short_value
+):
+    at = LifetimeMetrics()
+    setattr(at, attr, unlock_value)
+    assert achievement_id in AchievementChecker.check_lifetime_achievements(at, set())
+
+    short = LifetimeMetrics()
+    setattr(short, attr, short_value)
+    assert achievement_id not in AchievementChecker.check_lifetime_achievements(short, set())
+
+
+def test_efficient_killer_average_boundary(clean_achievement_state):
+    """1.5 kills per turn unlocks, just under does not (10 turns: 15 vs 14 kills)."""
+    at = _new_session()
+    at.turns_with_kills = 10
+    at.enemies_killed = Counter({"bot": 15})
+    assert "efficient_killer" in AchievementChecker.check_session_achievements(at, set())
+
+    short = _new_session()
+    short.turns_with_kills = 10
+    short.enemies_killed = Counter({"bot": 14})
+    assert "efficient_killer" not in AchievementChecker.check_session_achievements(short, set())
+
+
+def test_master_hacker_description_names_the_real_count():
+    from rsp.systems.achievements import EXPLOITS_PER_RUN, MASTERY_ACHIEVEMENTS
+
+    description = MASTERY_ACHIEVEMENTS["master_hacker"].description
+    assert str(EXPLOITS_PER_RUN) in description
+    assert "all" not in description.lower()

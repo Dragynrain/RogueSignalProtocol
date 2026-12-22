@@ -273,55 +273,33 @@ class TestGameSettingsAscensionAccessors:
 
 
 class TestStatusBarAscensionIndicator:
-    """Test status bar shows ascension level."""
+    """The real top status bar shows 'A#' when ascension > 0."""
+
+    @staticmethod
+    def _top_row(ascension_level):
+        import types
+
+        import tcod.console
+
+        from rsp.ui.status_bar import StatusBarRenderer
+        from tests.fixtures.simple_fixtures import player
+
+        game = types.SimpleNamespace(
+            player=player(10, 10, 100),
+            ascension_level=ascension_level,
+            prologue_mode=False,
+        )
+        console = tcod.console.Console(80, 50)
+        StatusBarRenderer(settings=None).render_top_status_bar(console, game)
+        return "".join(chr(c) for c in console.ch[0, :])
 
     def test_status_bar_shows_ascension_when_above_zero(self):
-        """Status bar should show 'A#' when ascension > 0."""
-        from unittest.mock import MagicMock
-
-        from rsp.ui.status_bar import StatusBarRenderer
-
-        # Create mock game with ascension level
-        mock_game = MagicMock()
-        mock_game.ascension_level = 5
-        mock_game.player.cpu = 100
-        mock_game.player.max_cpu = 100
-        mock_game.player.heat = 0
-        mock_game.player.max_heat = 100
-        mock_game.player.trace_level = 0
-        mock_game.player.ram_used = 4
-        mock_game.player.ram_total = 8
-
-        renderer = StatusBarRenderer()
-
-        # Get status parts that would be rendered
-        parts = renderer._get_status_parts(mock_game)
-
-        # Should include ascension indicator
-        assert any("A5" in part for part in parts)
+        assert " A5" in self._top_row(5)
 
     def test_status_bar_hides_ascension_at_zero(self):
-        """Status bar should NOT show ascension at A0."""
-        from unittest.mock import MagicMock
-
-        from rsp.ui.status_bar import StatusBarRenderer
-
-        mock_game = MagicMock()
-        mock_game.ascension_level = 0
-        mock_game.player.cpu = 100
-        mock_game.player.max_cpu = 100
-        mock_game.player.heat = 0
-        mock_game.player.max_heat = 100
-        mock_game.player.trace_level = 0
-        mock_game.player.ram_used = 4
-        mock_game.player.ram_total = 8
-
-        renderer = StatusBarRenderer()
-
-        parts = renderer._get_status_parts(mock_game)
-
-        # Should NOT include ascension indicator at A0
-        assert not any("A0" in part for part in parts)
+        row = self._top_row(0)
+        assert "CPU:" in row
+        assert " A0" not in row
 
 
 class TestMainMenuAscensionDisplay:

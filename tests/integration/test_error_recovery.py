@@ -3,12 +3,8 @@ Phase 3.1: Error Recovery Tests
 
 Tests how gracefully the system handles action execution failures and error scenarios.
 
-Test coverage:
-- Action generated but context handler missing
-- Action executed but game state rejects it
-- Action partially executes then fails
-- User feedback when action silently fails
-- Chained action failures
+Each test checks the game state after the input: position, turn, open
+screens and targeting mode, not just that no exception was raised.
 """
 
 from unittest.mock import Mock
@@ -50,230 +46,133 @@ def game_setup():
     return game, input_handler
 
 
+def press(input_handler, button):
+    """Send one controller button press."""
+    event = tcod.event.ControllerButton(
+        type="CONTROLLERBUTTONDOWN", which=0, button=button, pressed=True
+    )
+    return input_handler.handle_controller_button(event)
+
+
 class TestActionExecutionFailures:
-    """Test action execution failure scenarios."""
+    """Actions the game rejects leave the game state unchanged."""
 
     def test_unmapped_button_doesnt_crash(self, game_setup):
-        """Pressing unmapped button doesn't crash - fails gracefully."""
+        """An unmapped button (GUIDE) is ignored: no turn, no movement."""
         game, input_handler = game_setup
+        start = (game.player.x, game.player.y)
+        start_turn = game.turn
 
-        # Press an unmapped button (e.g., GUIDE button - typically unmapped)
-        guide_event = tcod.event.ControllerButton(
-            type="CONTROLLERBUTTONDOWN", which=0, button=CB.GUIDE, pressed=True  # Usually unmapped
-        )
+        assert press(input_handler, CB.GUIDE) is None
 
-        # Should handle gracefully (return None for unmapped)
-        result = input_handler.handle_controller_button(guide_event)
-        assert result in (True, None), "Unmapped button should return True or None, not crash"
+        assert (game.player.x, game.player.y) == start
+        assert game.turn == start_turn
 
     def test_movement_blocked_by_wall(self, game_setup):
-        """Movement action rejected by game state (wall blocking) doesn't crash."""
+        """D-pad into a wall is refused; D-pad into an open tile moves."""
         game, input_handler = game_setup
+        game.enemy_manager.enemies.clear()
+        x, y = game.player.x, game.player.y
+        game.game_map.walls.add((x + 1, y))
+        game.game_map.walls.discard((x - 1, y))
 
-        # Move player to edge of map
-        game.player.x = 0
-        game.player.y = 0
+        assert press(input_handler, CB.DPAD_RIGHT) is True
+        assert (game.player.x, game.player.y) == (x, y), "player moved into a wall"
 
-        initial_x = game.player.x
-        initial_y = game.player.y
-
-        # Try to move west (into wall/void)
-        west_event = tcod.event.ControllerButton(
-            type="CONTROLLERBUTTONDOWN", which=0, button=CB.DPAD_LEFT, pressed=True
-        )
-
-        # Should handle gracefully - action consumed but no movement
-        result = input_handler.handle_controller_button(west_event)
-        assert result is True  # Handled
-
-        # Player position should remain valid (either same or valid new position)
-        # At edge (0,0), moving west should be blocked
-        assert game.player.x >= 0, "Player x position should not go negative"
-        assert game.player.y >= 0, "Player y position should not go negative"
+        assert press(input_handler, CB.DPAD_LEFT) is True
+        assert (game.player.x, game.player.y) == (x - 1, y), "open move was not executed"
 
     def test_exploit_execution_with_no_target(self, game_setup):
-        """Executing exploit with no valid targets fails gracefully."""
+        """Exploit slot 1 with no enemy enters targeting and spends nothing; B cancels it."""
         game, input_handler = game_setup
-
-        # Ensure player has an exploit equipped
+        game.enemy_manager.enemies.clear()
         game.player.inventory_manager.equipped_exploits = ["buffer_overflow"]
-        game.selected_exploit_index = 0
+        start_turn, start_cpu, start_heat = game.turn, game.player.cpu, game.player.heat
 
-        # Try to execute exploit (Right shoulder button cycles, but let's use RT/LT)
-        # Note: Need to check actual controller button enum names
-        rt_event = tcod.event.ControllerButton(
-            type="CONTROLLERBUTTONDOWN",
-            which=0,
-            button=tcod.sdl.joystick.ControllerButton.RIGHTSHOULDER,  # RB button
-            pressed=True,
+        assert press(input_handler, CB.X) is True
+
+        assert game.targeting_mode
+        assert (game.turn, game.player.cpu, game.player.heat) == (
+            start_turn,
+            start_cpu,
+            start_heat,
         )
 
-        # Should handle gracefully (may enter targeting mode or fail silently)
-        result = input_handler.handle_controller_button(rt_event)
-        # Handler should return a valid result (True = handled, None = ignored)
-        assert result in (True, None), f"Unexpected result: {result}"
+        press(input_handler, CB.B)
+        assert not game.targeting_mode
+        assert game.turn == start_turn
 
     def test_invalid_inventory_selection(self, game_setup):
-        """Selecting invalid inventory index doesn't crash."""
+        """Confirming an out-of-range inventory slot does nothing."""
         game, input_handler = game_setup
-
-        # Force invalid inventory selection
         game.show_inventory = True
-        game.inventory_selection = 999  # Way out of bounds
+        game.inventory_selection = 999
+        items_before = list(game.player.inventory_manager.items)
+        start_turn = game.turn
 
-        # Try to confirm selection
-        a_event = tcod.event.ControllerButton(
-            type="CONTROLLERBUTTONDOWN", which=0, button=CB.A, pressed=True
-        )
+        assert press(input_handler, CB.A) is True
 
-        # Should handle gracefully (bounds checking)
-        result = input_handler.handle_controller_button(a_event)
-        # Handler should return a valid result
-        assert result in (True, None), f"Unexpected result: {result}"
-        # Inventory selection should be clamped or reset, not negative
-        assert game.inventory_selection >= 0
+        assert game.show_inventory, "inventory closed on an invalid selection"
+        assert list(game.player.inventory_manager.items) == items_before
+        assert game.turn == start_turn
 
 
 class TestUserFeedback:
-    """Test that users get feedback when actions fail."""
+    """Input keeps working after a rejected action."""
 
     def test_failed_action_doesnt_freeze_input(self, game_setup):
-        """Failed action doesn't freeze subsequent input handling."""
+        """After A on an empty inventory, B still closes the inventory."""
         game, input_handler = game_setup
-
-        # Execute action that might fail
         game.show_inventory = True
         game.inventory_selection = 0
 
-        # Press A to select
-        a_event = tcod.event.ControllerButton(
-            type="CONTROLLERBUTTONDOWN", which=0, button=CB.A, pressed=True
-        )
-        result1 = input_handler.handle_controller_button(a_event)
+        assert press(input_handler, CB.A) is True
+        assert press(input_handler, CB.B) is True
 
-        # Try another action immediately
-        b_event = tcod.event.ControllerButton(
-            type="CONTROLLERBUTTONDOWN", which=0, button=CB.B, pressed=True
-        )
-        result2 = input_handler.handle_controller_button(b_event)
-
-        # Both should return valid handler results (True/False/None)
-        assert result1 in (True, False, None), f"First result invalid: {result1}"
-        assert result2 in (True, False, None), f"Second result invalid: {result2}"
-
-    def test_rapid_failed_actions_dont_accumulate(self, game_setup):
-        """Rapid failed actions don't accumulate/queue."""
-        game, input_handler = game_setup
-
-        # Send 10 rapid button presses of unmapped button
-        for i in range(10):
-            event = tcod.event.ControllerButton(
-                type="CONTROLLERBUTTONDOWN", which=0, button=CB.GUIDE, pressed=True  # Unmapped
-            )
-            result = input_handler.handle_controller_button(event)
-
-        # Game should still be responsive - player object should still be valid
-        assert game.player is not None
-        assert hasattr(game.player, "x") and hasattr(game.player, "y")
+        assert not game.show_inventory
 
 
 class TestPartialExecutionFailures:
-    """Test scenarios where actions partially execute then fail."""
+    """Input in unusual states."""
 
-    def test_context_change_during_action(self, game_setup):
-        """Context changing mid-action doesn't corrupt state."""
+    def test_start_requests_exit_to_menu(self, game_setup):
+        """START in gameplay returns False (exit to menu) without spending a turn."""
         game, input_handler = game_setup
+        start_turn = game.turn
 
-        # Start in gameplay
-        assert not game.show_inventory
+        assert press(input_handler, CB.START) is False
 
-        # Try to open inventory (START button toggles inventory)
-        start_event = tcod.event.ControllerButton(
-            type="CONTROLLERBUTTONDOWN", which=0, button=CB.START, pressed=True
-        )
-        result = input_handler.handle_controller_button(start_event)
-
-        # Verify input was processed (result depends on mapping, can be True or False)
-        # The important thing is no crash occurred
-        assert result in (True, False, None)  # Input processed without crash
-
-        # Send another input to verify system still responsive
-        b_event = tcod.event.ControllerButton(
-            type="CONTROLLERBUTTONDOWN", which=0, button=CB.B, pressed=True
-        )
-        result2 = input_handler.handle_controller_button(b_event)
-
-        # System should still be responsive
-        assert result2 is not None  # Still handling input
+        assert game.turn == start_turn
 
     def test_death_during_input_handling(self, game_setup):
-        """Player death during input processing doesn't crash."""
+        """Once the player is dead, wait and move inputs do not run turns."""
         game, input_handler = game_setup
-
-        # Kill player
+        game.enemy_manager.enemies.clear()
         game.player.cpu = 0
         game.game_over = True
+        start = (game.player.x, game.player.y)
+        start_turn = game.turn
 
-        # Try to send input
-        a_event = tcod.event.ControllerButton(
-            type="CONTROLLERBUTTONDOWN", which=0, button=CB.A, pressed=True
-        )
+        press(input_handler, CB.A)  # WAIT in gameplay
+        press(input_handler, CB.DPAD_RIGHT)
 
-        # Should handle gracefully (game over state)
-        try:
-            result = input_handler.handle_controller_button(a_event)
-            # Either dismisses dialogue or exits to menu
-            assert result in (True, False, None)
-        except Exception as e:
-            pytest.fail(f"Input during death crashed: {e}")
+        assert game.turn == start_turn
+        assert (game.player.x, game.player.y) == start
 
 
 class TestChainedFailures:
-    """Test scenarios with multiple cascading failures."""
-
-    def test_multiple_simultaneous_errors(self, game_setup):
-        """Multiple errors at once don't cascade into crash."""
-        game, input_handler = game_setup
-
-        # Create error-prone state
-        game.show_inventory = True
-        game.inventory_selection = 999  # Invalid
-        game.player.cpu = 0  # Dead
-        game.game_over = True
-
-        # Try to interact
-        a_event = tcod.event.ControllerButton(
-            type="CONTROLLERBUTTONDOWN", which=0, button=CB.A, pressed=True
-        )
-
-        # Should prioritize game over state and handle gracefully
-        # No exception = success (smoke test for crash resistance)
-        result = input_handler.handle_controller_button(a_event)
-        # Test passes if no exception raised - result can be any value including None
+    """Recovering from a bad state."""
 
     def test_recovery_from_error_state(self, game_setup):
-        """System can recover from error state and continue."""
+        """Navigating fixes an out-of-range selection, and B still closes the inventory."""
         game, input_handler = game_setup
-
-        # Create problematic state
-        game.inventory_selection = 999  # Invalid
-
-        # Open inventory (might handle invalid selection)
         game.show_inventory = True
+        game.inventory_selection = 999
 
-        # Navigate (should reset selection to valid range)
-        down_event = tcod.event.ControllerButton(
-            type="CONTROLLERBUTTONDOWN", which=0, button=CB.DPAD_DOWN, pressed=True
-        )
-        input_handler.handle_controller_button(down_event)
+        press(input_handler, CB.DPAD_DOWN)
 
-        # Selection should be corrected
-        # (Exact value depends on inventory contents, but should be valid)
-        assert game.inventory_selection >= 0
+        item_count = len(game.player.inventory_manager.items)
+        assert 0 <= game.inventory_selection < max(1, item_count)
 
-        # System should be responsive
-        b_event = tcod.event.ControllerButton(
-            type="CONTROLLERBUTTONDOWN", which=0, button=CB.B, pressed=True
-        )
-        result = input_handler.handle_controller_button(b_event)
-        assert result is True
+        assert press(input_handler, CB.B) is True
+        assert not game.show_inventory
