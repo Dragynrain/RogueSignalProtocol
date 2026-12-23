@@ -2,7 +2,7 @@
 
 All notable changes to Rogue Signal Protocol will be documented in this file.
 
-## [Unreleased]
+## [1.1.0] - Unreleased
 
 ### Added
 - Numbers rise from whoever loses or gains CPU, and the map's edge flashes red when you are hit

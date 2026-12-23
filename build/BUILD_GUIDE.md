@@ -9,7 +9,7 @@ release procedure (version bump, tagging, GitHub release, itch.io, AUR) follow
 ```bat
 build\build.bat                    :: release build, date-named archive
 build\build.bat beta               :: beta build (debug logging on)
-build\build.bat release 1.0.1      :: release build, version-named archive
+build\build.bat release 1.1.0      :: release build, version-named archive
 ```
 
 Usage: `build.bat [alpha|beta|release] [version]`. The type defaults to

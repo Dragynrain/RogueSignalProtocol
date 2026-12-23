@@ -5,13 +5,13 @@ release is published. Three formats ship: a tarball, an AppImage, and the AUR
 package `rogue-signal-protocol-bin`. All of them contain the PyInstaller binary,
 so Python is bundled.
 
-## Repo Version: 1.0.1 (last published release: v1.0.0)
+## Repo Version: 1.1.0 (last published release: v1.0.0)
 
 ## Package Formats
 
 ### Tarball
 
-`RogueSignalProtocol-1.0.1-Linux.tar.gz`, built in CI from `dist/` after
+`RogueSignalProtocol-1.1.0-Linux.tar.gz`, built in CI from `dist/` after
 PyInstaller runs with `RogueSignalProtocol-linux.spec`. Besides the game files
 it includes `info.aforster.roguesignalprotocol.desktop` and
 `info.aforster.roguesignalprotocol.metainfo.xml` from this directory.
@@ -22,7 +22,7 @@ Distribution: GitHub Releases, itch.io (`linux` channel).
 
 ### AppImage
 
-`RogueSignalProtocol-1.0.1-x86_64.AppImage`. CI builds it inline in
+`RogueSignalProtocol-1.1.0-x86_64.AppImage`. CI builds it inline in
 `release.yml` with appimagetool. That step writes its own desktop entry,
 AppStream file and `AppRun` wrapper; it does not use the files in this
 directory.
@@ -30,7 +30,7 @@ directory.
 To build one locally after a PyInstaller build:
 
 ```bash
-./packaging/linux/build-appimage.sh 1.0.1
+./packaging/linux/build-appimage.sh 1.1.0
 ```
 
 `build-appimage.sh` follows the same steps as the CI job. `AppImageBuilder.yml`

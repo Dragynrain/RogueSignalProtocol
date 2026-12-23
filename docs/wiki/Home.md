@@ -6,7 +6,7 @@ This wiki covers gameplay, mechanics, settings, and development for Rogue Signal
 
 Rogue Signal Protocol is a coffee break stealth-focused cyberspace roguelike where you exfiltrate from corporate networks as a digital ghost. Complete runs in 10-15 minutes as you navigate procedurally generated levels, avoid sophisticated AI security systems, and discover the dark secrets hidden in the corporate data vaults.
 
-**Current Version:** 1.0.1
+**Current Version:** 1.1.0
 
 ## Screenshots
 
