@@ -23,9 +23,9 @@ Located at the very top of the screen, showing critical real-time stats. Behind 
 **Example:** `CPU: 75/100`
 
 **Color Coding:**
-- **Green:** CPU 60 or more (healthy)
-- **Yellow:** CPU 30-59 (caution)
-- **Red:** CPU below 30 (danger)
+- **Green:** 60% of your max CPU or more (healthy)
+- **Yellow:** 30% to 59% (caution)
+- **Red:** below 30% (danger). At the starting 100 that is below 30 CPU
 
 **What It Means:**
 - Your digital consciousness integrity
@@ -41,13 +41,13 @@ Located at the very top of the screen, showing critical real-time stats. Behind 
 ---
 
 ### Heat (Exploit Resource)
-**Format:** `Heat: [current]°C`, or `Heat: [current]°C/[max]°C` once upgrades raise your max above 100
+**Format:** `Heat: [current]°C`, or `Heat: [current]/[max]°C` once upgrades raise your max above 100
 **Example:** `Heat: 45°C`
 
 **Color Coding:**
-- **Green:** Heat up to 60°C (safe)
-- **Yellow:** Heat 61-80°C (warm)
-- **Red:** Heat above 80°C (critical)
+- **Green:** up to 60% of your max heat (safe)
+- **Yellow:** above 60% (warm)
+- **Red:** above 80% (critical). At the starting 100 that is above 80°C
 
 **What It Means:**
 - Generated when using exploits
@@ -142,21 +142,21 @@ Exploits: 1.System Hop  2.Code Injection  3.Threat Scan
 
 **Examples:**
 ```
-Traffic Masquerade(5)
+Invisible(5)
 Speed Boost(3)
-Movement Slowed(2)
+Slowed(2)
 Virus(7)
 ```
 
 **What It Shows:**
 - All active buffs and debuffs, plus Threat Scan and leftover Speed Moves
 - Remaining turn count
-- Multiple effects are listed side by side
+- Multiple effects are listed side by side, harmful ones (Slowed, Virus) first. When the row is full it ends with "+N more"
 
 **Color Coding:**
 - **Code hack buffs:** Shown in the color of the code that gave them, once known
-- **Traffic Masquerade:** Blue
-- **Movement Slowed:** Orange
+- **Invisible (Traffic Masquerade):** Blue
+- **Slowed:** Yellow, the same as the player's halo
 - **Virus:** Green
 
 **Monitoring:**
@@ -176,9 +176,10 @@ While you aim an exploit or use look mode, the bottom line names the mode and li
 Top right. With nothing hovered it shows the level, the turn, how many hostiles are left, and whether you are hidden:
 - **Undetected:** no enemy is looking for you
 - **? Searching:** how many enemies are investigating
-- **! Hunting you:** how many enemies are hostile
+- **! Hunting you:** how many enemies are hostile (disabled enemies are not counted)
+- **! Admin sees you:** the Admin is active on this level. It sees you wherever you are, so it has no vision cone
 
-Hover a tile, or use look mode, to see what is there.
+Hover a tile, or use look mode, to see what is there. While aiming an exploit, the panel describes the tile under the aiming cursor. Enemies are only described when the map shows them. Text that does not fit ends with a "(+N more lines)" line.
 
 ---
 
@@ -289,9 +290,9 @@ Most messages are colored by keywords in their text. Some messages, like trace w
 - Helps plan stealth routes
 
 **Targeting Overlay (when using exploits):**
-- Range indicator showing valid targets
+- Range indicator showing valid targets (walls you know about are left out)
 - AOE indicator for area attacks
-- Red `◎` cursor for aiming
+- `◎` cursor for aiming: white when the shot works, gray when it would fail (out of range, no enemy you can see on a single-target attack), red when the blast would hit you too
 
 ---
 
@@ -346,8 +347,7 @@ Random movement
 **Appears When:** Using targeted exploits
 
 **Visual:**
-- Red `◎` at the cursor position
-- Shows valid/invalid targets
+- `◎` at the cursor position: white when the shot works, gray when it would fail, red when the blast would hit you too
 - Range overlay
 
 **Controls:**
@@ -455,11 +455,11 @@ Kill your first enemy
 ## Common HUD Warnings
 
 **CPU Shown in Red:**
-- Critical health (below 30)
+- Critical health (below 30% of your max CPU)
 - Find CPU node or use Restore CPU code hack ASAP
 
 **Heat Shown in Red:**
-- Above 80°C, close to overheating
+- Above 80% of your max heat, close to overheating
 - Stop using exploits, find cooling node
 
 **"CRITICAL: Admin spawn imminent!":**
@@ -494,7 +494,7 @@ Kill your first enemy
 - 8 UI color themes
 - Graphics vs glyph mode
 - Adjustable volumes
-- Achievement popups can be turned off in `user_settings.json`
+- Achievement popups can be turned off in Settings
 
 ---
 

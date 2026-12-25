@@ -50,7 +50,7 @@ For menus, call `render_with_sdl_background(context, console, background, sprite
 - `scale_pixels()` (`src/rsp/rendering/terrain_tiles.py`) resizes sprites: unchanged at native size, nearest neighbour for small pixel art, Lanczos for large sources
 - Terrain: walls joined to neighbours and floor variants chosen by position (`src/rsp/rendering/terrain_tiles.py`)
 
-**Viewport size is not fixed.** In graphics mode `GameConfig.VIEWPORT_WIDTH()` / `VIEWPORT_HEIGHT()` (`src/rsp/core/config.py`) compute how many tiles fit: the game area is `(SCREEN_WIDTH - LOG_WIDTH) / SCREEN_WIDTH` of the window width and `(SCREEN_HEIGHT - PANEL_HEIGHT - 1) / SCREEN_HEIGHT` of its height, divided by the tile size. In glyph mode they return console character counts (55x44).
+**Viewport size is not fixed.** In graphics mode `GameConfig.VIEWPORT_WIDTH()` / `VIEWPORT_HEIGHT()` (`src/rsp/core/config.py`) compute how many tiles fit: the game area is `(SCREEN_WIDTH - LOG_WIDTH) / SCREEN_WIDTH` of the window width divided by the tile size; the height is the rows above the bottom panel (`PANEL_Y / SCREEN_HEIGHT` of the window) divided by the tile size, less the status bar's sprite rows (the map starts one whole tile down). In glyph mode they return console character counts (55x44). Use `MapRendererBase.viewport_size()` in renderers and `InputCoordinateConverter.viewport_size()` for input, never the no-argument forms, which return 55x44.
 
 **Sprite positioning** (`src/rsp/rendering/base.py`):
 

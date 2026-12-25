@@ -327,7 +327,7 @@ class HelpContent:
     def get_power_ups() -> list[tuple[str, str, str, Any]]:
         """Get power-up descriptions (glyph, name, description, color)."""
         return [
-            ("❀", "Code Patch", "Random stat bonus", Colors.ELECTRIC_PURPLE),
+            ("❀", "Code Patch", "Random boost or repair", Colors.ELECTRIC_PURPLE),
             ("⚠", "Exploit", "Combat/utility tool", HelpContent.EXPLOIT_COLORS["combat"]),
             ("♫", "Data Fragment", "Story/lore", Colors.CYAN),
         ]

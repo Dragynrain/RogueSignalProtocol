@@ -71,8 +71,13 @@ class TestTileScale:
             (3840, 2160), "graphics", "compact"
         ) == (96, 96)
         tm = TileManager.__new__(TileManager)
-        for width, compact in ((48, True), (96, True), (64, False), (128, False)):
-            tm.tile_width = width
+        for width, scale, compact in (
+            (48, "compact", True),
+            (96, "compact", True),
+            (64, "normal", False),
+            (128, "normal", False),
+        ):
+            tm.tile_width, tm.ui_scale = width, scale
             assert tm._is_compact_size() is compact
 
     def test_status_bar_never_covers_the_first_map_row(self):
@@ -174,59 +179,117 @@ class TestExplosion:
 
 
 class TestHitFeedback:
+    """Numbers come from each CPU change as it happens (Player and Enemy record
+    them), not from comparing CPU between frames."""
+
     @staticmethod
     def _game(cpu=100, enemy_cpu=40, level=1, sees=True):
-        enemy = SimpleNamespace(id=7, x=4, y=5, cpu=enemy_cpu)
-        player = SimpleNamespace(x=1, y=2, cpu=cpu, can_see_enemy=lambda e, m: sees)
+        from rsp.entities.characters import Enemy
+        from rsp.entities.player import Player
+
+        player = Player(1, 2)
+        player.cpu = cpu
+        player.can_see_enemy = lambda e, m: sees
+        enemy = Enemy(Position(4, 5), "hunter")
+        enemy.cpu = enemy_cpu
         return SimpleNamespace(player=player, enemies=[enemy], level=level, game_map=None)
 
-    def _feedback(self, game):
+    def _feedback(self, game, now):
         from rsp.rendering.hit_feedback import HitFeedback
 
         fb = HitFeedback()
-        fb.observe(game, 0.0)
+        fb.observe(game, now)
         return fb
 
     def test_nothing_before_a_change(self):
+        now = time.time()
         game = self._game()
-        fb = self._feedback(game)
-        fb.observe(game, 0.1)
-        assert fb.active(0.1) == [] and fb.player_flash(0.1) == 0
+        fb = self._feedback(game, now)
+        fb.observe(game, now + 0.1)
+        assert fb.active(now + 0.1) == [] and fb.player_flash(now + 0.1) == 0
 
     def test_damage_to_the_player_is_a_red_number_and_a_flash(self):
+        now = time.time()
         game = self._game()
-        fb = self._feedback(game)
-        game.player.cpu = 85
-        fb.observe(game, 1.0)
-        (hit,) = fb.active(1.0)
+        fb = self._feedback(game, now)
+        game.player.take_damage(15)
+        fb.observe(game, now)
+        (hit,) = fb.active(now)
         assert (hit.text, hit.color, hit.x, hit.y) == ("-15", Colors.RED, 1, 2)
-        assert fb.player_flash(1.0) == 1
-        assert 0 < fb.player_flash(1.2) < 1
-        assert fb.player_flash(5.0) == 0 and fb.active(5.0) == []
+        assert fb.player_flash(now) == 1
+        assert 0 < fb.player_flash(now + 0.2) < 1
+        assert fb.player_flash(now + 5) == 0 and fb.active(now + 5) == []
 
     def test_healing_is_green_and_does_not_flash(self):
+        now = time.time()
         game = self._game(cpu=50)
-        fb = self._feedback(game)
-        game.player.cpu = 70
-        fb.observe(game, 1.0)
-        (hit,) = fb.active(1.0)
+        fb = self._feedback(game, now)
+        game.player.cpu += 20
+        fb.observe(game, now)
+        (hit,) = fb.active(now)
         assert (hit.text, hit.color) == ("+20", Colors.GREEN)
-        assert fb.player_flash(1.0) == 0
+        assert fb.player_flash(now) == 0
+
+    def test_damage_and_healing_in_one_frame_both_show(self):
+        """Taking 10 and restoring 10 before the next frame showed nothing."""
+        now = time.time()
+        game = self._game(cpu=50)
+        fb = self._feedback(game, now)
+        game.player.take_damage(10)
+        game.player.cpu += 10
+        fb.observe(game, now)
+        assert sorted(h.text for h in fb.active(now)) == ["+10", "-10"]
+        assert fb.player_flash(now) == 1
 
     def test_damage_to_an_enemy_shows_only_when_it_is_seen(self):
         for sees in (True, False):
+            now = time.time()
             game = self._game(sees=sees)
-            fb = self._feedback(game)
+            fb = self._feedback(game, now)
             game.enemies[0].cpu = 15
-            fb.observe(game, 1.0)
-            assert [h.text for h in fb.active(1.0)] == (["-25"] if sees else [])
+            fb.observe(game, now)
+            assert [h.text for h in fb.active(now)] == (["-25"] if sees else [])
+
+    def test_a_killing_blow_shows_its_number(self):
+        """The enemy was gone from the list before the next frame compared it."""
+        now = time.time()
+        game = self._game(enemy_cpu=20)
+        fb = self._feedback(game, now)
+        enemy = game.enemies[0]
+        enemy.take_damage(30)
+        game.enemies.remove(enemy)
+        fb.observe(game, now)
+        (hit,) = fb.active(now)
+        assert (hit.x, hit.y) == (4, 5) and hit.text.startswith("-")
+
+    def test_a_number_shows_where_the_change_happened(self):
+        now = time.time()
+        game = self._game()
+        fb = self._feedback(game, now)
+        game.player.take_damage(5)
+        game.player.position = Position(9, 9)
+        fb.observe(game, now)
+        (hit,) = fb.active(now)
+        assert (hit.x, hit.y) == (1, 2)
+
+    def test_changes_made_away_from_the_map_are_not_shown_later(self):
+        from rsp.rendering.hit_feedback import NUMBER_SECONDS
+
+        now = time.time()
+        game = self._game()
+        fb = self._feedback(game, now)
+        game.player.take_damage(5)
+        later = now + NUMBER_SECONDS + 1
+        fb.observe(game, later)
+        assert fb.active(later) == [] and fb.player_flash(later) == 0
 
     def test_a_new_level_is_not_a_hit(self):
+        now = time.time()
         game = self._game(cpu=50)
-        fb = self._feedback(game)
+        fb = self._feedback(game, now)
         game.level, game.player.cpu = 2, 100
-        fb.observe(game, 1.0)
-        assert fb.active(1.0) == []
+        fb.observe(game, now)
+        assert fb.active(now) == []
 
     def test_numbers_have_a_shape_for_every_character(self):
         from rsp.rendering.hit_feedback import number_cells

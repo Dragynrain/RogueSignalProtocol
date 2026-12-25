@@ -11,7 +11,7 @@ blending, so programs read as light on the dark floor.
 import math
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageFilter
 
 WHITE = (255, 255, 255)
 
@@ -41,13 +41,23 @@ def glow_color(sprite: np.ndarray) -> tuple[int, int, int]:
 
 
 def filled_silhouette(mask: np.ndarray) -> np.ndarray:
-    """The mask with its enclosed holes filled (4-connected flood from the border)."""
-    padded = np.pad(mask.astype(np.uint8) * 255, 1)
-    image = Image.fromarray(
-        padded
-    ).copy()  # fromarray images are read-only; floodfill would do nothing
-    ImageDraw.floodfill(image, (0, 0), 128)
-    return (np.asarray(image) != 128)[1:-1, 1:-1]
+    """The mask with its enclosed holes filled: everything the outside cannot
+    reach through 4-connected empty pixels. A NumPy flood from a one-pixel
+    border, growing a step at a time (a PIL flood fill gave the same result
+    about ten times slower, a hitch on the first frame halos are built)."""
+    empty = np.pad(~mask.astype(bool), 1, constant_values=True)
+    outside = np.zeros_like(empty)
+    outside[0, :] = outside[-1, :] = outside[:, 0] = outside[:, -1] = True
+    while True:
+        grown = outside.copy()
+        grown[1:, :] |= outside[:-1, :]
+        grown[:-1, :] |= outside[1:, :]
+        grown[:, 1:] |= outside[:, :-1]
+        grown[:, :-1] |= outside[:, 1:]
+        grown &= empty
+        if np.array_equal(grown, outside):
+            return ~outside[1:-1, 1:-1]
+        outside = grown
 
 
 def glow_pixels(

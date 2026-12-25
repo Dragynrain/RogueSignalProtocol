@@ -224,8 +224,9 @@ class UIRenderer:
 
         # Render preserved UI elements (skip bottom panel to make room for inventory controls)
         self.render_top_status_bar(console, game)
-        self.render_info_panel(console, game)  # Render info panel so it's not black
         self.render_system_log(console, game)
+        # After the log: long item text grows the info panel over the log's top
+        self.render_info_panel(console, game)
 
         # Calculate available space for content
         content_start_y = 5

@@ -247,8 +247,8 @@ class TestSettingsMenu:
 
     def test_options_do_not_run_into_the_restart_note(self):
         menu = self._menu()
-        box_top, spacing = 2, 3  # as render() and handle_mouse_motion()
-        back_row = box_top + 5 + (len(menu.options) - 1) * spacing
+        box_top = 2  # as render() and handle_mouse_motion()
+        back_row = menu.option_row(len(menu.options) - 1, box_top)
         note_row = box_top + (GameConfig.SCREEN_HEIGHT - 4) - 1 - menu.RESTART_NOTE_ROWS_UP
         assert back_row < note_row
 

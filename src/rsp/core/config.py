@@ -402,7 +402,7 @@ class GameConfig:
     UI_HEIGHT = 10
     SIDEBAR_WIDTH = 25
     LOG_WIDTH = 25
-    INFO_PANEL_HEIGHT = 13
+    INFO_PANEL_HEIGHT = 20  # Tallest panel: an enemy inspected while aiming
     LOG_START_ROW = 11
     PANEL_HEIGHT = 5
     DEFAULT_PLAYER_RAM = 8
@@ -611,12 +611,11 @@ class GameConfig:
             # Glyph mode or missing info: return console character count
             return viewable_height_chars
         else:
-            # Graphics mode: calculate how many pixel-tiles fit in the game area
-            # Game area height excludes panel and status bar
-            game_area_pixel_height = int(
-                window_height * (viewable_height_chars / cls.SCREEN_HEIGHT)
-            )
-            return game_area_pixel_height // tile_height
+            # Graphics mode: the map starts one sprite row per status bar row
+            # down (not one console row) and must end above the bottom panel,
+            # which starts at PANEL_Y console rows
+            panel_top = window_height * cls.PANEL_Y() // cls.SCREEN_HEIGHT
+            return max(0, panel_top // tile_height - cls.STATUS_BAR_HEIGHT())
 
     @classmethod
     def STATUS_BAR_HEIGHT(cls):

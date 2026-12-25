@@ -38,18 +38,15 @@ class SettingsMenu(BaseMenu):
         self._build_options()
 
     def _build_options(self):
-        """Build options list based on current graphics mode.
+        """Build options list based on current graphics mode, in groups under
+        section headers (not selectable).
 
-        Some options (Particle Effects, UI Scale) only apply to graphics mode
+        Some options (Particle Effects, Map Tile Size) only apply to graphics mode
         and are hidden in glyph/classic mode.
         """
         is_graphics_mode = self.settings.graphics_mode == "graphics"
 
-        self.options = [
-            {"name": "Master Volume", "type": "volume", "key": "master"},
-            {"name": "SFX Volume", "type": "volume", "key": "sfx"},
-            {"name": "Music Volume", "type": "volume", "key": "music"},
-            {"name": "Music Boost", "type": "tristate_toggle", "key": "music_boost"},
+        display = [
             {
                 "name": "Graphics Mode",
                 "type": "toggle",
@@ -57,53 +54,91 @@ class SettingsMenu(BaseMenu):
                 "values": ["Classic", "Graphics"],
             },
         ]
-
         # Graphics-only options
         if is_graphics_mode:
-            self.options.append(
-                {"name": "Particle Effects", "type": "bool_toggle", "key": "show_particle_effects"}
-            )
-            self.options.append(
-                {"name": "Reduced Motion", "type": "bool_toggle", "key": "reduced_motion"}
-            )
-            self.options.append(
-                {"name": "High-Vis Cones", "type": "bool_toggle", "key": "high_contrast_cones"}
-            )
-            self.options.append(
-                {"name": "UI Scale", "type": "ui_scale", "key": "ui_scale"}  # Restart required
-            )
-
-        # Common options that apply to both modes
-        self.options.extend(
-            [
-                {
-                    "name": "UI Color",
-                    "type": "ui_color",
-                    "key": "ui_color",
-                    "values": [
-                        "Cyan",
-                        "Purple",
-                        "Magenta",
-                        "Golden",
-                        "Crimson",
-                        "Azure",
-                        "Emerald",
-                        "Ivory",
-                    ],
-                },
-                {
-                    "name": "Overclock Warnings",
-                    "type": "dialogue_toggle",
-                    "key": "show_overclock_warning",
-                },
-                {
-                    "name": "System Crash Warnings",
-                    "type": "dialogue_toggle",
-                    "key": "show_system_crash_warning",
-                },
-                {"name": "Back", "type": "action"},
+            display += [
+                {"name": "Particle Effects", "type": "bool_toggle", "key": "show_particle_effects"},
+                {"name": "Reduced Motion", "type": "bool_toggle", "key": "reduced_motion"},
+                {"name": "High-Vis Cones", "type": "bool_toggle", "key": "high_contrast_cones"},
+                # Saved as ui_scale; named for what it changes: the text stays 80x50
+                {"name": "Map Tile Size", "type": "ui_scale", "key": "ui_scale"},  # Restart
             ]
+        display.append(
+            {
+                "name": "UI Color",
+                "type": "ui_color",
+                "key": "ui_color",
+                "values": [
+                    "Cyan",
+                    "Purple",
+                    "Magenta",
+                    "Golden",
+                    "Crimson",
+                    "Azure",
+                    "Emerald",
+                    "Ivory",
+                ],
+            }
         )
+
+        self.options = [
+            {"name": "AUDIO", "type": "section_header"},
+            {"name": "Master Volume", "type": "volume", "key": "master"},
+            {"name": "SFX Volume", "type": "volume", "key": "sfx"},
+            {"name": "Music Volume", "type": "volume", "key": "music"},
+            {"name": "Music Boost", "type": "tristate_toggle", "key": "music_boost"},
+            {"name": "DISPLAY", "type": "section_header"},
+            *display,
+            {"name": "NOTIFICATIONS", "type": "section_header"},
+            {
+                "name": "Achievement Popups",
+                "type": "bool_toggle",
+                "key": "show_achievement_popups",
+            },
+            {
+                "name": "Overclock Warnings",
+                "type": "dialogue_toggle",
+                "key": "show_overclock_warning",
+            },
+            {
+                "name": "System Crash Warnings",
+                "type": "dialogue_toggle",
+                "key": "show_system_crash_warning",
+            },
+            {"name": "Back", "type": "action"},
+        ]
+        if self.options[self.selected_option]["type"] == "section_header":
+            self.reset_selection()
+
+    def reset_selection(self) -> None:
+        """Select the first option that is not a section header."""
+        self.selected_option = next(
+            i for i, o in enumerate(self.options) if o["type"] != "section_header"
+        )
+
+    # Layout: a header row, then two rows per option (name, value) with no gap,
+    # and one blank row before each later header and before Back
+    FIRST_ROW = 5  # below the box top
+
+    def _layout(self, box_top: int) -> list[list[int]]:
+        """Rows each option uses, in option order."""
+        rows, y = [], box_top + self.FIRST_ROW
+        for i, option in enumerate(self.options):
+            kind = option["type"]
+            if i > 0 and kind in ("section_header", "action"):
+                y += 1  # blank row between groups
+            height = 1 if kind in ("section_header", "action") else 2
+            rows.append(list(range(y, y + height)))
+            y += height
+        return rows
+
+    def option_rows(self, index: int, box_top: int) -> list[int]:
+        """Console rows the option at index uses (name row first)."""
+        return self._layout(box_top)[index]
+
+    def option_row(self, index: int, box_top: int) -> int:
+        """Console row of the option's name."""
+        return self.option_rows(index, box_top)[0]
 
     def render(self, console: tcod.console.Console) -> None:
         """Render the settings menu."""
@@ -142,25 +177,15 @@ class SettingsMenu(BaseMenu):
                 bg=Colors.BLACK,
             )
 
-        # Options - use spacing=3 for both modes for better readability
-        # In glyph mode, dialogue_toggle items need space for the checkbox line
-        start_y = box["top"] + 5
-        spacing = 3  # Same spacing for both modes
-        render_index = 0  # Track rendered items separately (skipping separators)
+        # Options in groups under headers (see _layout)
         for i, option in enumerate(self.options):
-            # Skip separator - no extra spacing, just continue
-            if option.get("type") == "separator":
-                # Don't increment render_index - separator adds no space
-                continue
-
             color = Colors.YELLOW if i == self.selected_option else Colors.WHITE
             bg_color = (
                 ColorManager.get("backgrounds", "menu_highlight")
                 if i == self.selected_option
                 else Colors.BLACK
             )
-            option_y = start_y + render_index * spacing
-            render_index += 1
+            option_y = self.option_row(i, box["top"])
 
             if box["use_background_layout"]:
                 # Narrow box layout
@@ -236,7 +261,7 @@ class SettingsMenu(BaseMenu):
                     )
 
                 elif option["type"] == "ui_scale":
-                    # UI Scale with restart warning
+                    # Map Tile Size with restart warning
                     current_value = self.settings.ui_scale.capitalize()
                     # Short text for narrow box
                     render_char_safe(
@@ -352,7 +377,7 @@ class SettingsMenu(BaseMenu):
                     )
 
                 elif option["type"] == "ui_scale":
-                    # UI Scale with restart warning
+                    # Map Tile Size with restart warning
                     current_value = self.settings.ui_scale.capitalize()
                     render_char_safe(
                         console,
@@ -378,7 +403,7 @@ class SettingsMenu(BaseMenu):
                         bg=bg_color,
                     )
 
-        # Show "* Restart Required" note in graphics mode (explains the * on UI Scale)
+        # Show "* Restart Required" note in graphics mode (explains the * on Map Tile Size)
         if box["use_background_layout"]:
             restart_note = "* Restart Required"
             note_x = box["center_x"] - len(restart_note) // 2
@@ -456,14 +481,14 @@ class SettingsMenu(BaseMenu):
     # Confirmation dialog is handled via get_context() returning DIALOGUE and execute_action().
 
     def _navigate_skip_headers(self, direction: int):
-        """Navigate options while skipping section headers and separators."""
+        """Navigate options while skipping section headers."""
         num_options = len(self.options)
 
         # Move in the specified direction with wraparound
         self.selected_option = (self.selected_option + direction) % num_options
 
-        # Skip section headers and separators (non-selectable items)
-        non_selectable_types = {"section_header", "separator"}
+        # Skip section headers (non-selectable items)
+        non_selectable_types = {"section_header"}
         attempts = 0
         while (
             self.options[self.selected_option].get("type") in non_selectable_types
@@ -513,27 +538,13 @@ class SettingsMenu(BaseMenu):
         else:
             box_top = (GameConfig.SCREEN_HEIGHT - menu_height) // 2
 
-        # Options start at box_top + 5 with spacing 3 for both modes
-        start_y = box_top + 5
-        spacing = 3  # Must match render() method
-
-        # Calculate which option was hovered
-        # Note: separators don't take up space, so we need to map render_index to actual option index
-        if tile_y < start_y:
-            return None
-        render_index = (tile_y - start_y) // spacing
-
-        # Map render_index to actual option index (separators take no rows)
-        rendered_count = 0
-        for idx, opt in enumerate(self.options):
-            if opt.get("type") == "separator":
-                continue
-            if rendered_count == render_index:
+        # The option whose rows (same layout as render()) hold the mouse
+        for idx, rows in enumerate(self._layout(box_top)):
+            if tile_y in rows:
                 # Section headers are not selectable
-                if opt["type"] == "section_header":
+                if self.options[idx]["type"] == "section_header":
                     return None
                 return idx
-            rendered_count += 1
         return None
 
     def handle_left_click(self, event) -> str:
@@ -563,7 +574,7 @@ class SettingsMenu(BaseMenu):
                         f"Graphics mode changed to {new_mode} via mouse - background updated"
                     )
 
-                # Rebuild options (Particle Effects/UI Scale only in graphics mode)
+                # Rebuild options (Particle Effects/Map Tile Size only in graphics mode)
                 self._build_options()
                 # Reset selection to Graphics Mode option (index 4)
                 self.selected_option = min(self.selected_option, len(self.options) - 1)
@@ -752,7 +763,7 @@ class SettingsMenu(BaseMenu):
                     self.menu_background.reload_if_mode_changed()
                     logging.info(f"Graphics mode changed to {new_mode} - background updated")
 
-                # Rebuild options (Particle Effects/UI Scale only in graphics mode)
+                # Rebuild options (Particle Effects/Map Tile Size only in graphics mode)
                 self._build_options()
                 # Keep selection valid
                 self.selected_option = min(self.selected_option, len(self.options) - 1)

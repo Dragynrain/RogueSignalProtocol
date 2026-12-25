@@ -176,7 +176,7 @@ Harmful status effects that hinder player capabilities.
 **Effect:**
 - **Enemies get 2 moves for each action you take**
 - The message log shows "Movement inhibition: Enemies get double moves"
-- Shown in the status bar with a counter, like `Movement Slowed(2)`
+- Shown in the status bar with a counter, like `Slowed(2)`
 - If you have Speed Boost active, an Inhibitor hit removes boost turns first; only the excess becomes slow
 
 **Curing:**
@@ -315,15 +315,15 @@ Harmful status effects that hinder player capabilities.
 **Format:** `Effect Name(turns)`
 
 **Examples:**
-- `Traffic Masquerade(5)` - invisible for 5 more turns
+- `Invisible(5)` - Traffic Masquerade, invisible for 5 more turns
 - `Virus(7)` - Virus ticking for 7 more turns
 - `Speed Boost(2)` - 2 enemy turns of boost left
 - `Speed Moves(2)` - free actions left before enemies act
-- `Movement Slowed(2)` - enemies get double moves for 2 more turns
+- `Slowed(2)` - enemies get double moves for 2 more turns
 - `Enhanced Vision(5)`, `Exploit Efficiency(8)`, `Threat Scan(5)`
 
 **Multiple Effects:**
-Active effects are listed one after another.
+Active effects are listed one after another, harmful ones first. When the row is full it ends with "+N more".
 
 ### Turn Counter Behavior
 

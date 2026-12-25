@@ -17,6 +17,7 @@ from rsp.entities.base import Colors
 from rsp.input.actions import InputAction, InputContext
 from rsp.input.base import BaseInputHandler
 from rsp.rendering.coordinates import CoordinateHelpers
+from rsp.rendering.state_markers import CODE_HACK_COLORS
 from rsp.ui.common import render_char_safe
 from rsp.ui.help_content import HelpContent
 from rsp.ui.help_hints import get_help_screen_help
@@ -220,7 +221,7 @@ class GraphicalHelpMenu(BaseInputHandler):
 
         # Code Patch & Exploit
         text_lines.append((left_text_x, 8, "Code Patch", Colors.ELECTRIC_PURPLE))
-        text_lines.append((left_text_x, 9, "Random stat bonus", Colors.LIGHT_GRAY))
+        text_lines.append((left_text_x, 9, "Random boost or repair", Colors.LIGHT_GRAY))
 
         text_lines.append((left_text_x, 12, "Exploit", self.NEON_PINK))
         text_lines.append((left_text_x, 13, "Combat/utility tool", Colors.LIGHT_GRAY))
@@ -293,6 +294,7 @@ class GraphicalHelpMenu(BaseInputHandler):
             ("Orange: alert enemy", self.ENEMY_ALERT),
             ("Red: hostile enemy", self.ENEMY_HOSTILE),
             ("Thicker outline = worse", gray),
+            ("Admin: sees you anywhere", self.ENEMY_HOSTILE),
             None,
             ("ARROWS:", Colors.CYAN),
             ("An enemy's next 3 moves", white),
@@ -310,22 +312,35 @@ class GraphicalHelpMenu(BaseInputHandler):
             None,
             ("PICKUPS:", Colors.CYAN),
             ("Pale halo: safe to take", white),
-            ("Code patch dots: 1 to 6,", white),
-            ("  one count per color", white),
+            ("Code patch dots by color:", white),
+            ("CODE_DOTS", white),
             None,
             ("THE MAP:", Colors.CYAN),
             ("Red frame: trace over 75%", Colors.RED),
             ("Red flash: you were hit", Colors.RED),
             ("Dim rooms: remembered", gray),
-            ("Black: not explored yet", gray),
+            ("Faint static: unexplored", gray),
         ]
         text_lines = []
         for x, lines in ((7, left), (44, right)):
             for row, line in enumerate(lines):
-                if line:
+                if line and line[0] == "CODE_DOTS":
+                    # 1 to 6 dots, each count in the colour of the code it marks
+                    for i, name in enumerate(CODE_HACK_COLORS):
+                        color = Colors.get_color(name.upper())
+                        text_lines.append((x + 3 + 3 * i, 6 + 2 * row, str(i + 1), color))
+                elif line:
                     heading = line[1] == Colors.CYAN and line[0].endswith(":")
                     text_lines.append((x if heading else x + 1, 6 + 2 * row, *line))
-        return {"title": "READING THE MAP", "sprites": [], "text_lines": text_lines}
+        # Drawn examples beside the text, with the map's own textures: a hostile
+        # enemy with its badge, you in your ring, a code patch with its dots
+        examples = [("hostile_enemy", 37, 7), ("player", 73, 7), ("code_patch", 73, 25)]
+        return {
+            "title": "READING THE MAP",
+            "sprites": [],
+            "examples": examples,
+            "text_lines": text_lines,
+        }
 
     def _build_page_3(self) -> dict:
         """Page 3/4: EXPLOITS & STATUS EFFECTS (2-column layout, no sprites)."""
@@ -502,6 +517,8 @@ class GraphicalHelpMenu(BaseInputHandler):
 
         page = self.pages[self.current_page]
 
+        if page.get("examples"):
+            self._render_examples(page["examples"])
         if not page.get("sprites"):
             return
 
@@ -540,6 +557,46 @@ class GraphicalHelpMenu(BaseInputHandler):
 
             dest_rect = (pixel_x, pixel_y, scaled_width, scaled_height)
             renderer.copy(texture, dest=dest_rect)
+
+    def _render_examples(self, examples: list) -> None:
+        """Map cues drawn as on the map: (kind, column, row) for a tile whose top
+        left is at that console cell."""
+        from rsp.rendering.player_ring import ring_rect, ring_size
+        from rsp.rendering.state_markers import marker_rect, pip_rect
+
+        renderer = self.context.sdl_renderer
+        window_width, window_height = self.context.sdl_window.size
+        tm = self.tile_manager
+        overlays = tm.tile_mappings["overlays"]
+        for kind, char_x, char_y in examples:
+            x, y = CoordinateHelpers.char_to_pixel_coords(
+                console_x=char_x,
+                console_y=char_y,
+                window_width=window_width,
+                window_height=window_height,
+                console_width=GameConfig.SCREEN_WIDTH,
+                console_height=GameConfig.SCREEN_HEIGHT,
+            )
+            tile_rect = (x, y, tm.tile_width, tm.tile_height)
+            if kind == "player":
+                ring_cfg = overlays["player_ring"]
+                size = ring_size(tm.tile_width, ring_cfg)
+                renderer.copy(tm.get_player_ring(), dest=ring_rect(tile_rect, size, ring_cfg))
+                renderer.copy(tm.get_tile("player"), dest=tile_rect)
+            elif kind == "hostile_enemy":
+                renderer.copy(tm.get_tile("Hunter"), dest=tile_rect)
+                scale = overlays["state_markers"]["scale"]
+                renderer.copy(tm.get_state_marker("hostile"), dest=marker_rect(tile_rect, scale))
+            elif kind == "code_patch":
+                texture = tm.get_tile("codehack")
+                tinted = tm.is_tintable("codehack")
+                if tinted:
+                    texture.color_mod = Colors.GOLDEN
+                renderer.copy(texture, dest=tile_rect)
+                if tinted:
+                    texture.color_mod = (255, 255, 255)
+                scale = overlays["code_pips"]["scale"]
+                renderer.copy(tm.get_code_pips("golden"), dest=pip_rect(tile_rect, scale))
 
     def _render_text_layer(self, console: tcod.console.Console, page: dict):
         """Render text layer with transparency for sprites."""

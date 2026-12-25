@@ -75,11 +75,16 @@ yellow, orange and red as the states, so the halo is only the second cue: a
 badge in the top right corner of the tile (`?` alert, `!` hostile, pause bars
 disabled, none when unaware; `state_markers.py`) is the first. Vision cones and
 targeting zones are drawn under the sprites, stronger the more urgent the
-state, with an edge where they meet open floor (`overlays`). Pickups share one
+state, with an edge where they meet open floor (`overlays`). The Admin, which
+always sees the player, has no cone; the info panel says so instead. Zones leave
+out walls the player knows about. The aiming cursor is white when the shot
+works, gray when it would fail and red when it would hit the player
+(`src/rsp/utils/targeting.py`). Pickups share one
 pale halo (`pickup_tint`), so red or orange ones are not read as enemies; code
 hacks add one to six pips per colour. Damage shows as a white bar and a rising
 number (`hit_feedback.py`), never as a tint on the sprite. Movement arrows are joined
-by dots, so a path can be told from one that crosses it. The Reduced Motion setting stills halos, idle frames and the
+by dots, so a path can be told from one that crosses it, and shrink into the
+corner of a pickup's tile so the pickup stays visible (`arrows.on_pickup`). The Reduced Motion setting stills halos, idle frames and the
 trace frame, and High-Vis Cones uses `vision_cones_high_contrast`.
 The player and the Admin have four idle frames (`*_f0..3.png`), drawn
 by rule from the finished tile in the art workspace (`idle_frames.py`). Each

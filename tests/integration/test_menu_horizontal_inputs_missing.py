@@ -32,6 +32,11 @@ from rsp.ui.menu_help_lore import HelpMenu
 from rsp.ui.menu_settings import SettingsMenu
 
 
+def _master(menu):
+    """Index of Master Volume (the first option is the AUDIO header)."""
+    return next(i for i, o in enumerate(menu.options) if o.get("key") == "master")
+
+
 class TestSettingsMenuHorizontalInputs:
     """Test that Settings Menu receives horizontal gamepad inputs."""
 
@@ -59,8 +64,8 @@ class TestSettingsMenuHorizontalInputs:
         """
         initial_volume = settings_menu.settings.master_volume
 
-        # Select Master Volume option (index 0)
-        settings_menu.selected_option = 0
+        # Select Master Volume option
+        settings_menu.selected_option = _master(settings_menu)
 
         # Execute NAVIGATE_RIGHT (should increase volume)
         result = settings_menu.execute_action(InputAction.NAVIGATE_RIGHT)
@@ -114,7 +119,7 @@ class TestSettingsMenuHorizontalInputs:
         """
         # Set master volume to a known state
         settings_menu.settings.master_volume = 0.5
-        settings_menu.selected_option = 0  # Master Volume
+        settings_menu.selected_option = _master(settings_menu)
 
         # Create D-pad RIGHT press event
         dpad_right_event = tcod.event.ControllerButton(
@@ -144,7 +149,7 @@ class TestSettingsMenuHorizontalInputs:
         """
         # Set master volume to known state
         settings_menu.settings.master_volume = 0.5
-        settings_menu.selected_option = 0  # Master Volume
+        settings_menu.selected_option = _master(settings_menu)
 
         # Simulate what happens when left stick is pushed right
         # (The gamepad handler would generate NAVIGATE_RIGHT)

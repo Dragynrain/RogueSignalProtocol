@@ -76,6 +76,11 @@ def _engine(mode):
     if engine.dialogue_state.is_active():
         engine.dialogue_state.close()
     engine.enemy_manager.enemies.clear()
+    # An achievement popup left queued by an earlier test (same xdist worker)
+    # would draw over the map and break the alpha checks
+    from rsp.systems.achievements import AchievementManager
+
+    AchievementManager.clear_pending_popups()
     return engine
 
 

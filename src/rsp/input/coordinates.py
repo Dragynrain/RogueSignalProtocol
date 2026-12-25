@@ -44,6 +44,37 @@ class InputCoordinateConverter:
         return (800, 600)  # Fallback
 
     @staticmethod
+    def viewport_size(renderer, game, graphics_mode: str) -> tuple[int, int]:
+        """Map tiles visible across and down, as the map renderer draws them."""
+        if graphics_mode != "graphics" or not (
+            renderer and getattr(renderer, "tile_manager", None)
+        ):
+            return GameConfig.VIEWPORT_WIDTH(graphics_mode), GameConfig.VIEWPORT_HEIGHT(
+                graphics_mode
+            )
+        tiles = renderer.tile_manager
+        window_w, window_h = InputCoordinateConverter.get_render_size(renderer, game)
+        return (
+            GameConfig.VIEWPORT_WIDTH(graphics_mode, tiles.tile_width, window_w),
+            GameConfig.VIEWPORT_HEIGHT(graphics_mode, tiles.tile_height, window_h),
+        )
+
+    @staticmethod
+    def get_render_size(renderer, game) -> tuple[int, int]:
+        """Pixel size the map is drawn at: the SDL renderer's output size (what the
+        map renderer uses), else the window size."""
+        context = getattr(renderer, "context", None) or getattr(game, "context", None)
+        sdl_renderer = getattr(context, "sdl_renderer", None)
+        if sdl_renderer is not None:
+            try:
+                size = sdl_renderer.output_size
+                if size:
+                    return tuple(size)
+            except (AttributeError, TypeError):
+                pass
+        return InputCoordinateConverter.get_window_dimensions(renderer, game)
+
+    @staticmethod
     def pixel_to_world_position(
         pixel_x: float,
         pixel_y: float,
@@ -99,9 +130,11 @@ class InputCoordinateConverter:
                 )
                 return None
 
-        # Use graphics_mode to handle coordinate conversion
-        viewport_width = GameConfig.VIEWPORT_WIDTH(graphics_mode)
-        viewport_height = GameConfig.VIEWPORT_HEIGHT(graphics_mode)
+        # The map view's real size: in graphics mode it comes from the window and
+        # tile size, so clicks on the side and bottom panels are not map clicks
+        viewport_width, viewport_height = InputCoordinateConverter.viewport_size(
+            renderer, game, graphics_mode
+        )
         status_bar_height = GameConfig.STATUS_BAR_HEIGHT()
 
         # Both graphics and glyph modes: subtract status bar height to get viewport position

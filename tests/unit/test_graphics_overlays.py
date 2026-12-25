@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from rsp.core.config import GameConfig, GameSettings
-from rsp.entities.base import EnemyState, Position
+from rsp.entities.base import Colors, EnemyState, Position
 from rsp.rendering.graphics import GraphicsMapRenderer
 from rsp.rendering.tiles import TileManager
 from rsp.utils.colors import ColorManager
@@ -337,7 +337,8 @@ class TestTargetingUnderSprites:
         assert len(copies_at_fill) == 2, "range, then area"
         assert max(copies_at_fill) <= first
 
-    def test_overlay_layer_only_draws_the_cursor_in_white(self, engine):
+    def test_overlay_layer_only_draws_the_cursor(self, engine):
+        """Aimed at your own tile, the blast would hit you: the cursor is red."""
         self._target(engine)
         r, ctx, sprites, _ = _renderer()
         tints = []
@@ -350,7 +351,7 @@ class TestTargetingUnderSprites:
         r._render_movement_prediction = Mock()
         r.render_overlay_layer(engine)
         ctx.sdl_renderer.fill_rect.assert_not_called()
-        assert tints[0] == (255, 255, 255)
+        assert tints[0] == Colors.RED
 
     def test_fills_are_light_enough_to_see_the_floor(self):
         with open("graphics_tiles.json", encoding="utf-8") as f:

@@ -46,19 +46,30 @@ def settings_menu(settings):
 
 
 class TestSettingsMenuNavigation:
+    def test_starts_on_master_volume_not_the_audio_header(self, settings_menu):
+        assert settings_menu.options[settings_menu.selected_option]["key"] == "master"
+
     def test_keyboard_up_down_navigation(self, settings_menu):
+        start = settings_menu.selected_option
         settings_menu.handle_input(_key(tcod.event.KeySym.DOWN))
-        assert settings_menu.selected_option == 1
+        assert settings_menu.selected_option == start + 1
         settings_menu.handle_input(_key(tcod.event.KeySym.UP))
-        assert settings_menu.selected_option == 0
+        assert settings_menu.selected_option == start
+
+    def test_navigation_skips_group_headers(self, settings_menu):
+        _select(settings_menu, key="music_boost")
+        settings_menu.handle_input(_key(tcod.event.KeySym.DOWN))
+        assert settings_menu.options[settings_menu.selected_option]["key"] == "graphics_mode"
 
     def test_dpad_up_down_navigation(self, settings_menu):
+        start = settings_menu.selected_option
         settings_menu.handle_input(InputTestHelper.create_dpad_event("down", pressed=True))
-        assert settings_menu.selected_option == 1
+        assert settings_menu.selected_option == start + 1
 
     def test_left_stick_vertical_navigation(self, settings_menu):
+        start = settings_menu.selected_option
         settings_menu.handle_input(InputTestHelper.create_stick_event("left", "y", 32767))
-        assert settings_menu.selected_option == 1
+        assert settings_menu.selected_option == start + 1
 
     def test_dpad_release_stops_navigation(self, settings_menu):
         settings_menu.handle_input(InputTestHelper.create_dpad_event("down", pressed=True))

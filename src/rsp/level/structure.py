@@ -578,6 +578,8 @@ class BSPRoomGenerator(RoomGenerator):
         super().__init__(game_map)
         self.bsp_tree: tcod.bsp.BSP | None = None
         self.leaf_rooms: list[tuple[int, int, int, int]] = []
+        # Leaf node (by id) -> the room carved in it
+        self._leaf_room_of: dict[int, tuple[int, int, int, int]] = {}
 
     def create_bsp_rooms(self, level: int) -> list[tuple[int, int, int, int]]:
         """
@@ -620,10 +622,12 @@ class BSPRoomGenerator(RoomGenerator):
             min_height=min_room_size,
             max_horizontal_ratio=1.5,  # Prefer more square-ish partitions
             max_vertical_ratio=1.5,
+            seed=get_rng(),  # the level's seeded RNG, so a seed always gives the same map
         )
 
         # Create rooms in leaf nodes
         self.leaf_rooms = []
+        self._leaf_room_of = {}
         self._create_rooms_in_leaves(self.bsp_tree, level)
 
         logging.debug(f"BSP Gen: Created {len(self.leaf_rooms)} BSP rooms")
@@ -679,6 +683,7 @@ class BSPRoomGenerator(RoomGenerator):
         # Carve the room
         self.carve_room(room, room_type, level)
         self.leaf_rooms.append(room)
+        self._leaf_room_of[id(node)] = room
 
         logging.debug(
             f"BSP Gen: Leaf room created: type={room_type}, pos=({room_x},{room_y}), size={room_width}x{room_height}"
@@ -700,6 +705,30 @@ class BSPRoomGenerator(RoomGenerator):
 
         logging.debug(f"BSP Gen: Connecting {len(self.leaf_rooms)} BSP rooms via tree structure")
         self._connect_nodes(self.bsp_tree, corridor_generator)
+        self._connect_spawn(corridor_generator)
+
+    # The player's spawn tile (LevelGenerator seals off floor unreachable from it)
+    SPAWN = (6, 6)
+
+    def _connect_spawn(self, corridor_generator) -> None:
+        """Join the spawn tile to the nearest room. The tree joins partition
+        centres, which need not pass the spawn tile, and floor cut off from the
+        spawn is sealed later, which could leave only the spawn's pocket."""
+        if not self.leaf_rooms:
+            return
+        sx, sy = self.SPAWN
+
+        def centre(room):
+            x, y, w, h = room
+            return (x + w // 2, y + h // 2)
+
+        tx, ty = min(
+            (centre(room) for room in self.leaf_rooms),
+            key=lambda c: abs(c[0] - sx) + abs(c[1] - sy),
+        )
+        corridor_generator.create_curved_corridor(
+            sx, sy, tx, ty, corridor_generator.get_corridor_width()
+        )
 
     def _connect_nodes(self, node: tcod.bsp.BSP, corridor_generator) -> tuple[int, int]:
         """
@@ -719,8 +748,13 @@ class BSPRoomGenerator(RoomGenerator):
         center_x = node.x + node.width // 2
         center_y = node.y + node.height // 2
 
-        # Leaf node - return center point
+        # Leaf node - its room's centre (the partition's centre may lie outside
+        # the room, so a corridor to it could miss the room entirely)
         if not node.children:
+            room = self._leaf_room_of.get(id(node))
+            if room is not None:
+                x, y, w, h = room
+                return (x + w // 2, y + h // 2)
             return (center_x, center_y)
 
         # Internal node - connect children and return our connection point
@@ -738,8 +772,9 @@ class BSPRoomGenerator(RoomGenerator):
 
         logging.debug(f"BSP Gen: Connected ({x1},{y1}) <-> ({x2},{y2}), width={corridor_width}")
 
-        # Return our center as connection point for parent
-        return (center_x, center_y)
+        # Hand the parent a point on the corridors just carved (a room centre),
+        # not this partition's centre, which may lie in solid wall
+        return point1
 
 
 # ============================================================================

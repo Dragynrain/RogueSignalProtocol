@@ -184,6 +184,9 @@ class GameRenderer:
             game.pending_death_dialogue = False
             # Note: Death sounds are played once in PlayerDeathHandler, not here
 
+        # Popups first, so an open dialogue is drawn over one already showing
+        self._render_achievement_popups(console, game)
+
         # Render dialogue system (highest priority overlay)
         if game.dialogue_state.is_active():
             dialogue = game.dialogue_state.get_active()
@@ -196,18 +199,19 @@ class GameRenderer:
                     game.last_mouse_tile_y,
                 )
 
-        self._render_achievement_popups(console, game)
-
     @staticmethod
     def _render_achievement_popups(console: tcod.console.Console, game) -> None:
-        """Show achievement popups, unless turned off in the settings. A new one
-        waits while a dialogue is open, so it never covers the dialogue's text."""
+        """Show achievement popups, unless turned off in the settings. They are
+        drawn before the dialogue, which covers one already showing, and while a
+        dialogue is open they wait: no new one starts and none moves on."""
         if not hasattr(game, "achievement_popup_manager"):
             return
         if not (hasattr(game, "settings") and game.settings.show_achievement_popups):
             return
         manager = game.achievement_popup_manager
-        if game.dialogue_state.is_active() and not manager.has_active_popup():
+        if game.dialogue_state.is_active():
+            if manager.has_active_popup():
+                manager.render(console)
             return
         manager.update()
         manager.render(console)
@@ -272,8 +276,6 @@ class GameRenderer:
                     game.last_mouse_tile_x,
                     game.last_mouse_tile_y,
                 )
-
-        self._render_achievement_popups(console, game)
 
         # For overlay screens (inventory, help, lore), we need to present in graphics mode too.
         # NOTE: Unlike the main game screen, overlay screens do NOT set console transparency.

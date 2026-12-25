@@ -25,6 +25,8 @@ class TestEntityInspectorPriority:
     def test_out_of_bounds_position_handled(self):
         """Test that out-of-bounds positions are handled gracefully."""
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.game_map = Mock()
         game.game_map.width = 50
         game.game_map.height = 50
@@ -40,6 +42,8 @@ class TestEntityInspectorPriority:
     def test_player_has_highest_priority(self):
         """Test that player is inspected even if other entities at same position."""
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.game_map = Mock()
         game.game_map.width = 50
         game.game_map.height = 50
@@ -57,7 +61,7 @@ class TestEntityInspectorPriority:
             "speed_boost_turns": 0,
             "enhanced_vision_turns": 0,
             "exploit_efficiency_turns": 0,
-            "invisible_turns": 0,
+            "traffic_masquerade_turns": 0,
             "virus_turns": 0,
             "movement_slowed_turns": 0,
         }
@@ -72,6 +76,8 @@ class TestEntityInspectorPriority:
     def test_enemy_priority_over_items(self):
         """Test that enemies are inspected before items."""
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.game_map = Mock()
         game.game_map.width = 50
         game.game_map.height = 50
@@ -107,6 +113,8 @@ class TestEntityInspectorPriority:
     def test_items_priority_over_terrain(self):
         """Test that items are inspected before terrain."""
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.game_map = Mock()
         game.game_map.width = 50
         game.game_map.height = 50
@@ -143,6 +151,8 @@ class TestPlayerInspection:
     def test_player_basic_stats_displayed(self):
         """Test that player's basic stats are shown correctly."""
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.game_map = Mock()
         game.game_map.width = 50
         game.game_map.height = 50
@@ -160,7 +170,7 @@ class TestPlayerInspection:
             "speed_boost_turns": 0,
             "enhanced_vision_turns": 0,
             "exploit_efficiency_turns": 0,
-            "invisible_turns": 0,
+            "traffic_masquerade_turns": 0,
             "virus_turns": 0,
             "movement_slowed_turns": 0,
         }
@@ -175,6 +185,8 @@ class TestPlayerInspection:
     def test_player_with_status_effects(self):
         """Test that player status effects are displayed."""
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.game_map = Mock()
         game.game_map.width = 50
         game.game_map.height = 50
@@ -192,7 +204,7 @@ class TestPlayerInspection:
             "speed_boost_turns": 3,
             "enhanced_vision_turns": 5,
             "exploit_efficiency_turns": 0,
-            "invisible_turns": 2,
+            "traffic_masquerade_turns": 2,
             "virus_turns": 0,
             "movement_slowed_turns": 0,
         }
@@ -206,6 +218,8 @@ class TestPlayerInspection:
     def test_player_with_negative_effects(self):
         """Test that player negative effects are displayed."""
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.game_map = Mock()
         game.game_map.width = 50
         game.game_map.height = 50
@@ -223,7 +237,7 @@ class TestPlayerInspection:
             "speed_boost_turns": 0,
             "enhanced_vision_turns": 0,
             "exploit_efficiency_turns": 0,
-            "invisible_turns": 0,
+            "traffic_masquerade_turns": 0,
             "virus_turns": 4,
             "movement_slowed_turns": 2,
         }
@@ -236,6 +250,8 @@ class TestPlayerInspection:
     def test_player_no_status_effects(self):
         """Test that 'None' is shown when no status effects active."""
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.game_map = Mock()
         game.game_map.width = 50
         game.game_map.height = 50
@@ -253,7 +269,7 @@ class TestPlayerInspection:
             "speed_boost_turns": 0,
             "enhanced_vision_turns": 0,
             "exploit_efficiency_turns": 0,
-            "invisible_turns": 0,
+            "traffic_masquerade_turns": 0,
             "virus_turns": 0,
             "movement_slowed_turns": 0,
         }
@@ -269,6 +285,8 @@ class TestEnemyInspection:
     def test_unaware_enemy_display(self):
         """Test that unaware enemies show correct color and state."""
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.game_map = Mock()
         game.game_map.width = 50
         game.game_map.height = 50
@@ -299,6 +317,8 @@ class TestEnemyInspection:
     def test_alert_enemy_display(self):
         """Test that alert enemies show correct color and state."""
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.game_map = Mock()
         game.game_map.width = 50
         game.game_map.height = 50
@@ -329,6 +349,8 @@ class TestEnemyInspection:
     def test_hostile_enemy_display(self):
         """Test that hostile enemies show correct color and state."""
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.game_map = Mock()
         game.game_map.width = 50
         game.game_map.height = 50
@@ -359,6 +381,8 @@ class TestEnemyInspection:
     def test_disabled_enemy_shows_turns(self):
         """Test that disabled enemies show remaining disabled turns."""
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.game_map = Mock()
         game.game_map.width = 50
         game.game_map.height = 50
@@ -388,6 +412,8 @@ class TestEnemyInspection:
     def test_enemy_movement_descriptions(self):
         """Test that different enemy movement types show correct descriptions."""
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.game_map = Mock()
         game.game_map.width = 50
         game.game_map.height = 50
@@ -434,6 +460,8 @@ class TestItemInspection:
     def test_discovered_code_hack_shows_effect(self):
         """Test that discovered code hacks show their effect."""
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.game_map = Mock()
         game.game_map.width = 50
         game.game_map.height = 50
@@ -460,6 +488,8 @@ class TestItemInspection:
     def test_unknown_code_hack_shows_unknown(self):
         """Test that undiscovered code hacks show 'Unknown effect'."""
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.game_map = Mock()
         game.game_map.width = 50
         game.game_map.height = 50
@@ -487,6 +517,8 @@ class TestItemInspection:
         from rsp.entities.base import ExploitDefinition
 
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.game_map = Mock()
         game.game_map.width = 50
         game.game_map.height = 50
@@ -527,6 +559,8 @@ class TestItemInspection:
     def test_story_fragment_shows_index(self):
         """Test that story fragments show their fragment index."""
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.game_map = Mock()
         game.game_map.width = 50
         game.game_map.height = 50
@@ -557,6 +591,8 @@ class TestSpecialTileInspection:
     def test_gateway_shows_level_info(self):
         """Test that gateway shows current level exit info."""
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.game_map = Mock()
         game.game_map.width = 50
         game.game_map.height = 50
@@ -592,6 +628,8 @@ class TestSpecialTileInspection:
     def test_cooling_node_identified(self):
         """Test that cooling nodes are properly identified."""
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.game_map = Mock()
         game.game_map.width = 50
         game.game_map.height = 50
@@ -623,6 +661,8 @@ class TestTerrainInspection:
     def test_wall_identified(self):
         """Test that walls are properly identified."""
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.game_map = Mock()
         game.game_map.width = 50
         game.game_map.height = 50
@@ -653,6 +693,8 @@ class TestTerrainInspection:
     def test_shadow_identified(self):
         """Test that shadows are properly identified."""
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.game_map = Mock()
         game.game_map.width = 50
         game.game_map.height = 50
@@ -685,6 +727,8 @@ class TestTerrainInspection:
     def test_floor_default(self):
         """Test that empty floor tiles are default."""
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.game_map = Mock()
         game.game_map.width = 50
         game.game_map.height = 50
@@ -764,6 +808,8 @@ class TestInfoPanelRendering:
 
         # Use actual exploit with long description from game data
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.player = Mock()
         game.player.temporary_effects = {"exploit_efficiency_turns": 0}
 
@@ -795,6 +841,8 @@ class TestInfoPanelRendering:
         from rsp.ui.info_panel import InfoProvider
 
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
 
         # Create entity info with long description and details
         entity_info = {
@@ -842,6 +890,8 @@ class TestInfoPanelRendering:
         from rsp.ui.info_panel import InfoProvider
 
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
 
         # Test discovered code hack with long description
         entity_info = {
@@ -869,6 +919,8 @@ class TestInfoPanelColorCoding:
         from rsp.utils.colors import ColorManager
 
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.player = Mock()
         game.player.temporary_effects = {"exploit_efficiency_turns": 0}
 
@@ -901,6 +953,8 @@ class TestInfoPanelColorCoding:
         from rsp.ui.info_panel import InfoProvider
 
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.code_hack_effects = {
             "red": ("cpu_restore", "Restores CPU"),
             "green": ("heat_reduction", "Reduces heat"),
@@ -937,6 +991,8 @@ class TestInfoPanelColorCoding:
         from rsp.ui.info_panel import InfoProvider
 
         game = Mock()
+        game.game_state.threat_scan_turns = 0
+        game.ascension_modifiers.melee_heat_bonus = 0
         game.show_inventory = True
         game.inventory_selection = 0  # First item selected
         game.player = Mock()

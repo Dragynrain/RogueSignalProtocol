@@ -99,6 +99,15 @@ def arrow_rect(tile_rect: tuple[int, int, int, int], scale: float) -> tuple[int,
     return (x + (w - aw) // 2, y + (h - ah) // 2, aw, ah)
 
 
+def corner_arrow_rect(
+    tile_rect: tuple[int, int, int, int], scale: float
+) -> tuple[int, int, int, int]:
+    """An arrow on a pickup's tile: scaled down into the top left corner, so the
+    pickup in the middle stays visible (its pips are bottom right)."""
+    x, y, w, h = tile_rect
+    return (x, y, round(w * scale), round(h * scale))
+
+
 def arrow_step(step: int, values: list[float]) -> float:
     """The value for the arrow `step` moves ahead (0 is the next move); steps past
     the list keep its last value."""

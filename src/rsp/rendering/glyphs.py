@@ -541,7 +541,8 @@ class GlyphsMapRenderer(MapRendererBase):
         vision_range: int,
         use_graphics=False,
     ):
-        """Render enemy vision range overlays."""
+        """Render enemy vision range overlays. Invisibility hides them all. The
+        Admin has none: it sees the player anywhere (the info panel says so)."""
         if game.player.is_invisible():
             return
 
@@ -553,7 +554,7 @@ class GlyphsMapRenderer(MapRendererBase):
             renderer = self.context.sdl_renderer
 
         for enemy in game.enemies:
-            if enemy.disabled_turns > 0:
+            if enemy.disabled_turns > 0 or enemy.type == "admin":
                 continue
 
             # Show vision overlays for visible enemies OR if Threat Scan is active
@@ -626,54 +627,55 @@ class GlyphsMapRenderer(MapRendererBase):
         # Enemies have full vision range regardless of whether they're in a blind spot
         # The blind spot mechanic only affects whether they can see players IN blind spots
         # Use enemy.vision_range to include ascension bonuses (A1 scanner, A5 all enemies)
-        actual_vision_range = enemy.vision_range
+        for world_x, world_y in self._enemy_vision_tiles(enemy, game_map, visible_tiles):
+            screen_x = world_x - camera_offset.x
+            screen_y = world_y - camera_offset.y + 1
 
+            if (
+                0 <= screen_x < GameConfig.GAME_AREA_WIDTH()
+                and 1 <= screen_y < GameConfig.SCREEN_HEIGHT - GameConfig.PANEL_HEIGHT
+            ):
+                if use_graphics and renderer:
+                    # Graphics mode: Draw corner brackets
+                    tile_rect = self._get_tile_rect(screen_x, screen_y)
+                    self._draw_corner_brackets(
+                        renderer,
+                        tile_rect,
+                        overlay_color,
+                        bracket_size=GameConfig.VISION_BRACKET_SIZE(),
+                    )
+                else:
+                    # Classic mode: Highlight background
+                    self._safely_overlay_tile(console, screen_x, screen_y, overlay_color)
+
+    @staticmethod
+    def _enemy_vision_tiles(enemy, game_map, visible_tiles) -> list[tuple[int, int]]:
+        """Tiles an enemy's overlay marks: those it can see, of the ones the player
+        sees, without the enemy's own tile."""
+        actual_vision_range = enemy.vision_range
+        enemy_pos = Position(enemy.x, enemy.y)
+        tiles = []
         for dx in range(-actual_vision_range, actual_vision_range + 1):
             for dy in range(-actual_vision_range, actual_vision_range + 1):
                 # Use Euclidean distance to match the actual trace_level logic
-                if dx * dx + dy * dy <= actual_vision_range * actual_vision_range:
-                    world_x = enemy.x + dx
-                    world_y = enemy.y + dy
-
-                    # Skip the enemy's own tile (no redundant indicators)
-                    if world_x == enemy.x and world_y == enemy.y:
-                        continue
-
-                    # Only show vision on tiles the player can actually see (no fog of war vision)
-                    world_pos = Position(world_x, world_y)
-                    if (world_x, world_y) not in visible_tiles:
-                        continue
-
-                    # Skip walls - enemies can't see into walls anyway
-                    if game_map.is_wall(world_pos):
-                        continue
-
-                    # Skip blind spots - enemies can't see into blind spots unless adjacent
-                    if game_map.is_blind_spot(world_pos):
-                        # Show vision marker if enemy is adjacent to this blind spot
-                        enemy_pos = Position(enemy.x, enemy.y)
-                        if enemy_pos.grid_distance_to(world_pos) > 1:
-                            continue
-
-                    screen_x = world_x - camera_offset.x
-                    screen_y = world_y - camera_offset.y + 1
-
-                    if (
-                        0 <= screen_x < GameConfig.GAME_AREA_WIDTH()
-                        and 1 <= screen_y < GameConfig.SCREEN_HEIGHT - GameConfig.PANEL_HEIGHT
-                    ):
-                        if use_graphics and renderer:
-                            # Graphics mode: Draw corner brackets
-                            tile_rect = self._get_tile_rect(screen_x, screen_y)
-                            self._draw_corner_brackets(
-                                renderer,
-                                tile_rect,
-                                overlay_color,
-                                bracket_size=GameConfig.VISION_BRACKET_SIZE(),
-                            )
-                        else:
-                            # Classic mode: Highlight background
-                            self._safely_overlay_tile(console, screen_x, screen_y, overlay_color)
+                if dx * dx + dy * dy > actual_vision_range * actual_vision_range:
+                    continue
+                world_x, world_y = enemy.x + dx, enemy.y + dy
+                # Skip the enemy's own tile (no redundant indicators)
+                if (dx, dy) == (0, 0):
+                    continue
+                # Only show vision on tiles the player can actually see (no fog of war vision)
+                if (world_x, world_y) not in visible_tiles:
+                    continue
+                world_pos = Position(world_x, world_y)
+                # Skip walls - enemies can't see into walls anyway
+                if game_map.is_wall(world_pos):
+                    continue
+                # Blind spots: enemies only see into them when adjacent
+                if game_map.is_blind_spot(world_pos) and enemy_pos.grid_distance_to(world_pos) > 1:
+                    continue
+                tiles.append((world_x, world_y))
+        return tiles
 
     def _safely_overlay_tile(
         self, console: tcod.console.Console, x: int, y: int, bg_color: tuple[int, int, int]
@@ -995,9 +997,12 @@ class GlyphsMapRenderer(MapRendererBase):
             cursor_pos = game.look_cursor_position
             cursor_color = Colors.CYAN  # Cyan for look mode
             char = GameGlyphs.TARGETING
-        else:  # targeting_mode
+        else:  # targeting_mode: white works, gray would fail, red would hit you
+            from rsp.utils.targeting import cursor_color as aim_color
+            from rsp.utils.targeting import cursor_state
+
             cursor_pos = game.cursor_position
-            cursor_color = Colors.RED  # Red for targeting mode
+            cursor_color = aim_color(cursor_state(game))
             char = GameGlyphs.TARGETING
 
         # Get renderer for graphics mode
@@ -1017,7 +1022,7 @@ class GlyphsMapRenderer(MapRendererBase):
                 texture = self.tile_manager.get_tile("targeting")
                 if texture:
                     tile_rect = self._get_tile_rect(cursor_screen_x, cursor_screen_y)
-                    # Tint based on mode (red for targeting, cyan for look)
+                    # Tint: the aiming state (targeting.cursor_color), cyan for look
                     texture.color_mod = cursor_color
                     renderer.copy(texture, dest=tile_rect)
                     # Reset color_mod
