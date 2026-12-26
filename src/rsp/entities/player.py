@@ -18,12 +18,13 @@ from typing import TYPE_CHECKING
 
 from rsp.core.config import GameConfig
 from rsp.entities.base import Position, PositionValidator
+from rsp.entities.cpu_changes import TracksCpu
 
 if TYPE_CHECKING:
     from rsp.entities.characters import Enemy
 
 
-class Player:
+class Player(TracksCpu):
     """
     Player character managing stats, position, abilities, and inventory.
 

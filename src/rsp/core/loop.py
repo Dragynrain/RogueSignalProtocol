@@ -407,7 +407,7 @@ def _process_menu_action(
         return current_menu, (None, True)  # game=None, should_exit=True
 
     elif action == "settings":
-        menus["settings_menu"].selected_option = 0  # Reset to top when entering
+        menus["settings_menu"].reset_selection()  # First option, not a header
         menu_stack.append(current_menu)
         return menus["settings_menu"], None
 

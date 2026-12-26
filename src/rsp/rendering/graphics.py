@@ -19,6 +19,7 @@ from rsp.rendering.overlay_rules import (
     arrow_color,
     arrow_rect,
     arrow_step,
+    corner_arrow_rect,
     edge_strips,
     halo_tint,
     health_bar_rects,
@@ -161,9 +162,7 @@ class GraphicsMapRenderer(MapRendererBase):
         vision_range = game.player.get_vision_range()
 
         # LAYER 1: Render terrain sprites (floors, walls) for visible and remembered tiles
-        graphics_mode = self._get_graphics_mode()
-        viewport_width = GameConfig.VIEWPORT_WIDTH(graphics_mode)
-        viewport_height = GameConfig.VIEWPORT_HEIGHT(graphics_mode)
+        viewport_width, viewport_height = self.viewport_size()
 
         terrain_tint = tuple(self._mood(game)["terrain_tint"])
 
@@ -800,13 +799,17 @@ class GraphicsMapRenderer(MapRendererBase):
         if not game.targeting_mode and not game.look_mode:
             return
 
-        # White when targeting: it stays clear of every enemy and zone colour
+        # Aiming: white when the shot works (clear of every enemy and zone
+        # colour), gray when it would fail, red when it would hit you too
         if game.look_mode:
             cursor_pos = game.look_cursor_position
             cursor_color = Colors.CYAN
         else:
+            from rsp.utils.targeting import cursor_color as aim_color
+            from rsp.utils.targeting import cursor_state
+
             cursor_pos = game.cursor_position
-            cursor_color = Colors.PURE_WHITE
+            cursor_color = aim_color(cursor_state(game))
 
         renderer = self.context.sdl_renderer
 
@@ -834,9 +837,26 @@ class GraphicsMapRenderer(MapRendererBase):
         if exploit is None:
             return
         cfg = self.tile_manager.tile_mappings["overlays"]["targeting"]
+        game_map = game.game_map
+        width, height = game_map.width, game_map.height
+        known = game_map.explored_tiles | set(game.visible_tiles)
+
+        def on_map(tiles):
+            """On the map and not a wall the player knows about. Unknown tiles
+            stay in: leaving their walls out would show where the walls are."""
+            return {
+                (x, y)
+                for x, y in tiles
+                if 0 <= x < width
+                and 0 <= y < height
+                and not ((x, y) in known and game_map.is_wall(Position(x, y)))
+            }
+
         self._draw_zone(
-            self._targeting_range_tiles(
-                game, game.targeting_exploit, game.player.position, exploit.range
+            on_map(
+                self._targeting_range_tiles(
+                    game, game.targeting_exploit, game.player.position, exploit.range
+                )
             ),
             ColorManager.get_targeting_color("range_overlay"),
             cfg["range"],
@@ -844,7 +864,7 @@ class GraphicsMapRenderer(MapRendererBase):
         )
         if exploit.targeting == TargetingMode.AREA:
             self._draw_zone(
-                self._square(game.cursor_position, exploit.effect_radius),
+                on_map(self._square(game.cursor_position, exploit.effect_radius)),
                 ColorManager.get_targeting_color("area_overlay"),
                 cfg["area"],
                 camera_offset,
@@ -869,16 +889,10 @@ class GraphicsMapRenderer(MapRendererBase):
         if exploit_key != "system_hop":
             return tiles
 
-        def can_hop(target: Position) -> bool:
-            return (
-                game.game_map.is_blind_spot(target)
-                and game.game_map.is_valid_position(target)
-                # Bresenham gives more intuitive targeting
-                and game.game_map.has_line_of_sight_bresenham(center, target)
-                and not game._get_enemy_at(target)
-            )
+        from rsp.utils.targeting import can_hop_to
 
-        return {(x, y) for x, y in tiles if can_hop(Position(x, y))}
+        # Only enemies the player can see count as occupying a blind spot
+        return {(x, y) for x, y in tiles if can_hop_to(game, center, Position(x, y))}
 
     def _draw_zone(self, tiles: set[tuple[int, int]], color, style: dict, camera_offset: Position):
         """Fill a set of map tiles lightly and outline it. style: fill and edge
@@ -937,10 +951,17 @@ class GraphicsMapRenderer(MapRendererBase):
             # Determine if this is a valid walkable tile
             from rsp.entities.base import PositionValidator
 
+            known = (hover_pos.x, hover_pos.y) in game.game_map.explored_tiles or (
+                hover_pos.x,
+                hover_pos.y,
+            ) in game.visible_tiles
             is_walkable = PositionValidator.is_basic_valid_position(hover_pos, game.game_map)
 
-            # Color: Green for walkable tiles, Yellow for blocked tiles (walls, etc.)
-            if is_walkable:
+            # Color: Green for walkable tiles, Yellow for blocked tiles (walls, etc.),
+            # gray on tiles the player knows nothing about, so the mouse cannot probe them
+            if not known:
+                highlight_color = (128, 128, 128, 180)  # Gray, semi-transparent
+            elif is_walkable:
                 highlight_color = (0, 255, 0, 180)  # Green, semi-transparent
             else:
                 highlight_color = (255, 255, 0, 180)  # Yellow, semi-transparent
@@ -1007,14 +1028,16 @@ class GraphicsMapRenderer(MapRendererBase):
     def _render_vision_overlays(self, game, camera_offset: Position, vision_range: int):
         """Fill the tiles enemies can see, drawn under the sprites. Overlapping
         cones are merged (overlay_rules.merge_vision_cones): each tile is filled
-        once, in the most urgent state's colour, so cones never stack up."""
+        once, in the most urgent state's colour, so cones never stack up.
+        Invisibility hides the player from every enemy, so it hides every cone.
+        The Admin has no cone: it sees the player anywhere, which a cone over
+        every tile would only paint red (the info panel says so instead)."""
         if game.player.is_invisible():
             return
-
         threat_scan_active = game.game_state.threat_scan_turns > 0
         cones = []
         for enemy in game.enemies:
-            if enemy.disabled_turns > 0:
+            if enemy.disabled_turns > 0 or enemy.type == "admin":
                 continue
             # Show vision overlays for visible enemies OR if Threat Scan is active
             can_see_enemy = game.player.can_see_enemy(enemy, game.game_map)
@@ -1118,6 +1141,24 @@ class GraphicsMapRenderer(MapRendererBase):
             previous = point
         self._fill_rects(dots)
 
+    @staticmethod
+    def _known_pickup_at(game, point: Position) -> bool:
+        """A pickup, node or gateway on a tile the player has seen."""
+        key = (point.x, point.y)
+        game_map = game.game_map
+        if key not in game_map.explored_tiles and key not in game.visible_tiles:
+            return False
+        stores = (
+            game_map.code_hacks,
+            game_map.exploit_pickups,
+            game_map.permanent_upgrades,
+            game_map.story_fragments,
+            game_map.cpu_recovery_nodes,
+            game_map.cooling_nodes,
+            game_map.ghost_nodes,
+        )
+        return any(key in store for store in stores) or game_map.gateway == point
+
     def _render_movement_prediction(self, game, camera_offset: Position, vision_range: int):
         """Render next 3 predicted moves for all moving enemies using directional arrow sprites."""
         renderer = self.context.sdl_renderer
@@ -1154,12 +1195,19 @@ class GraphicsMapRenderer(MapRendererBase):
                         texture = self.tile_manager.get_tile("arrow")
                         if texture:
                             # Smaller than a tile and fading with each step ahead,
-                            # so the enemy stays the focus (overlays.arrows).
+                            # so the enemy stays the focus (overlays.arrows). On a
+                            # pickup or node it shrinks into the top left corner,
+                            # so what lies there can still be told apart.
                             arrows = self.tile_manager.tile_mappings["overlays"]["arrows"]
-                            tile_rect = arrow_rect(
-                                self._get_tile_rect(screen_x, screen_y),
-                                arrow_step(i, arrows["scale"]),
-                            )
+                            if self._known_pickup_at(game, point):
+                                tile_rect = corner_arrow_rect(
+                                    self._get_tile_rect(screen_x, screen_y), arrows["on_pickup"]
+                                )
+                            else:
+                                tile_rect = arrow_rect(
+                                    self._get_tile_rect(screen_x, screen_y),
+                                    arrow_step(i, arrows["scale"]),
+                                )
 
                             # Calculate rotation angle from previous position to this position
                             angle = prev_pos.angle_to(point)

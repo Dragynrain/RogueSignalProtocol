@@ -206,6 +206,7 @@ class TestMousePixelToWorldConversion:
         mock_renderer.tile_manager = Mock()
         mock_renderer.tile_manager.tile_width = 32
         mock_renderer.tile_manager.tile_height = 32
+        mock_renderer.context.sdl_renderer.output_size = (1920, 1080)
 
         # Mock the coordinate conversion
         with patch(

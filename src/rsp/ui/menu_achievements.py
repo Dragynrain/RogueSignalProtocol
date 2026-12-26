@@ -20,6 +20,18 @@ from rsp.ui.screen_utils import ScreenRenderingUtils, ScrollableListManager
 class AchievementsMenu(BaseMenu):
     """Achievements viewer menu for main menu."""
 
+    # Category order and titles: every category in ALL_ACHIEVEMENTS (test-enforced)
+    CATEGORIES = [
+        ("early", "GETTING STARTED"),
+        ("combat", "COMBAT MASTERY"),
+        ("stealth", "STEALTH MASTERY"),
+        ("efficiency", "EFFICIENCY & SPEED"),
+        ("challenge", "CHALLENGE RUNS"),
+        ("mastery", "MASTERY & COLLECTION"),
+        ("lifetime", "LIFETIME"),
+        ("ascension", "ASCENSION"),
+    ]
+
     # Per-screen scroll speed configuration
     ARROW_SCROLL_SPEED = 3  # Lines per arrow key press
     PAGE_SCROLL_SPEED = 30  # Lines per Page Up/Down
@@ -116,18 +128,7 @@ class AchievementsMenu(BaseMenu):
         session = get_current_session()
         lifetime = load_lifetime_metrics()
 
-        # Category order and titles
-        categories = [
-            ("combat", "COMBAT MASTERY"),
-            ("stealth", "STEALTH MASTERY"),
-            ("efficiency", "EFFICIENCY & SPEED"),
-            ("challenge", "CHALLENGE RUNS"),
-            ("mastery", "MASTERY & COLLECTION"),
-            ("lifetime", "LIFETIME"),
-            ("ascension", "ASCENSION"),
-        ]
-
-        for category_id, category_title in categories:
+        for category_id, category_title in self.CATEGORIES:
             # Category header
             lines.append(
                 {"x": 2, "text": f"=== {category_title} ===", "color": Colors.ELECTRIC_PURPLE}

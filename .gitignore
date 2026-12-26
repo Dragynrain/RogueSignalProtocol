@@ -96,5 +96,8 @@ marketing/cinematic/k5_avatar_med_s1.png
 marketing/cinematic/v2_create_s101.mp4
 marketing/cinematic/v3_hands_s101.mp4
 
+# Output of scripts/playtest_captures.py (default --out)
+/playtest_captures/
+
 # Per-release working copies made by build/new-release.bat
 /RELEASE_CHECKLIST_*.md

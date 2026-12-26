@@ -2,7 +2,7 @@
 
 All notable changes to Rogue Signal Protocol will be documented in this file.
 
-## [Unreleased]
+## [1.1.0] - Unreleased
 
 ### Added
 - Numbers rise from whoever loses or gains CPU, and the map's edge flashes red when you are hit
@@ -20,6 +20,24 @@ All notable changes to Rogue Signal Protocol will be documented in this file.
   black.
 - The player and the Admin have idle animations.
 - A red frame pulses round the map view from 75 trace up.
+- Settings has an Achievement Popups switch (both modes).
+- The UI Scale setting is now called Map Tile Size, which is what it changes.
+- Settings are grouped under Audio, Display and Notifications headings, with room for more
+  options. The graphics-mode list no longer has to squeeze its spacing.
+- `scripts/playtest_captures.py` renders staged scenes (a crowded room, fog, targeting,
+  conditions, help, Settings) through the game in a hidden window, with brightness and frame
+  time measurements, for checking the GUI without playing by hand.
+- While aiming, the info panel describes whatever is under the aiming cursor, for keyboard and
+  gamepad aiming too.
+- Info panel text that does not fit ends with a "(+N more lines)" line, and the conditions row
+  ends with "+N more" when it is full. Harmful conditions (virus, slowed) are listed first, and
+  Traffic Masquerade and Movement Slowed are shown as Invisible and Slowed, as in the map help.
+- The aiming cursor shows what firing would do: white when it works, gray when it would fail
+  (out of range, no enemy you can see on a single-target attack), red when the blast would hit
+  you too. Both modes.
+- The "Reading the map" help page shows a badged enemy, the player ring and a code patch, and
+  which colour each count of code patch dots stands for. Inspecting a code in graphics mode says
+  how many dots it has.
 
 ### Changed
 - Graphics mode uses a new abstract cyberspace art set: programs are glowing geometric shapes
@@ -33,7 +51,7 @@ All notable changes to Rogue Signal Protocol will be documented in this file.
 - Red, purple and hint text are easier to read against the background.
 - You stand out on the map: the player is a larger gem in a white ring that nothing else has.
 - Map tiles double in size on 4K displays. They used to stay at 64 pixels, half the intended size.
-  UI Scale: Compact shows more of the map.
+  Map Tile Size: Compact shows more of the map.
 - Movement arrows are larger, and dots join them to their enemy.
 - Destroyed enemies burst where they stood, with a shockwave.
 - The log indents wrapped lines, shows repeated messages once with a count, and stays visible in
@@ -80,6 +98,48 @@ All notable changes to Rogue Signal Protocol will be documented in this file.
 - Master Hacker could never be earned: it asked for 12 different exploits, but a run only
   offers 10 (the starting exploit plus 9 pickups). It now asks for 10, and exploit pickups
   never repeat an exploit you have or have already used this run.
+- Hovering or looking at an explored tile showed the enemy standing there even when you could
+  not see it. Enemies are only described when the map shows them.
+- Clicks on the side and bottom panels could count as map clicks in graphics mode, and the
+  last map row could sit half under the bottom panel at some window sizes.
+- The Admin's vision cone used ordinary range and walls, suggesting safe ground where there was
+  none: the Admin always sees you. It has no cone now; the info panel says "! Admin sees you"
+  and the map help explains it.
+- The hover border showed whether an unexplored tile was floor or wall.
+- Hit numbers were lost on killing blows, cancelled out when damage and healing came in the same
+  frame, and could pop up late after leaving another screen. Each CPU change now shows on its
+  own, where it happened.
+- The info panel cut off an enemy's damage preview while aiming, and drew its right border past
+  the edge of the screen. In the inventory the log could cover a long info panel.
+- Exploit info left out the A17+ melee heat bonus, enemy info showed base vision instead of
+  vision with Ascension bonuses, and inspecting yourself did not list Traffic Masquerade.
+- "Hunting you" counted disabled enemies.
+- The help prompt in the info panel ignored remapped keys and showed a key to gamepad players.
+- The Ascension tag disappeared from the status bar after heat upgrades, and the tutorial's
+  CONCEALED / EXPOSED / TOO CLOSE! text never had room to show.
+- Slowed is yellow in the conditions row, as on the player's halo and in help.
+- An achievement popup already on screen was drawn over a dialogue opened after it.
+- The achievements screen did not list the ten early achievements.
+- Help called code patches a "Random stat bonus".
+- A word too long for the log ran past its edge.
+- A resize just over a tile-size step kept the old tile size until another large resize, and
+  compact art was not used at some 4K tile sizes.
+- Graphics mode drew terrain over the whole 55x44 glyph grid instead of the visible map.
+- The BSP level generator (used in tests, not by the default generator) split rooms with an
+  unseeded RNG and could leave the spawn cut off, so about 1 map in 75 was walled down to a
+  closet round the player. It now follows the level seed, joins rooms by their centres and
+  joins the spawn tile to the nearest room.
+- Movement arrows covered pickups and nodes; on those tiles they shrink into the corner.
+- Range and blast zones painted known walls. Unexplored tiles stay in the zones so their shape
+  gives nothing away. The System Hop zone no longer skips blind spots holding an enemy you
+  cannot see.
+- CPU and heat turned yellow and red at fixed numbers (30/60 CPU, 60/80 heat) while their bars
+  show a share of the upgraded maximum. The colours now use the same shares, which are the old
+  numbers at the starting 100.
+- The first crowded room and the first frame after a tile-size change hitched (about 200 and
+  120 ms at 1080p, more at 4K): halos were built with a slow flood fill, and only three sprites
+  were loaded ahead. Halos build 5 to 16 times faster and every enemy and pickup is loaded at
+  start.
 
 ## [1.0.1] - 2026-06-01
 

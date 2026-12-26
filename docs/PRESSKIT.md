@@ -14,7 +14,7 @@ Download all assets in one file: [RogueSignalProtocol_presskit.zip](https://gith
 |---|---|
 | Developer | Adam Forster (Dragynrain), solo |
 | Release | 1.0 on June 1, 2026. Early builds on itch.io from late 2025. |
-| Current version | 1.0.1 |
+| Current version | 1.1.0 |
 | Platforms | Windows 10/11, Linux (AppImage, tarball, AUR), Steam Deck |
 | Price | Free |
 | License | MIT, full source on GitHub |

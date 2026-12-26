@@ -218,7 +218,10 @@ class TestAutowalkAndTargeting:
         )
         assert _cell(renderer, game, console, 9, 8)[0] == GameGlyphs.TARGETING
 
-    def test_targeting_cursor_drawn_in_red(self, renderer, game):
+    def test_targeting_cursor_drawn_in_its_aiming_state_colour(self, renderer, game):
+        """Same rule as graphics mode (utils/targeting.py)."""
+        from rsp.utils.targeting import cursor_color, cursor_state
+
         exploit_key = next(iter(GameData.EXPLOITS))
         game.targeting_mode = True
         game.targeting_exploit = exploit_key
@@ -226,7 +229,8 @@ class TestAutowalkAndTargeting:
 
         console = _render(renderer, game)
 
-        assert _cell(renderer, game, console, 8, 7) == (GameGlyphs.TARGETING, tuple(Colors.RED))
+        expected = tuple(cursor_color(cursor_state(game)))
+        assert _cell(renderer, game, console, 8, 7) == (GameGlyphs.TARGETING, expected)
 
     def test_look_cursor_drawn_in_cyan(self, renderer, game):
         game.look_mode = True

@@ -158,17 +158,21 @@ class MessageLogRenderer:
                 wrapped_lines.append((text, color))
             else:
                 # Wrap long messages
-                words = text.split(" ")
                 current_line = ""
 
-                for word in words:
+                for word in text.split(" "):
                     test_line = current_line + (" " if current_line else "") + word
                     if len(test_line) <= max_msg_width:
                         current_line = test_line
-                    else:
-                        if current_line:
-                            wrapped_lines.append((current_line, color))
-                        current_line = " " + word
+                        continue
+                    if current_line:
+                        wrapped_lines.append((current_line, color))
+                    # Continuation lines are indented one column; a word too
+                    # long for a line is split across lines
+                    current_line = " " + word
+                    while len(current_line) > max_msg_width:
+                        wrapped_lines.append((current_line[:max_msg_width], color))
+                        current_line = " " + current_line[max_msg_width:]
 
                 if current_line:
                     wrapped_lines.append((current_line, color))

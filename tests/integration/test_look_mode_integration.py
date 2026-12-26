@@ -128,6 +128,7 @@ class TestEntityInspection:
         pos = self._spot(game)
         enemy = positioned_enemy("scanner", pos.x, pos.y)
         game.enemies.append(enemy)
+        game.player.can_see_enemy = lambda e, m: True  # only enemies on the map show
 
         info = EntityInspector.get_entity_at_position(game, pos)
 

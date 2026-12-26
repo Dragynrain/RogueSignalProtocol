@@ -78,9 +78,11 @@ class TileManager:
         # Tile mapping: entity_name -> sprite filename
         self.tile_mappings: dict[str, dict] = {}
 
-        # Calculated tile dimensions in pixels
+        # Calculated tile dimensions in pixels, and the UI scale they come from
+        # ("compact" picks the *_compact art at any whole multiple)
         self.tile_width = 0
         self.tile_height = 0
+        self.ui_scale = "normal"
 
         # Window resize tracking
         self.last_window_size: tuple[int, int] | None = None
@@ -167,6 +169,7 @@ class TileManager:
             self.tile_width, self.tile_height = TileDimensionCalculator.calculate_from_window(
                 window_size, self.settings.graphics_mode, ui_scale
             )
+            self.ui_scale = ui_scale
             logging.debug(
                 f"Graphics: Calculated tile dimensions {self.tile_width}x{self.tile_height} for window {window_size[0]}x{window_size[1]} (ui_scale={ui_scale})"
             )
@@ -177,6 +180,7 @@ class TileManager:
             )
             # Use fallback dimensions from config
             self.tile_width, self.tile_height = TileDimensionCalculator.get_fallback_dimensions()
+            self.ui_scale = "normal"
             logging.warning(f"Using fallback tile dimensions: {self.tile_width}x{self.tile_height}")
 
     def _get_window_size(self) -> tuple[int, int]:
@@ -254,14 +258,10 @@ class TileManager:
         return texture
 
     def _is_compact_size(self) -> bool:
-        """True when tiles are drawn at the compact size or a whole multiple of it
-        (TileDimensionCalculator.pixel_scale), so *_compact files apply."""
-        from rsp.core.config import GameConfig
-
-        return (
-            self.tile_width % GameConfig.TILE_SIZE_COMPACT() == 0
-            and self.tile_width % GameConfig.TILE_SIZE_NORMAL() != 0
-        )
+        """True when tiles are the compact size or a whole multiple of it
+        (TileDimensionCalculator.pixel_scale), so *_compact files apply. Taken
+        from the UI scale: a size such as 192 is a multiple of both."""
+        return self.ui_scale == "compact"
 
     def _file_for(self, entry: dict, key: str = "file") -> str:
         """The entry's file for the current tile size: key_compact in compact mode if given."""
@@ -690,10 +690,12 @@ class TileManager:
 
     def check_and_handle_resize(self) -> bool:
         """
-        Check if window was resized and reload textures if needed.
+        Check if window was resized and reload textures if the tile size changed.
 
-        Only reloads if window size changed by more than 10% (avoids
-        constant reloading during resize drag).
+        Tile size moves in whole-number steps (TileDimensionCalculator), so
+        any size change recalculates it (cheap arithmetic), and textures are
+        dropped only when the tile size or UI scale really changed: a resize
+        just over a step boundary reloads, a large one within a step does not.
 
         Returns:
             True if textures were reloaded, False otherwise
@@ -703,29 +705,25 @@ class TileManager:
         if self.last_window_size is None:
             self.last_window_size = current_size
             return False
+        if current_size == self.last_window_size:
+            return False
+        self.last_window_size = current_size
 
-        # Calculate percentage change
-        width_change = abs(current_size[0] - self.last_window_size[0]) / self.last_window_size[0]
-        height_change = abs(current_size[1] - self.last_window_size[1]) / self.last_window_size[1]
+        old = (self.tile_width, self.tile_height, self.ui_scale)
+        self._calculate_tile_dimensions()
+        if (self.tile_width, self.tile_height, self.ui_scale) == old:
+            return False
+        self._reload_all_textures(current_size, old[:2])
+        return True
 
-        # Reload if change > 10%
-        if width_change > 0.1 or height_change > 0.1:
-            self._reload_all_textures(current_size)
-            self.last_window_size = current_size
-            return True
-
-        return False
-
-    def _reload_all_textures(self, new_window_size: tuple[int, int]):
+    def _reload_all_textures(self, new_window_size: tuple[int, int], old_size: tuple[int, int]):
         """
-        Recalculate tile size and reload all cached textures.
+        Drop all cached textures after the tile size changed.
 
         Args:
             new_window_size: New window dimensions (width, height) in pixels
+            old_size: Tile size before the change
         """
-        # Recalculate tile dimensions
-        old_size = (self.tile_width, self.tile_height)
-        self._calculate_tile_dimensions()
         new_size = (self.tile_width, self.tile_height)
 
         # Get list of entities that were loaded
@@ -745,31 +743,32 @@ class TileManager:
 
     def preload_common_tiles(self):
         """
-        Preload commonly used sprites to avoid first-access hitching.
+        Preload sprites and halos to avoid first-access hitching.
 
-        This is called after game initialization in graphics mode to
-        load essential sprites (player, common enemies, terrain).
+        Called after game initialization in graphics mode. Loads the player,
+        terrain, every enemy (with its own halo and the white one tinted by
+        alert state) and every pickup (with the white halo tinted pale), so
+        the first crowded room does not build them all in one frame.
         """
         if self.settings.graphics_mode != "graphics":
             return
 
-        # List of entities to preload
-        common_entities = [
-            "player",
-            "floor",
-            "wall",
-            # Add common enemies once we have the mappings defined
-        ]
+        def names(category: str) -> list[str]:
+            return [n for n in self.tile_mappings.get(category, {}) if not n.startswith("_")]
 
-        logging.debug(f"Graphics: Preloading {len(common_entities)} common tiles")
-        loaded_count = 0
-        for entity_name in common_entities:
+        loaded = 0
+        for entity_name in ["player", "floor", "wall", *names("enemies"), *names("items")]:
             if self.get_tile(entity_name):
-                loaded_count += 1
+                loaded += 1
+        self.get_glow("player")
+        self.get_glow("player", white=True)
+        for enemy in names("enemies"):
+            self.get_glow(enemy)
+            self.get_glow(enemy, white=True)
+        for item in names("items"):
+            self.get_glow(item, white=True)
 
-        logging.debug(
-            f"Graphics: Preloaded {loaded_count}/{len(common_entities)} common tiles successfully"
-        )
+        logging.debug(f"Graphics: Preloaded {loaded} tiles and their halos")
 
     def cleanup(self):
         """Free all cached textures and reset state."""

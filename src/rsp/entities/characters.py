@@ -18,11 +18,12 @@ import random
 
 from rsp.core.config import GameBalance, GameConfig
 from rsp.entities.base import Colors, EnemyMovement, EnemyState, Position, PositionValidator
+from rsp.entities.cpu_changes import TracksCpu
 from rsp.entities.player import Player
 from rsp.level.pathfinding import PathfindingHelper
 
 
-class Enemy:
+class Enemy(TracksCpu):
     """
     Enemy character with state-based AI, pathfinding, and movement queue system.
 

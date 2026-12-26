@@ -371,6 +371,14 @@ def _get_cursor_hint(device: InputDeviceType | None = None) -> str:
     return "\u2191\u2193\u2190\u2192"
 
 
+def get_help_hint(mapper: InputMapper | None = None) -> str:
+    """Key (or gamepad button) that opens help in gameplay."""
+    m = _get_mapper(mapper)
+    if get_last_device() == InputDeviceType.GAMEPAD:
+        return m.get_button_hint(InputAction.TOGGLE_HELP, InputContext.GAMEPLAY)
+    return m.get_key_hint(InputAction.TOGGLE_HELP)
+
+
 def get_targeting_hint(exploit_name: str, mapper: InputMapper | None = None) -> str:
     """Hint line while aiming an exploit."""
     confirm = get_confirm_hint_for_device(InputContext.TARGETING, mapper=mapper)

@@ -129,6 +129,17 @@ class MapRendererBase:
                     logging.debug(f"Could not get SDL renderer output size: {e}")
         return (None, None)
 
+    def viewport_size(self) -> tuple[int, int]:
+        """Map tiles visible across and down: from the window and tile size in
+        graphics mode, the 55x44 console grid in glyph mode or when unknown."""
+        graphics_mode = self._get_graphics_mode()
+        tile_width, tile_height = self._get_tile_dimensions()
+        window_width, window_height = self._get_sdl_window_dimensions()
+        return (
+            GameConfig.VIEWPORT_WIDTH(graphics_mode, tile_width, window_width),
+            GameConfig.VIEWPORT_HEIGHT(graphics_mode, tile_height, window_height),
+        )
+
     def _is_in_viewport(self, world_x: int, world_y: int, camera_offset: Position) -> bool:
         """
         Check if world coordinates are within the current viewport.
@@ -141,12 +152,7 @@ class MapRendererBase:
         Returns:
             True if position is in viewport
         """
-        graphics_mode = self._get_graphics_mode()
-        tile_width, tile_height = self._get_tile_dimensions()
-        window_width, window_height = self._get_sdl_window_dimensions()
-
-        viewport_width = GameConfig.VIEWPORT_WIDTH(graphics_mode, tile_width, window_width)
-        viewport_height = GameConfig.VIEWPORT_HEIGHT(graphics_mode, tile_height, window_height)
+        viewport_width, viewport_height = self.viewport_size()
 
         viewport_x = world_x - camera_offset.x
         viewport_y = world_y - camera_offset.y
@@ -164,13 +170,8 @@ class MapRendererBase:
             player: Player entity
             game: Game engine (optional, for look mode support)
         """
-        graphics_mode = self._get_graphics_mode()
-        tile_width, tile_height = self._get_tile_dimensions()
-        window_width, window_height = self._get_sdl_window_dimensions()
-
         # Get viewport dimensions (tiles visible, not console grid size)
-        viewport_width = GameConfig.VIEWPORT_WIDTH(graphics_mode, tile_width, window_width)
-        viewport_height = GameConfig.VIEWPORT_HEIGHT(graphics_mode, tile_height, window_height)
+        viewport_width, viewport_height = self.viewport_size()
 
         # In look mode, center camera on look cursor to allow exploring revealed distant areas
         # (e.g., tiles revealed by Network Scan ability)

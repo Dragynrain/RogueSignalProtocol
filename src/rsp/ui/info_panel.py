@@ -101,15 +101,24 @@ class InfoProvider:
                     # Format for info panel display
                     return InfoProvider._format_entity_info(game, entity_info)
 
+        # Priority 2: Check if hovering over exploit bar (bottom panel)
+        if mouse_tile_x is not None and mouse_tile_y is not None:
+            if mouse_tile_y >= GameConfig.PANEL_Y():
+                exploit_info = InfoProvider._get_exploit_bar_hover(game, mouse_tile_x, mouse_tile_y)
+                if exploit_info is not None:
+                    return exploit_info
+
+        # Priority 3: the aiming cursor, so keyboard and gamepad aiming shows the target
+        if getattr(game, "targeting_mode", False):
+            cursor = getattr(game, "cursor_position", None)
+            if cursor is not None:
+                cursor_info = InfoProvider._inspect_if_seen(game, cursor)
+                if cursor_info is not None:
+                    return cursor_info
+
         # For mouse hover info, we need valid mouse coordinates
         if mouse_tile_x is None or mouse_tile_y is None:
             return None
-
-        # Priority 2: Check if hovering over exploit bar (bottom panel)
-        if mouse_tile_y >= GameConfig.PANEL_Y():
-            exploit_info = InfoProvider._get_exploit_bar_hover(game, mouse_tile_x, mouse_tile_y)
-            if exploit_info is not None:
-                return exploit_info
 
         # Check if hovering over game viewport area
         if mouse_tile_x >= GameConfig.GAME_AREA_WIDTH():
@@ -123,24 +132,22 @@ class InfoProvider:
         if not hasattr(game, "mouse_hover_world_pos") or game.mouse_hover_world_pos is None:
             return None
 
-        position = game.mouse_hover_world_pos
+        return InfoProvider._inspect_if_seen(game, game.mouse_hover_world_pos)
 
+    @staticmethod
+    def _inspect_if_seen(game, position) -> dict[str, Any] | None:
+        """Panel info for a map tile the player can see or has explored (no X-ray
+        vision), or None for a tile they know nothing about."""
         from rsp.utils.inspection import EntityInspector
 
-        # Only show info for tiles that are visible or explored (no X-ray vision!)
         pos_tuple = (position.x, position.y)
         is_visible = hasattr(game, "visible_tiles") and pos_tuple in game.visible_tiles
         is_explored = (
             hasattr(game.game_map, "explored_tiles") and pos_tuple in game.game_map.explored_tiles
         )
-
         if not is_visible and not is_explored:
-            return None  # Don't show info for unseen/unexplored tiles
-
-        # Get entity at position using existing inspector
+            return None
         entity_info = EntityInspector.get_entity_at_position(game, position)
-
-        # Format for info panel display
         return InfoProvider._format_entity_info(game, entity_info)
 
     @staticmethod
@@ -265,6 +272,9 @@ class InfoProvider:
 
         # Type
         lines.append({"text": "Type: Code Fragment", "color": Colors.YELLOW})
+        dots = InfoProvider._code_dots_line(game, code_hack.color_name)
+        if dots:
+            lines.append(dots)
         lines.append({"text": "", "color": Colors.WHITE})
 
         # Effect - check if discovered (either on this instance or in global tracking)
@@ -309,15 +319,13 @@ class InfoProvider:
         lines = []
 
         # Costs and stats (name is now in title, saves 2 lines!)
-        ram_cost = exploit_def.ram
-        heat_cost = exploit_def.heat
+        from rsp.combat.combat import exploit_heat_cost
 
-        # Check for exploit efficiency effect (reduces heat cost)
-        if (
-            hasattr(game, "player")
-            and game.player.temporary_effects["exploit_efficiency_turns"] > 0
-        ):
-            heat_cost = int(heat_cost * 0.6)
+        ram_cost = exploit_def.ram
+        heat_cost = exploit_heat_cost(exploit_def, game)
+
+        # Exploit efficiency reduces the heat cost
+        if game.player.temporary_effects["exploit_efficiency_turns"] > 0:
             lines.append(
                 {"text": f"RAM: {ram_cost}GB  Heat: {heat_cost}°C*", "color": Colors.YELLOW}
             )
@@ -444,14 +452,35 @@ class InfoProvider:
         if entity_info["details"]:
             lines.append({"text": "", "color": Colors.WHITE})
             lines.append({"text": entity_info["details"], "color": Colors.WHITE})
+            dots = InfoProvider._code_dots_line(game, entity_info["details"])
+            if dots:
+                lines.append(dots)
 
         return {"title": "INFO PANEL", "lines": lines, "color": Colors.GREEN}
 
     @staticmethod
+    def _code_dots_line(game, details: str) -> dict[str, Any] | None:
+        """In graphics mode codes are told apart by 1 to 6 dots as well as colour:
+        say how many this one has. None in glyph mode, which has no dots."""
+        from rsp.rendering.state_markers import CODE_HACK_COLORS
+
+        if game.settings.graphics_mode != "graphics":
+            return None
+        name = details.removeprefix("Color: ").strip().lower()
+        if name not in CODE_HACK_COLORS:
+            return None
+        return {"text": f"Dots: {CODE_HACK_COLORS.index(name) + 1}", "color": Colors.WHITE}
+
+    @staticmethod
     def _awareness_line(enemies) -> dict[str, Any]:
         """Are you hidden? One line, with the same ! and ? as the enemy badges."""
-        hunting = sum(1 for e in enemies if e.state == EnemyState.HOSTILE)
-        searching = sum(1 for e in enemies if e.state == EnemyState.ALERT)
+        # Disabled enemies show as disabled on the map, so they are not counted
+        active = [e for e in enemies if e.disabled_turns <= 0]
+        # The Admin sees you anywhere and has no vision cone, so say it here
+        if any(e.type == "admin" for e in active):
+            return {"text": "! Admin sees you", "color": Colors.RED}
+        hunting = sum(1 for e in active if e.state == EnemyState.HOSTILE)
+        searching = sum(1 for e in active if e.state == EnemyState.ALERT)
         if hunting:
             return {"text": f"! Hunting you: {hunting}", "color": Colors.RED}
         if searching:
@@ -552,12 +581,11 @@ class InfoProvider:
         while len(lines) < 7:
             lines.append({"text": "", "color": Colors.WHITE})
 
-        # Get the actual key binding for help (supports custom remapping)
-        from rsp.input.actions import InputAction
-        from rsp.input.mappings import InputMapper
+        # The game's own bindings (custom remapping), and the button on a gamepad
+        from rsp.ui.help_hints import get_help_hint
 
-        mapper = InputMapper()  # Uses default bindings
-        help_key = mapper.get_key_hint(InputAction.TOGGLE_HELP)
+        mapper = game.get_input_mapper() if hasattr(game, "get_input_mapper") else None
+        help_key = get_help_hint(mapper)
         lines.append({"text": f"Press {help_key} for help", "color": Colors.DARK_GRAY})
 
         return {"title": "INFO PANEL", "lines": lines, "color": Colors.GREEN}
@@ -591,7 +619,10 @@ class InfoPanelRenderer:
             ui_color = Colors.CYAN
 
         panel_x = GameConfig.GAME_AREA_WIDTH()  # Start at 55 (same as system log border)
-        panel_width = GameConfig.LOG_WIDTH - 1  # 24 chars (25 - 1 for border)
+        # Columns right of the left border, to the console's last column (like the
+        # system log, the panel has no right border: the window edge closes it)
+        panel_width = GameConfig.SCREEN_WIDTH - panel_x - 1
+        text_width = panel_width - 2
 
         # Get info to display
         info = InfoProvider.get_info_for_hover(game, game.last_mouse_tile_x, game.last_mouse_tile_y)
@@ -629,20 +660,18 @@ class InfoPanelRenderer:
         # Render content
         content_y = 2  # Start after header
         max_y = panel_height - 1  # Leave room for bottom border
+        lines = InfoPanelRenderer._fit_lines(info["lines"], max_y - content_y)
 
-        for line_data in info["lines"]:
-            if content_y >= max_y:
-                break
-
+        for line_data in lines:
             text = line_data["text"]
             color = line_data["color"]
 
             # Truncate if too long (safety check)
-            if len(text) > panel_width - 2:
-                text = text[: panel_width - 4] + "..."
+            if len(text) > text_width:
+                text = text[: text_width - 3] + "..."
 
             # Pad text to full panel width to ensure complete overwrite of previous content
-            padded_text = text.ljust(panel_width - 2)
+            padded_text = text.ljust(text_width)
 
             render_char_safe(
                 console, panel_x + 1, content_y, padded_text, fg=color, bg=Colors.LOG_BG
@@ -651,11 +680,21 @@ class InfoPanelRenderer:
 
         # Fill any remaining lines with blank padded lines to clear previous content
         while content_y < max_y:
-            blank_line = " " * (panel_width - 2)
+            blank_line = " " * text_width
             render_char_safe(
                 console, panel_x + 1, content_y, blank_line, fg=Colors.WHITE, bg=Colors.LOG_BG
             )
             content_y += 1
+
+    @staticmethod
+    def _fit_lines(lines: list, rows: int) -> list:
+        """The lines that fit in rows; when some do not, the last row says how
+        many more there are, so nothing is cut off without notice."""
+        if len(lines) <= rows:
+            return lines
+        hidden = len(lines) - (rows - 1)
+        more = {"text": f"(+{hidden} more lines)", "color": Colors.DARK_GRAY}
+        return lines[: rows - 1] + [more]
 
     @staticmethod
     def _render_bottom_border(console, x: int, y: int, width: int, ui_color):
@@ -663,7 +702,6 @@ class InfoPanelRenderer:
         render_char_safe(console, x, y, "╚", fg=ui_color, bg=Colors.LOG_BG)
         for i in range(1, width + 1):
             render_char_safe(console, x + i, y, "═", fg=ui_color, bg=Colors.LOG_BG)
-        render_char_safe(console, x + width + 1, y, "╝", fg=ui_color, bg=Colors.LOG_BG)
 
     @staticmethod
     def _render_border(
@@ -683,7 +721,7 @@ class InfoPanelRenderer:
             console: TCOD console to render to
             x: Left edge of border
             y: Top edge of border
-            width: Width of border (inside width, not including border chars)
+            width: Columns right of the left border
             height: Height of border
             title: Title text to display in header
             ui_color: Optional RGB tuple for border color (defaults to CYAN)
@@ -706,9 +744,8 @@ class InfoPanelRenderer:
             if i < title_start - x or i >= title_start - x + len(title_text):
                 render_char_safe(console, x + i, y, "═", fg=border_color, bg=Colors.LOG_BG)
 
-        render_char_safe(console, x + width + 1, y, "╗", fg=border_color, bg=Colors.LOG_BG)
-
-        # Side borders (no bottom border - SYSTEM LOG line serves as separator)
+        # Left border (no bottom border - SYSTEM LOG line serves as separator; no
+        # right border - the panel runs to the console's last column)
         for row_y in range(1, height):
             # Left side: check for T-intersection with status bar at row 1
             # (glyph mode draws the map there, so there is nothing to join)
@@ -720,7 +757,3 @@ class InfoPanelRenderer:
                 )
             else:
                 render_char_safe(console, x, y + row_y, "║", fg=border_color, bg=Colors.LOG_BG)
-            # Right side: always vertical
-            render_char_safe(
-                console, x + width + 1, y + row_y, "║", fg=border_color, bg=Colors.LOG_BG
-            )

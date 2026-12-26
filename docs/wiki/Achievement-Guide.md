@@ -607,7 +607,8 @@ When achievements unlock:
 - Shows "ACHIEVEMENT UNLOCKED!", the achievement name and its description
 - Fades out after 3 seconds, or dismiss it early with Enter or a click
 - Several unlocks at once are shown one after another
-- To turn popups off, set `show_achievement_popups` to `false` in `user_settings.json` (there is no in-game toggle)
+- To turn popups off, set Achievement Popups to OFF in Settings
+- A popup waits while a dialogue is open, and the dialogue is drawn over it
 
 ---
 

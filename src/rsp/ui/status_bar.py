@@ -35,6 +35,34 @@ def meter_color(color: tuple[int, int, int]) -> tuple[int, int, int]:
     return tuple(round(c * 0.2 + b * 0.8) for c, b in zip(color, Colors.UI_BG, strict=True))
 
 
+SHORT_CONDITION_NAMES = {
+    "traffic_masquerade_turns": "Invisible",
+    "movement_slowed_turns": "Slowed",
+}
+
+
+def status_gap(lengths: list[int], start: int, width: int) -> int:
+    """Columns between status parts: 2 when they all fit that way, else 1."""
+    needed = start + sum(lengths) + 2 * (len(lengths) - 1)
+    return 2 if needed <= width else 1
+
+
+def fit_conditions(texts: list[str], width: int) -> tuple[int, str]:
+    """How many conditions (single-space separated) fit in width columns, and
+    the marker for the rest ("" when all fit)."""
+
+    def used(n: int) -> int:
+        return sum(len(t) for t in texts[:n]) + max(0, n - 1)
+
+    if used(len(texts)) <= width:
+        return len(texts), ""
+    for n in range(len(texts) - 1, -1, -1):
+        marker = f"+{len(texts) - n} more"
+        if used(n) + (1 if n else 0) + len(marker) <= width:
+            return n, marker
+    return 0, ""
+
+
 class StatusBarRenderer:
     """
     Renders top and bottom status bars for player information.
@@ -75,8 +103,8 @@ class StatusBarRenderer:
                 render_char_safe(console, x, y, " ", fg=Colors.UI_TEXT, bg=Colors.UI_BG)
 
         # Color coding for status values (using centralized thresholds)
-        cpu_color = ColorThresholdManager.get_cpu_color(game.player.cpu)
-        heat_color = ColorThresholdManager.get_heat_color(game.player.heat)
+        cpu_color = ColorThresholdManager.get_cpu_color(game.player.cpu, game.player.max_cpu)
+        heat_color = ColorThresholdManager.get_heat_color(game.player.heat, game.player.max_heat)
         trace_color = ColorThresholdManager.get_trace_color(game.player.trace_level)
         ram_color = Colors.RED if game.player.ram_used > game.player.ram_total else Colors.GREEN
 
@@ -84,7 +112,7 @@ class StatusBarRenderer:
         status_parts = [
             f"CPU:{game.player.cpu:3d}/{game.player.max_cpu}",
             (
-                f"Heat:{game.player.heat:3d}°C/{game.player.max_heat}°C"
+                f"Heat:{game.player.heat:3d}/{game.player.max_heat}°C"
                 if game.player.max_heat > 100
                 else f"Heat:{game.player.heat:3d}°C"
             ),
@@ -107,8 +135,17 @@ class StatusBarRenderer:
             colors.append(Colors.CYAN)
             shares.append(None)  # Not a meter
 
-        # Render status text on row 0
+        # Prologue mode: Show visibility status (CONCEALED/EXPOSED/TOO CLOSE!)
+        if getattr(game, "prologue_mode", False):
+            vis_text, vis_color = self._get_visibility_status(game)
+            status_parts.append(vis_text)
+            colors.append(vis_color)
+            shares.append(None)
+
+        # Render status text on row 0, every part in the game area: the gap
+        # between parts narrows when the numbers get long
         x_pos = 1
+        gap = status_gap([len(part) for part in status_parts], x_pos, GameConfig.GAME_AREA_WIDTH())
         for part, color, share in zip(status_parts, colors, shares, strict=True):
             # Keep status bar in game area only
             if x_pos + len(part) <= GameConfig.GAME_AREA_WIDTH():
@@ -117,15 +154,9 @@ class StatusBarRenderer:
                 lit = part[: meter_cells(share or 0, len(part))]
                 if lit:
                     render_char_safe(console, x_pos, 0, lit, fg=color, bg=meter_color(color))
-                x_pos += len(part) + 2
+                x_pos += len(part) + gap
 
-        # Prologue mode: Show visibility status (CONCEALED/EXPOSED/TOO CLOSE!)
         if getattr(game, "prologue_mode", False):
-            vis_text, vis_color = self._get_visibility_status(game)
-            # Render at right side of status bar
-            vis_x = GameConfig.GAME_AREA_WIDTH() - len(vis_text) - 2
-            if vis_x > x_pos:
-                render_char_safe(console, vis_x, 0, vis_text, fg=vis_color, bg=Colors.UI_BG)
             # Play TOO CLOSE audio cue when spotted in blind spot
             if getattr(game, "prologue_spotted_in_blind_spot", False):
                 try:
@@ -269,10 +300,10 @@ class StatusBarRenderer:
 
         for i, exploit_key in enumerate(equipped_exploits):
             if exploit_key in GameData.EXPLOITS:
+                from rsp.combat.combat import exploit_heat_cost
+
                 exploit = GameData.EXPLOITS[exploit_key]
-                heat_cost = exploit.heat
-                if game.player.temporary_effects["exploit_efficiency_turns"] > 0:
-                    heat_cost = int(heat_cost * 0.6)
+                heat_cost = exploit_heat_cost(exploit, game)
 
                 heat_ok = game.player.heat + heat_cost <= game.player.max_heat
                 color = Colors.GREEN if heat_ok else Colors.RED
@@ -384,10 +415,18 @@ class StatusBarRenderer:
 
         conditions = []
 
-        # Player temporary effects (from codes and other sources)
-        for effect_name, turns in game.player.temporary_effects.items():
+        # Player temporary effects (from codes and other sources); harmful ones
+        # first, so they are the last to go when the row is full
+        effects = sorted(
+            game.player.temporary_effects.items(),
+            key=lambda item: item[0] not in ("virus_turns", "movement_slowed_turns"),
+        )
+        for effect_name, turns in effects:
             if turns > 0:
-                display_name = effect_name.replace("_turns", "").replace("_", " ").title()
+                # Invisible and Slowed, as the map help's halo legend calls them
+                display_name = SHORT_CONDITION_NAMES.get(effect_name) or (
+                    effect_name.replace("_turns", "").replace("_", " ").title()
+                )
                 condition_text = f"{display_name}({turns})"
 
                 # Color conditions based on their type
@@ -396,7 +435,7 @@ class StatusBarRenderer:
                 elif effect_name == "speed_boost_turns":
                     color = self._get_data_code_color_for_effect(game, "speed_boost", Colors.YELLOW)
                 elif effect_name == "movement_slowed_turns":
-                    color = Colors.ORANGE  # Movement slowed effect
+                    color = Colors.SLOW  # Same yellow as the player's halo and the map help
                 elif effect_name == "enhanced_vision_turns":
                     color = self._get_data_code_color_for_effect(
                         game, "enhanced_vision", Colors.ELECTRIC_BLUE
@@ -428,13 +467,19 @@ class StatusBarRenderer:
             render_char_safe(console, x, y, "Conditions: ", fg=Colors.CYAN, bg=Colors.UI_BG)
             x += len("Conditions: ")
 
-            # Print each condition with its appropriate color
-            for i, (condition_text, color) in enumerate(conditions):
+            # As many as fit on the row, then how many more there are
+            shown, marker = fit_conditions(
+                [text for text, _ in conditions], GameConfig.SCREEN_WIDTH - 1 - x
+            )
+            for i, (condition_text, color) in enumerate(conditions[:shown]):
                 if i > 0:
                     render_char_safe(console, x, y, " ", fg=Colors.CYAN, bg=Colors.UI_BG)
                     x += 1
                 render_char_safe(console, x, y, condition_text, fg=color, bg=Colors.UI_BG)
                 x += len(condition_text)
+            if marker:
+                x += 1 if shown else 0
+                render_char_safe(console, x, y, marker, fg=Colors.UI_TEXT, bg=Colors.UI_BG)
         else:
             render_char_safe(console, 1, y, "Conditions: None", fg=Colors.UI_TEXT, bg=Colors.UI_BG)
 

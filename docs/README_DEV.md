@@ -1,6 +1,6 @@
 # Rogue Signal Protocol - Developer Guide
 
-**Version 1.0.1** - A coffee break cyberspace stealth roguelike built with Python and TCOD
+**Version 1.1.0** - A coffee break cyberspace stealth roguelike built with Python and TCOD
 
 > **For players**: See [README.txt](../README.txt) for game instructions.
 >
@@ -11,7 +11,7 @@
 Copyright (C) 2025 Adam Forster. MIT License - see [LICENSE](../LICENSE).
 
 ![Python](https://img.shields.io/badge/python-3.12-blue.svg)
-![Version](https://img.shields.io/badge/version-1.0.1-brightgreen.svg)
+![Version](https://img.shields.io/badge/version-1.1.0-brightgreen.svg)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 
 ## Overview

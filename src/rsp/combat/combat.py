@@ -25,6 +25,17 @@ from rsp.entities.base import (
 )
 
 
+def exploit_heat_cost(exploit: ExploitDefinition, game) -> int:
+    """Heat an exploit costs to fire: A17+ adds melee_heat_bonus to range-1
+    exploits, and exploit efficiency cuts the cost to 60%. The HUD shows this
+    same number."""
+    base_heat = exploit.heat
+    if exploit.range == 1:
+        base_heat += game.ascension_modifiers.melee_heat_bonus
+    multiplier = 0.6 if game.player.temporary_effects["exploit_efficiency_turns"] > 0 else 1.0
+    return int(base_heat * multiplier)
+
+
 class ExploitSystem:
     """
     Handles exploit usage and effects.
@@ -292,16 +303,7 @@ class ExploitSystem:
         Returns:
             Final heat cost after efficiency bonus and melee bonus
         """
-        base_heat = exploit.heat
-
-        # A17+: Add melee heat bonus for range-1 (melee) exploits
-        if exploit.range == 1:
-            base_heat += self.game.ascension_modifiers.melee_heat_bonus
-
-        multiplier = (
-            0.6 if self.game.player.temporary_effects["exploit_efficiency_turns"] > 0 else 1.0
-        )
-        return int(base_heat * multiplier)
+        return exploit_heat_cost(exploit, self.game)
 
     def _validate_target(self, exploit: ExploitDefinition, target: Position) -> bool:
         """

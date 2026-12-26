@@ -28,50 +28,54 @@ class ColorThresholdManager:
     Now centralized here for consistency and maintainability.
     """
 
-    # CPU thresholds (lower is worse)
-    CPU_CRITICAL = 30  # Red threshold
-    CPU_WARNING = 60  # Yellow threshold
+    # CPU and heat thresholds are shares of the player's maximum, so the colour
+    # stays in step with the bar after upgrades (30/60 and 60/80 at 100)
+    # CPU (lower is worse)
+    CPU_CRITICAL = 0.30  # Red threshold
+    CPU_WARNING = 0.60  # Yellow threshold
 
-    # Heat thresholds (higher is worse)
-    HEAT_CRITICAL = 80  # Red threshold
-    HEAT_WARNING = 60  # Yellow threshold
+    # Heat (higher is worse)
+    HEAT_CRITICAL = 0.80  # Red threshold
+    HEAT_WARNING = 0.60  # Yellow threshold
 
     # Trace thresholds (higher is worse)
     TRACE_CRITICAL = 75  # Red threshold
     TRACE_WARNING = 50  # Yellow threshold
 
     @classmethod
-    def get_cpu_color(cls, cpu: int) -> tuple[int, int, int]:
+    def get_cpu_color(cls, cpu: int, max_cpu: int) -> tuple[int, int, int]:
         """
         Get threshold-based color for CPU display.
 
         Args:
             cpu: Current CPU value
+            max_cpu: The player's maximum CPU
 
         Returns:
-            Color tuple: Red if <30, Yellow if <60, Green otherwise
+            Color tuple: Red below 30% of max, Yellow below 60%, Green otherwise
         """
-        if cpu < cls.CPU_CRITICAL:
+        if cpu < cls.CPU_CRITICAL * max_cpu:
             return Colors.RED
-        elif cpu < cls.CPU_WARNING:
+        elif cpu < cls.CPU_WARNING * max_cpu:
             return Colors.YELLOW
         else:
             return Colors.GREEN
 
     @classmethod
-    def get_heat_color(cls, heat: int) -> tuple[int, int, int]:
+    def get_heat_color(cls, heat: int, max_heat: int) -> tuple[int, int, int]:
         """
         Get threshold-based color for heat display.
 
         Args:
             heat: Current heat value
+            max_heat: The player's maximum heat (overheating starts above it)
 
         Returns:
-            Color tuple: Red if >80, Yellow if >60, Green otherwise
+            Color tuple: Red above 80% of max, Yellow above 60%, Green otherwise
         """
-        if heat > cls.HEAT_CRITICAL:
+        if heat > cls.HEAT_CRITICAL * max_heat:
             return Colors.RED
-        elif heat > cls.HEAT_WARNING:
+        elif heat > cls.HEAT_WARNING * max_heat:
             return Colors.YELLOW
         else:
             return Colors.GREEN
@@ -106,8 +110,8 @@ class ColorThresholdManager:
             True if any stat is in critical range
         """
         return (
-            player.cpu < cls.CPU_CRITICAL
-            or player.heat > cls.HEAT_CRITICAL
+            cls.get_cpu_color(player.cpu, player.max_cpu) == Colors.RED
+            or cls.get_heat_color(player.heat, player.max_heat) == Colors.RED
             or player.trace_level > cls.TRACE_CRITICAL
         )
 
@@ -126,8 +130,8 @@ class ColorThresholdManager:
             return False
 
         return (
-            player.cpu < cls.CPU_WARNING
-            or player.heat > cls.HEAT_WARNING
+            cls.get_cpu_color(player.cpu, player.max_cpu) != Colors.GREEN
+            or cls.get_heat_color(player.heat, player.max_heat) != Colors.GREEN
             or player.trace_level > cls.TRACE_WARNING
         )
 

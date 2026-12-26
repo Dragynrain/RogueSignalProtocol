@@ -91,3 +91,18 @@ def test_bump_updates_packaging_that_lags_behind_repo_version(tmp_path):
     assert published not in srcinfo
     appimage = (tmp_path / "packaging/linux/AppImageBuilder.yml").read_text(encoding="utf-8")
     assert f"version: {new_version}" in appimage
+
+
+def test_bump_updates_presskit_current_version(tmp_path):
+    import json
+
+    _copy_bump_targets(tmp_path)
+    presskit = tmp_path / "docs/PRESSKIT.md"
+    presskit.parent.mkdir(parents=True, exist_ok=True)
+    presskit.write_bytes((PROJECT_ROOT / "docs/PRESSKIT.md").read_bytes())
+    repo_version = json.loads((tmp_path / "game_rules.json").read_text(encoding="utf-8"))["version"]
+
+    bumper = _load_bumper_class()(tmp_path)
+    bumper.bump(repo_version, "9.8.7", "release")
+
+    assert "| Current version | 9.8.7 |" in presskit.read_text(encoding="utf-8")

@@ -13,8 +13,13 @@ Complete reference for all settings and configuration options in Rogue Signal Pr
 
 Gamepad options and key remapping are in a separate main menu entry, **Controls** (see [Controls Menu](#controls-menu) below).
 
+**Layout:** options are grouped under three headings:
+- **Audio:** Master, SFX and Music Volume, Music Boost
+- **Display:** Graphics Mode, then (graphics mode only) Particle Effects, Reduced Motion, High-Vis Cones and Map Tile Size, then UI Color
+- **Notifications:** Achievement Popups, Overclock Warnings, System Crash Warnings
+
 **Navigation:**
-- **Up/Down** - Navigate options
+- **Up/Down** - Navigate options (headings are skipped)
 - **Left/Right** - Adjust values
 - **Enter** - Toggle or confirm settings
 - **ESC** - Save and exit settings
@@ -179,8 +184,8 @@ Gamepad options and key remapping are in a separate main menu entry, **Controls*
 - Health/heat/trace indicators (fixed by value)
 
 ### Achievement Popups
-- **Not in the Settings menu.** Set `show_achievement_popups` in `user_settings.json`
-- **Default:** `true`
+- **Options:** ON/OFF (Settings menu, both modes; saved as `show_achievement_popups`)
+- **Default:** ON
 - **Description:** Show popup notifications when achievements unlock
 - **When `false`:** Achievements still unlock silently. View them with the **V** key
 
@@ -250,12 +255,13 @@ See **[Ascension System](Ascension-System)** for the full modifier list.
 
 ## Advanced Settings
 
-### UI Scale
-- **Options:** Auto | Compact | Normal
+### Map Tile Size
+- **Options:** Auto | Compact | Normal (saved as `ui_scale` in user_settings.json)
 - **Default:** Auto (Compact on Steam Deck, Normal elsewhere)
 - **Description:** Size of the map tiles in graphics mode: 64 px for Normal, 48 px for Compact
 - **On 4K displays:** Tiles are doubled, so you see the same part of the map as at 1080p. Pick Compact to see more of it.
 - **Takes effect:** After a restart
+- **Does not change:** The size of the text and panels, which always fill the window as an 80x50 grid
 
 ### Music Boost
 - **Options:** Auto | On | Off
@@ -297,7 +303,7 @@ All user preferences:
 - Music boost
 - Graphics mode (graphics or glyph)
 - Particle effects, reduced motion, and high-vis cones toggles
-- UI scale and UI color theme
+- Map tile size and UI color theme
 - Achievement popup toggle
 - Overclock and System Crash warning toggles (dialogue preferences)
 - Gamepad settings and custom bindings

@@ -233,7 +233,7 @@
     }
   },
   "overlays": {
-    "_comment": "Graphics-mode overlays (overlay_rules.py). trace_vignette: a red frame round the map view from start trace (0-100) up, max_alpha at 100, pulsing between pulse_low and full at pulse_hz; width is a fraction of the tile width; hit_alpha is its strength when the player is hit. arrows: movement-prediction arrows; scale (of the tile) and fade (brightness) by step ahead, lighten mixes the state colour with white; dot is the size of the dots that join them.",
+    "_comment": "Graphics-mode overlays (overlay_rules.py). trace_vignette: a red frame round the map view from start trace (0-100) up, max_alpha at 100, pulsing between pulse_low and full at pulse_hz; width is a fraction of the tile width; hit_alpha is its strength when the player is hit. arrows: movement-prediction arrows; scale (of the tile) and fade (brightness) by step ahead, lighten mixes the state colour with white; dot is the size of the dots that join them; on_pickup is the scale of an arrow on a pickup or node tile, drawn in its top left corner.",
     "trace_vignette": {
       "start": 75,
       "max_alpha": 120,
@@ -330,7 +330,8 @@
         0.76
       ],
       "lighten": 0.5,
-      "dot": 0.07
+      "dot": 0.07,
+      "on_pickup": 0.4
     }
   },
   "moods": {

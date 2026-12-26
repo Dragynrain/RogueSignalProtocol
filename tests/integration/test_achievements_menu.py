@@ -45,6 +45,7 @@ class TestAchievementsMenuBasic:
             "CHALLENGE RUNS",
             "MASTERY & COLLECTION",
             "LIFETIME",
+            "GETTING STARTED",
         ]
 
         for category in categories:
@@ -53,20 +54,22 @@ class TestAchievementsMenuBasic:
             ), f"Category '{category}' not found in menu"
 
     def test_build_achievement_lines_includes_all_achievements(self):
-        """Test that all 37 achievements are listed."""
+        """Every achievement is listed, the early ones included."""
+        from rsp.systems.achievements import ALL_ACHIEVEMENTS
+
         menu = AchievementsMenu()
         lines = menu._build_achievement_lines()
 
-        # Should have lines for all 37 achievements (not counting category headers, blank lines, or progress lines)
-        # Count achievement lines (those with icons like [X], [ ], or [?] for hidden)
+        # Count achievement lines (those with icons like [X], [ ], or [?] for hidden),
+        # not category headers, blank lines, or progress lines
         achievement_lines = [
             line
             for line in lines
             if "[X]" in line["text"] or "[ ]" in line["text"] or "[?]" in line["text"]
         ]
-        assert (
-            len(achievement_lines) == 37
-        ), f"Expected 37 achievements, found {len(achievement_lines)}"
+        assert len(achievement_lines) == len(
+            ALL_ACHIEVEMENTS
+        ), f"Expected {len(ALL_ACHIEVEMENTS)} achievements, found {len(achievement_lines)}"
 
     def test_text_wrapping(self):
         """Test text wrapping works correctly via shared helper."""

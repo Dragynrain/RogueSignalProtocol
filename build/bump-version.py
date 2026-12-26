@@ -131,6 +131,12 @@ class VersionBumper:
             [(f"Version {old['full']}", f"Version {new['full']}")],
         )
 
+        # Press kit
+        self.replace_in_file(
+            "docs/PRESSKIT.md",
+            [(f"| Current version | {old['full']} |", f"| Current version | {new['full']} |")],
+        )
+
         # Wiki
         self.replace_in_file(
             "docs/wiki/Home.md",

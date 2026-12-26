@@ -62,9 +62,10 @@ class EntityInspector:
         if game.player.position == position:
             return EntityInspector._inspect_player(game)
 
-        # 2. Check for enemies
+        # 2. Check for enemies, only those the map shows (no live positions
+        # through fog or concealment)
         enemy = game.enemy_manager.get_enemy_at_position(position)
-        if enemy:
+        if enemy and EntityInspector.enemy_is_shown(game, enemy):
             return EntityInspector._inspect_enemy(enemy, game)
 
         # 3. Check for items
@@ -81,6 +82,14 @@ class EntityInspector:
         return EntityInspector._inspect_terrain(game, position)
 
     @staticmethod
+    def enemy_is_shown(game, enemy) -> bool:
+        """True when the map draws this enemy: the player sees it, or Threat Scan
+        reveals it (the same rule as the map renderers)."""
+        if game.game_state.threat_scan_turns > 0:
+            return True
+        return game.player.can_see_enemy(enemy, game.game_map)
+
+    @staticmethod
     def _inspect_player(game) -> dict[str, Any]:
         """Inspect the player."""
         player = game.player
@@ -90,7 +99,7 @@ class EntityInspector:
             "speed_boost_turns": "Speed Boost",
             "enhanced_vision_turns": "Enhanced Vision",
             "exploit_efficiency_turns": "Exploit Efficiency",
-            "invisible_turns": "Invisible",
+            "traffic_masquerade_turns": "Invisible",
             "virus_turns": "VIRUS",
             "movement_slowed_turns": "Slowed",
         }
@@ -140,8 +149,9 @@ class EntityInspector:
             state_text = "Hostile"
 
         # Build details
+        # vision_range includes ascension bonuses, as the vision cones do
         details = f"State: {state_text}\nCPU: {enemy.cpu}/{enemy.max_cpu}\n"
-        details += f"Vision: {enemy_type.vision}\nDamage: {enemy_type.damage}\n"
+        details += f"Vision: {enemy.vision_range}  Damage: {enemy_type.damage}\n"
 
         if enemy.disabled_turns > 0:
             details += f"Disabled for {enemy.disabled_turns} turns\n"

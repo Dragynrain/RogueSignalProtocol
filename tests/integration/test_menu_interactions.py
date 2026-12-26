@@ -42,8 +42,9 @@ class TestMenuMouseInteractions:
 
             # Click on right side (should increase)
             click_x = bar_x + 15
-            # First option is at box_top + 5, where box_top = (50-46)//2 = 2, so y=7
-            click_y = 7  # First option row (menu_height=46 matches Main Menu)
+            # Master Volume's name row; box_top = (50-46)//2 = 2 (menu_height=46)
+            master = next(i for i, o in enumerate(menu.options) if o.get("key") == "master")
+            click_y = menu.option_row(master, 2)
 
             event = Mock()
             event.button = tcod.event.MouseButton.LEFT  # Required for handle_mouse_click dispatch
@@ -56,7 +57,7 @@ class TestMenuMouseInteractions:
 
             # First select the volume option with mouse motion
             menu.handle_mouse_motion(event)
-            assert menu.selected_option == 0  # Master Volume is first
+            assert menu.selected_option == master
 
             # Then click it
             initial_volume = settings.get_volume_percent("master")
@@ -97,7 +98,9 @@ class TestMenuMouseInteractions:
 
             # Click on left side (definitely before midpoint, should decrease)
             click_x = bar_content_start + 1
-            click_y = 7  # First option row (menu_height=46 matches Main Menu)
+            # Master Volume's name row; box_top = (50-46)//2 = 2 (menu_height=46)
+            master = next(i for i, o in enumerate(menu.options) if o.get("key") == "master")
+            click_y = menu.option_row(master, 2)
 
             event = Mock()
             event.button = tcod.event.MouseButton.LEFT  # Required for handle_mouse_click dispatch
@@ -110,7 +113,7 @@ class TestMenuMouseInteractions:
 
             # First select the volume option with mouse motion
             menu.handle_mouse_motion(event)
-            assert menu.selected_option == 0  # Master Volume is first
+            assert menu.selected_option == master
 
             # Then click it
             initial_volume = settings.get_volume_percent("master")
@@ -198,11 +201,9 @@ class TestMenuMouseInteractions:
             # Create click event on graphics toggle
             # Calculate correct Y position based on layout
             layout = menu._get_menu_layout_params()
-            spacing = 3  # Uniform spacing for both modes
             menu_height = GameConfig.SCREEN_HEIGHT - 4  # Matches actual Settings menu height
             box_top = (GameConfig.SCREEN_HEIGHT - menu_height) // 2
-            start_y = box_top + 5
-            option_y = start_y + (graphics_option_index * spacing)
+            option_y = menu.option_row(graphics_option_index, box_top)
 
             event = Mock()
             event.button = tcod.event.MouseButton.LEFT  # Required for handle_mouse_click dispatch
@@ -251,10 +252,8 @@ class TestMenuMouseInteractions:
             # Calculate correct Y position based on layout
             # Note: separators don't take up render space, so count non-separators
             layout = menu._get_menu_layout_params()
-            spacing = 3  # Uniform spacing for both modes
             menu_height = GameConfig.SCREEN_HEIGHT - 4  # Matches actual Settings menu height
             box_top = (GameConfig.SCREEN_HEIGHT - menu_height) // 2
-            start_y = box_top + 5
 
             # Calculate render_index for Back (skipping separators)
             render_index = sum(
@@ -262,7 +261,7 @@ class TestMenuMouseInteractions:
                 for i, opt in enumerate(menu.options)
                 if i < back_index and opt.get("type") != "separator"
             )
-            option_y = start_y + (render_index * spacing)
+            option_y = menu.option_row(render_index, box_top)
 
             event = Mock()
             event.button = tcod.event.MouseButton.LEFT  # Required for handle_mouse_click dispatch
@@ -307,7 +306,9 @@ class TestMenuKeyboardInteractions:
             settings.set_volume_percent("master", 50)
 
             menu = SettingsMenu(settings)
-            menu.selected_option = 0  # Master Volume
+            menu.selected_option = next(
+                i for i, o in enumerate(menu.options) if o.get("key") == "master"
+            )
 
             # Press right arrow
             event = tcod.event.KeyDown(
